@@ -497,6 +497,19 @@ skipped**. `test:palette` and `test:icons` pass.
 - Lesson recorded: Round 13's tests used the footer and Search buttons as
   openers, never a tab, so none exercised activation on focus.
 
+### Round 30, verified. Regression checkpoint
+
+- Full Chromium suite: **399 passed, 0 failed, 5 skipped**.
+- `typecheck`, `test:palette`, `test:icons`, `test:screenshots`,
+  `test:readme` and `test:keymaker` pass.
+- Open item: `test:screenshots` checks dimensions only. The README and
+  walkthrough images were captured before these rounds and may now show
+  older UI (dice summary, Audio toggles). Regenerating them with
+  `scripts/capture-screenshots.mjs` is queued for the final rounds.
+
 ### Next
 
-Round 30, regression checkpoint.
+Round 31. Emphasis: accessibility, reduced motion, keyboard and
+performance. Candidates: an axe scan of the states these rounds added
+(inline error, busy button, receipt focus); main-thread cost of a view
+switch.
