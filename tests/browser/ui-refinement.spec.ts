@@ -408,7 +408,7 @@ test("round 24: a phone held sideways keeps every view and the recovery kit with
   expect(box.y + box.height).toBeLessThanOrEqual(390);
 });
 
-test("round 25: hover fills apply where a pointer hovers, not after a tap", async ({ browser, page }) => {
+test("round 25: hover fills apply where a pointer hovers, not after a tap", async ({ page }) => {
   // A mouse: hovering a workspace task fills it.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("tab", { name: "Workspace", exact: true }).click();
@@ -421,27 +421,22 @@ test("round 25: hover fills apply where a pointer hovers, not after a tap", asyn
   if (canHover) await expect.poll(() => task.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(rest);
   else expect(await task.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(rest);
 
-  // A touch screen: hover:none, so the same rule must not match at all.
-  const touch = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
-    storageState: { cookies: [], origins: [{ origin: new URL(page.url()).origin, localStorage: [{ name: "keymaker.guided", value: "off" }] }] } });
-  const phone = await touch.newPage();
-  await phone.goto(page.url());
-  expect(await phone.evaluate(() => matchMedia("(hover: hover)").matches)).toBe(false);
-  await phone.getByRole("tab", { name: "Workspace", exact: true }).tap();
-  const navItem = phone.getByRole("tab", { name: "Encrypt", exact: true });
-  const matched = await phone.evaluate(() => {
-    // Every :hover rule in the app's stylesheets that would apply on this device.
-    const hits: string[] = [];
-    const walk = (rules: CSSRuleList) => { for (const r of Array.from(rules)) {
-      if (r instanceof CSSMediaRule) { if (matchMedia(r.media.mediaText).matches) walk(r.cssRules); }
-      else if (r instanceof CSSStyleRule && /\.km-[\w-]+[^,{]*:hover/.test(r.selectorText)) hits.push(r.selectorText);
-    } };
-    for (const sheet of Array.from(document.styleSheets)) { try { walk(sheet.cssRules); } catch {} }
-    return hits;
+  // Every hand-written .km- hover rule must sit inside @media (hover: hover),
+  // so a device that cannot hover never matches it. Read from the loaded
+  // stylesheets rather than by emulating a phone: Firefox does not support
+  // the isMobile context option.
+  const unguarded = await page.evaluate(() => {
+    const out: string[] = [];
+    const walk = (rules: CSSRuleList, guarded: boolean) => {
+      for (const r of Array.from(rules)) {
+        if (r instanceof CSSMediaRule) walk(r.cssRules, guarded || /hover:\s*hover/.test(r.conditionText ?? r.media.mediaText));
+        else if (r instanceof CSSStyleRule && /\.km-[\w-]+[^,{]*:hover/.test(r.selectorText) && !guarded) out.push(r.selectorText);
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) { try { walk(sheet.cssRules, false); } catch { /* cross-origin */ } }
+    return out;
   });
-  expect(matched, "km- hover rules active on a device that cannot hover").toEqual([]);
-  await expect(navItem).toBeVisible();
-  await touch.close();
+  expect(unguarded, "km- hover rules that also apply on a device that cannot hover").toEqual([]);
 });
 
 test("round 26: pressing Encrypt keeps keyboard focus, says it is working, and a second press does nothing", async ({ page }) => {
