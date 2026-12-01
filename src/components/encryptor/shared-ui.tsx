@@ -197,9 +197,11 @@ export const FileSelector = ({
             nothing on screen.
           */}
           <p className="km-upload-label text-[14px] font-medium">{label}</p>
+          {/* A selected file name truncates; the hint wraps. Truncated, the
+              hint lost its size limit ("100 MB max") on a phone. */}
           <p className={cn(
-            "mt-1 w-full overflow-hidden truncate text-[13px]",
-            selectedFile ? "font-medium text-foreground" : "text-muted-foreground"
+            "mt-1 w-full text-[13px]",
+            selectedFile ? "overflow-hidden truncate font-medium text-foreground" : "text-balance text-muted-foreground"
           )}>
             {description}
           </p>

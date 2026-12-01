@@ -118,3 +118,110 @@ test("round 6: no rendered control transitions every property", async ({ page })
   }
   expect(offenders, "transition only the properties that change").toEqual([]);
 });
+
+test("round 8: dice target labels stay on one line at every width", async ({ page }) => {
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  for (const width of [1440, 768, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const name of ["128-bit floor", "256-bit target"]) {
+      const lines = await page.getByRole("group", { name: "Target" }).getByRole("button", { name }).evaluate(el => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 16;
+        return Math.round(r.getBoundingClientRect().height / lineHeight);
+      });
+      expect(lines, `${width}px: "${name}" wraps`).toBe(1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px overflow`).toBeLessThanOrEqual(0);
+  }
+});
+
+test("round 9: the audio direction and secret choices expose which one is selected", async ({ page }) => {
+  await page.getByRole("tab", { name: "Audio", exact: true }).click();
+  const direction = page.getByRole("group", { name: "Direction" });
+  const pack = direction.getByRole("button", { name: "Pack into audio", exact: true });
+  const unpack = direction.getByRole("button", { name: "Unpack from audio", exact: true });
+  await expect(pack).toHaveAttribute("aria-pressed", "true");
+  await expect(unpack).toHaveAttribute("aria-pressed", "false");
+  const secret = page.getByRole("group", { name: "Secret to pack" });
+  await expect(secret.getByRole("button", { name: "Text", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await secret.getByRole("button", { name: "File", exact: true }).click();
+  await expect(secret.getByRole("button", { name: "File", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(secret.getByRole("button", { name: "File", exact: true })).toHaveCSS("background-color", "rgb(17, 26, 41)");
+  await unpack.click();
+  await expect(unpack).toHaveAttribute("aria-pressed", "true");
+  await expect(pack).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("heading", { name: "Encrypted audio carrier" })).toHaveCSS("color", "rgb(158, 197, 255)");
+});
+
+test("round 11: the dropzone hint is never cut off, so the size limit stays readable", async ({ page }) => {
+  for (const view of ["Encrypt", "Decrypt"]) {
+    await page.getByRole("tab", { name: view, exact: true }).click();
+    for (const width of [1440, 390, 360, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const zone = page.locator(".km-dropzone").locator("visible=true").first();
+      await expect(zone).toContainText("100 MB max");
+      const hint = await zone.locator("p").nth(1).evaluate(el => ({ clipped: el.scrollWidth > el.clientWidth + 1, overflow: getComputedStyle(el).textOverflow }));
+      expect(hint.clipped, `${view} ${width}px: hint is clipped`).toBe(false);
+      expect(hint.overflow, `${view} ${width}px: hint is truncated`).not.toBe("ellipsis");
+    }
+  }
+});
+
+test("round 12: no password action label runs past its button at any width", async ({ page }) => {
+  for (const width of [1920, 1440, 1280, 1150, 1100, 1024, 900, 768, 430, 390, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const name of ["Copy", "Clear", "Random", "Passphrase"]) {
+      const over = await page.getByRole("button", { name, exact: true }).locator("visible=true").first().evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const c = range.getBoundingClientRect();
+        return Math.max(el.scrollWidth - el.clientWidth, c.right - r.right, r.left - c.left);
+      });
+      expect(over, `${width}px: "${name}" overflows by ${over}px`).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
+test("round 13: closing a dialog returns focus to what opened it", async ({ page }) => {
+  const active = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+  const kit = page.locator("footer").getByRole("button", { name: "Recovery kit" });
+  await kit.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(active, { message: "focus must return to the footer button" }).toBe("Recovery kit");
+
+  const search = page.getByRole("button", { name: /Search commands/ });
+  await search.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Command menu" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect.poll(active, { message: "focus must return to Search commands" }).toMatch(/^Search commands/);
+
+  // A command that opens another dialog keeps focus inside the new one.
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("recovery kit");
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => dialog.evaluate(d => d.contains(document.activeElement))).toBe(true);
+});
+
+test("round 14: a dialog taller than a short screen scrolls to its last control", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.locator("footer").getByRole("button", { name: "Recovery kit" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.evaluate(d => Promise.all(d.getAnimations().map(a => a.finished.catch(() => {}))));
+  const box = await dialog.boundingBox();
+  if (!box) throw new Error("no dialog box");
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(568);
+  // The last focusable control in the dialog can be scrolled into view and reached.
+  const last = dialog.locator("a").last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+});

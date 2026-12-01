@@ -8,6 +8,46 @@ import { cn } from "@/lib/utils"
 
 const Dialog = DialogPrimitive.Root
 
+/*
+ * Focus return for dialogs opened from state rather than a Dialog.Trigger.
+ *
+ * Radix returns focus on close to its trigger, and none of these dialogs has
+ * one, so focus fell to <body> and a keyboard user was sent back to the top of
+ * the page (WCAG 2.4.3). One listener remembers the last element focused
+ * outside any dialog; on close that element gets focus back, unless it has
+ * gone, or another dialog is open (a command that opens the recovery kit must
+ * not have focus pulled out of it).
+ */
+let lastOutsideFocus: HTMLElement | null = null
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      const target = event.target
+      if (target instanceof HTMLElement && target !== document.body && !target.closest('[role="dialog"], [role="alertdialog"]')) {
+        lastOutsideFocus = target
+      }
+    },
+    true
+  )
+}
+
+function restoreOutsideFocus(event: Event) {
+  const el = lastOutsideFocus
+  if (!el || !el.isConnected || el.getClientRects().length === 0) return
+  if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return
+  event.preventDefault()
+  el.focus({ preventScroll: true })
+}
+
+/** Compose with a caller's onCloseAutoFocus; the caller can still prevent it. */
+function withFocusReturn(handler?: (event: Event) => void) {
+  return (event: Event) => {
+    handler?.(event)
+    if (!event.defaultPrevented) restoreOutsideFocus(event)
+  }
+}
+
 const DialogTrigger = DialogPrimitive.Trigger
 
 const DialogPortal = DialogPrimitive.Portal
@@ -30,13 +70,17 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, onCloseAutoFocus, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
+    {/* Capped at 90dvh and scrolling, as the shares dialog already did: a
+        fixed, centred dialog taller than a phone otherwise put its lower half,
+        and its buttons, off-screen with no way to reach them. */}
     <DialogPrimitive.Content
       ref={ref}
+      onCloseAutoFocus={withFocusReturn(onCloseAutoFocus)}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-card p-6 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
+        "fixed left-[50%] top-[50%] z-50 grid max-h-[90dvh] w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto border bg-card p-6 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
         className
       )}
       {...props}
@@ -95,6 +139,7 @@ DialogDescription.displayName = DialogPrimitive.Description.displayName
 const DialogClose = DialogPrimitive.Close
 
 export {
+  withFocusReturn,
   Dialog,
   DialogClose,
   DialogPortal,

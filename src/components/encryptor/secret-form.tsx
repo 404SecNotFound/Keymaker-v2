@@ -683,8 +683,14 @@ export function SecretForm({ mode }: { mode: Mode }) {
               below their content: the row demanded ~470px and pushed the whole
               document sideways on every phone. min-w-0 lets a label ellipsise
               at the very narrowest widths rather than taking the page with it.
+
+              One row only when the row itself has 32rem. Keyed to the viewport
+              (sm), the row went single at 640px of window while the editor
+              column beside the inspector had about 416px, and at 1024px the
+              Passphrase label ran past its button.
             */}
-            <div className="mt-2.5 grid grid-cols-2 gap-2 sm:flex">
+            <div className="@container mt-2.5">
+            <div className="grid grid-cols-2 gap-2 @lg:flex">
               <Button
                 variant="outline"
                 size="sm"
@@ -725,6 +731,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   </Button>
                 </>
               )}
+            </div>
             </div>
 
             {/*
@@ -1179,7 +1186,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                             <div
                               role="group"
                               aria-label="Common share sets"
-                              className="flex gap-0.5 rounded-xl bg-inset p-1"
+                              className="km-choice-track flex gap-0.5 bg-inset p-1"
                             >
                               {SHARE_PRESETS.map(([k, n]) => (
                                 <button

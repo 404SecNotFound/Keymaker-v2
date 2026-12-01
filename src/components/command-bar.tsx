@@ -32,7 +32,7 @@ import {
 } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Search } from "lucide-react";
-import { Dialog, DialogPortal, DialogOverlay } from "@/components/ui/dialog";
+import { Dialog, DialogPortal, DialogOverlay, withFocusReturn } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 export interface CommandBarItem {
@@ -152,6 +152,7 @@ export function CommandBar({
         */}
         <DialogPrimitive.Content
           aria-label="Command menu"
+          onCloseAutoFocus={withFocusReturn()}
           className="fixed left-1/2 top-[16%] z-50 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-[20px] border border-border bg-card duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
         >
           <DialogPrimitive.Title className="sr-only">

@@ -237,7 +237,9 @@ export function DiceEntropyTool() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      {/* Stacked on a phone: side by side, the Target choice had about 140px
+          and its pill labels broke onto two lines. */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="dice-sides" className="text-[13px] font-medium text-muted-foreground">
             Dice sides
@@ -277,7 +279,7 @@ export function DiceEntropyTool() {
                 type="button"
                 onClick={() => setTargetBits(bits)}
                 aria-pressed={targetBits === bits}
-                className="km-input-choice km-choice text-[12px]"
+                className="km-input-choice km-choice whitespace-nowrap text-[12px]"
               >
                 {bits}-bit{bits === FLOOR_BITS ? " floor" : " target"}
               </button>

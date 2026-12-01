@@ -171,8 +171,83 @@ changes show no horizontal overflow and no console errors.
   `inheritance.spec.ts` and `hidden-tab-lock.spec.ts` already use).
 - Check: passes on the fixed build; fails when the handler ignores Space.
 
+### Round 8, verified. P2. Regression from Round 5: dice target pills wrapped on phones
+
+- Problem: at 390 px the Target choice had about 140 px, so the shared pill
+  labels broke onto two lines ("128-bit / floor") and the pills became ovals.
+  Seen in the Round 6 screenshots, caused by Round 5.
+- Change: the Dice sides and Target fields stack below `sm`; labels nowrap.
+- Check: at 1440, 768, 390, 360 and 320 px both labels measure one line and
+  there is no overflow. Screenshot at 360 px confirms.
+
+### Round 9, verified. P1 (accessibility). Audio toggles did not expose selection
+
+- Problem: Pack/Unpack and Text/File in the Audio view had no
+  `aria-pressed` and used a neutral selected style (same defect as Round 5).
+  The panel title was white and semibold, not the 15px/500 ice-blue title.
+- Change: shared `km-choice` control with `aria-pressed` and labelled groups
+  ("Direction", "Secret to pack"); title `text-structural font-medium`. The
+  Encrypt form's share-preset track also got the pill track class it lacked.
+- Check: `aria-pressed` follows the selection both ways; selected fill
+  `#111A29`; title `#9EC5FF`. `audio-stego` and `audio-secret-state` suites
+  pass.
+
+### Round 10, verified. Regression checkpoint
+
+- Full Chromium suite: **382 passed, 0 failed, 5 skipped**.
+- `test:palette` and `test:icons` pass.
+- Overflow and console sweep, 7 views at 1920, 1440, 1280, 1024, 768, 430,
+  390 and 360 px (56 states): no horizontal overflow, no page errors.
+- New probe across 12 widths for controls whose content runs past them found
+  two defects, taken as Rounds 11 and 12.
+
+### Round 11, verified. P2. Dropzone hint truncated on phones
+
+- Problem: the dropzone hint was `truncate`, so on Decrypt at 390 px and
+  below it ended "...scan..." and the "100 MB max" limit was hidden (83 px cut
+  at 320).
+- Change: only a selected file name truncates; the hint wraps (balanced).
+- Check: Encrypt and Decrypt at 1440, 390, 360 and 320 px contain "100 MB
+  max", are not clipped and are not ellipsised.
+
+### Round 12, verified. P2. "Passphrase" ran past its button at 1024 px
+
+- Cause: the four password actions went to one row at the `sm` viewport
+  breakpoint, but the editor column beside the inspector is about 416 px at a
+  1024 px window, less than the row needs.
+- Change: a container query. The row is one line only when the row itself has
+  32rem (`@container` / `@lg:flex`); otherwise two by two.
+- Check: across 11 widths from 1920 to 360 px no action label overflows its
+  button by more than 1 px. `passphrase.spec.ts` passes.
+
+### Round 13, verified. P1 (accessibility). Closing a dialog lost focus
+
+- Problem: Radix returns focus to a dialog's `Trigger`, and every dialog here
+  opens from state with no trigger, so closing sent focus to `<body>`
+  (recovery kit, command bar, others), keyboard or not. WCAG 2.4.3.
+- Change: `ui/dialog.tsx` remembers the last element focused outside any
+  dialog (one capture-phase `focusin` listener) and restores it on close,
+  unless it is gone or another dialog is open. Callers can still prevent it.
+  Applied to the shared `DialogContent` and the command bar.
+- Check: Escape from the recovery kit returns to the footer button; Escape
+  from the command bar returns to Search commands; a command that opens the
+  recovery kit leaves focus inside the new dialog.
+
+### Round 14, verified. P2. Dialogs could not scroll on short screens
+
+- Problem: the shared dialog was fixed and centred with no height cap. At
+  320 x 568 the recovery kit dialog started 105 px above the viewport and its
+  top, title and close button were unreachable. Only the shares dialog had
+  its own cap.
+- Change: `max-h-[90dvh] overflow-y-auto` moved into the shared dialog.
+- Check: at 320 x 568 the dialog lies inside the viewport and its last link
+  scrolls into view.
+
+Negative controls, Rounds 8 to 14: each round's source change reversed and
+rebuilt; every one of those tests fails, and all pass again once restored.
+
 ### Next
 
-Round 8. Remaining backlog: verify the Docs banner after Round 3; mobile
-strip edge cue (P3); a full Chromium regression run at Round 10; audit
-remaining views (Audio, Docs, dialogs) at 360 px and 200% text zoom.
+Round 15. Candidates: other `[role=dialog]` paths (shares dialog, QR modal,
+camera) under keyboard; reduced-motion behaviour of the dialog animations
+under rapid open/close; the mobile strip edge cue (P3); 200% text zoom.

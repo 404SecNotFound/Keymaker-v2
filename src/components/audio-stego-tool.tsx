@@ -407,16 +407,14 @@ export function AudioStegoTool() {
     }
   }, [carrierPcm, password, resetOutputs, toast]);
 
-  const pillClasses = (active: boolean) =>
-    cn(
-      "flex-1 cursor-pointer rounded-full border px-3 py-2 text-center text-[13px] font-medium transition-colors",
-      active ? "border-border-strong bg-inset text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-    );
+  // The shared choice control (see the Encrypt form's content choice):
+  // selection is aria-pressed, drawn with the selected fill and border.
+  const pillClasses = "km-input-choice km-choice whitespace-nowrap";
 
   return (
     <div className="space-y-5">
       <div className="space-y-1">
-        <h2 className="text-[15px] font-semibold text-foreground">Encrypted audio carrier</h2>
+        <h2 className="text-[15px] font-medium text-structural">Encrypted audio carrier</h2>
         <p className="text-[13px] leading-snug text-muted-foreground">
           Pack an encrypted secret into an audio file, and take it back out with the password.
         </p>
@@ -434,11 +432,11 @@ export function AudioStegoTool() {
         </p>
       </div>
 
-      <div className="flex gap-0.5 rounded-xl bg-inset p-1">
-        <button type="button" onClick={() => switchSub("hide")} className={pillClasses(sub === "hide")}>
+      <div className="km-choice-track flex gap-0.5 bg-inset p-1" role="group" aria-label="Direction">
+        <button type="button" onClick={() => switchSub("hide")} aria-pressed={sub === "hide"} className={pillClasses}>
           Pack into audio
         </button>
-        <button type="button" onClick={() => switchSub("reveal")} className={pillClasses(sub === "reveal")}>
+        <button type="button" onClick={() => switchSub("reveal")} aria-pressed={sub === "reveal"} className={pillClasses}>
           Unpack from audio
         </button>
       </div>
@@ -490,11 +488,11 @@ export function AudioStegoTool() {
         <>
           {/* Secret input: text or file. */}
           <div className="space-y-2">
-            <div className="flex gap-0.5 rounded-xl bg-inset p-1">
-              <button type="button" onClick={() => setSecretType("text")} className={pillClasses(secretType === "text")}>
+            <div className="km-choice-track flex gap-0.5 bg-inset p-1" role="group" aria-label="Secret to pack">
+              <button type="button" onClick={() => setSecretType("text")} aria-pressed={secretType === "text"} className={pillClasses}>
                 Text
               </button>
-              <button type="button" onClick={() => setSecretType("file")} className={pillClasses(secretType === "file")}>
+              <button type="button" onClick={() => setSecretType("file")} aria-pressed={secretType === "file"} className={pillClasses}>
                 File
               </button>
             </div>
