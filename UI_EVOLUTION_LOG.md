@@ -678,7 +678,21 @@ skipped**. `test:palette` and `test:icons` pass.
 - Check: rendering is pixel-identical at 1440, 768 and 390 px on three
   views; Round 2, Round 23 and `version.spec.ts` pass.
 
+### Round 42, verified. P3. Password feedback cramped under its actions
+
+- Review of Encrypt at 1440 px with a file and password entered: the filled
+  Encrypt button is the only filled control; doors, choices and secondary
+  actions are outline or text styles, so nothing competes with it. One
+  defect: the password feedback line sat about 2 px under the
+  Copy/Clear/Random/Passphrase row, tighter than every other gap in the form.
+- Change: `mt-2` on the three feedback variants (generated, policy met,
+  below policy).
+- Check: gap between the action row and the feedback is at least 6 px. The
+  first run of this test went against the previous build (my test had a type
+  error that failed the build) and failed there, which serves as the
+  negative control. `passphrase` and `workspace-layout` pass.
+
 ### Next
 
-Round 42. Design review of the whole Encrypt view at 1440 px for hierarchy:
-is anything competing with the primary action?
+Round 43. Review Decrypt and Recovery at 1440 px with real content in the
+same way.

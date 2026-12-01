@@ -718,3 +718,13 @@ test("round 39: every text field's boundary reaches 3:1, on every view", async (
   }
   expect(low).toEqual([]);
 });
+
+test("round 42: the password feedback has the form's spacing, not 2px", async ({ page }) => {
+  await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+  const gap = await page.evaluate(() => {
+    const feedback = document.getElementById("password-feedback")!;
+    const actions = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Passphrase" && b.getClientRects().length)!;
+    return feedback.getBoundingClientRect().top - actions.getBoundingClientRect().bottom;
+  });
+  expect(gap, "gap between the password actions and their feedback").toBeGreaterThanOrEqual(6);
+});

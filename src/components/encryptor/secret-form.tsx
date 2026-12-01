@@ -777,7 +777,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
             */}
             {mode === 'encrypt' && password && (
               generated ? (
-                <p id="password-feedback" className="text-[0.75rem] leading-snug text-success">
+                <p id="password-feedback" className="mt-2 text-[0.75rem] leading-snug text-success">
                   {generated.kind === 'passphrase' ? (
                     <>
                       Generated · {generated.words} words drawn uniformly from the{' '}
@@ -793,14 +793,14 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   )}
                 </p>
               ) : passwordMeetsPolicy ? (
-                <p id="password-feedback" className="text-[0.75rem] leading-snug text-muted-foreground">
+                <p id="password-feedback" className="mt-2 text-[0.75rem] leading-snug text-muted-foreground">
                   <span className="text-success">Minimum policy met.</span>{" "}
                   This is a floor, not a strength rating — Keymaker
                   cannot tell how you chose this password. Use <strong>Random</strong> or{' '}
                   <strong>Passphrase</strong> for a figure it can stand behind.
                 </p>
               ) : (
-                <p id="password-feedback" className="text-[0.75rem] leading-snug text-destructive">
+                <p id="password-feedback" className="mt-2 text-[0.75rem] leading-snug text-destructive">
                   Below the minimum policy: {PASSWORD_POLICY_HINT}
                 </p>
               )
