@@ -624,7 +624,21 @@ skipped**. `test:palette` and `test:icons` pass.
   control fails on the wording; the focus half is checked after it and has
   not been shown to bite separately.
 
+### Round 38, verified. P3. Notice styles drifted
+
+- Survey of status classes across `src/components`: the shared pattern is a
+  40% status border with a 10% status fill (`border-*/40 bg-*/10`: 17
+  warning, 7 destructive, 5 success uses). Two boxes differed: my Round 27
+  failure box (50% border, no fill) and the dice roll-log warning (30%
+  border, 5% fill). Button hovers (`/15`, `/90`) and invalid-field borders
+  (`/60`) are interactive or field states, not notices, and were left.
+- Change: both boxes use the shared 40/10 pattern.
+- Check: on Tools with the roll log open, every box with a partial-opacity
+  status border measures 0.4, and the roll log's fill 0.1. The Round 31 axe
+  scan of the decrypt failure state still passes, so text contrast on the
+  new fill holds. Negative control reports 0.3 with the change reverted.
+
 ### Next
 
-Round 38. Cross-component consistency: compare the four "inline notice"
-styles (warning, error, info, success) across views.
+Round 39. Consistency of empty and placeholder copy across views (what an
+empty state says it is waiting for).

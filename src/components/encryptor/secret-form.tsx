@@ -1911,7 +1911,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           ref={failureRef}
           role="alert"
           data-testid="process-error"
-          className="mt-2 rounded-lg border border-destructive/50 px-3 py-2.5 text-[0.8125rem] leading-snug"
+          className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-[0.8125rem] leading-snug"
         >
           <p className="font-medium text-destructive">Processing Error</p>
           <p className="mt-0.5 text-foreground">{failure}</p>

@@ -674,3 +674,24 @@ test("round 37: Stop during a slow encryption keeps focus, names what stopped, w
   expect(downloads).toBe(0);
   await expect(page.getByTestId("seal-receipt")).toHaveCount(0);
 });
+
+test("round 38: status notices share one border and fill strength", async ({ page }) => {
+  // Every rendered box whose border is a status hue at partial opacity must be the 40% border.
+  const strengths = async () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("div, p, section")]
+    .filter(el => el.getClientRects().length > 0)
+    .map(el => ({ el, cs: getComputedStyle(el) }))
+    .filter(({ cs }) => cs.borderTopStyle !== "none" && /color-mix|rgba|oklab|\/ 0\./.test(cs.borderTopColor) && parseFloat(cs.borderTopWidth) > 0)
+    .map(({ el, cs }) => {
+      const alpha = (c: string) => { const m = c.match(/\/\s*([\d.]+)\)|rgba\([^)]*,\s*([\d.]+)\)/); return m ? Number(m[1] ?? m[2]) : 1; };
+      return { id: el.id || el.className.toString().slice(0, 40), border: alpha(cs.borderTopColor), fill: alpha(cs.backgroundColor) };
+    })
+    .filter(x => x.border > 0 && x.border < 1));
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  await page.getByRole("button", { name: /Check a roll log/ }).click();
+  const tools = await strengths();
+  const log = tools.find(x => x.id === "roll-log-panel");
+  expect(log, "roll log panel not measured").toBeTruthy();
+  expect(log!.border).toBeCloseTo(0.4, 2);
+  expect(log!.fill).toBeCloseTo(0.1, 2);
+  for (const x of tools) expect(x.border, `${x.id} border strength`).toBeCloseTo(0.4, 2);
+});

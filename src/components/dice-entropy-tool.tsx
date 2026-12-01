@@ -360,7 +360,7 @@ export function DiceEntropyTool() {
         </button>
 
         {showValidator && (
-          <div id="roll-log-panel" className="animate-in fade-in-50 space-y-2 rounded-xl border border-warning/30 bg-warning/5 p-3">
+          <div id="roll-log-panel" className="animate-in fade-in-50 space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3">
             <p className="text-[0.75rem] leading-snug text-warning">
               <TriangleAlert className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" />
               The sequence you paste here <strong>is</strong> your entropy. It stays on this
