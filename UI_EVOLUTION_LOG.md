@@ -655,6 +655,15 @@ skipped**. `test:palette` and `test:icons` pass.
   gate, `dice`, `audio-stego`, `shamir-ui` and `a11y` pass. Negative control
   reports the fields at 1.37:1 with the change reverted.
 
+### Round 40, verified. Regression checkpoint
+
+- Full Chromium suite: **407 passed, 0 failed, 5 skipped**.
+- `typecheck`, `test:palette`, `test:icons`, `test:screenshots` and
+  `test:keymaker` pass.
+- Overflow and page-error sweep, seven views at 1920, 1440, 1280, 1024, 768,
+  430, 390 and 360 px (56 states): no horizontal overflow, no page errors.
+
 ### Next
 
-Round 40, regression checkpoint.
+Round 41. Emphasis: critical design review and simplification. Review the
+code these rounds added for anything that can be removed or merged.
