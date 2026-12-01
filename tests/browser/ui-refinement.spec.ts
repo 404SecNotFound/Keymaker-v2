@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { STRONG_PASSWORD, visible, useTextMode, encryptText } from "./helpers";
 
 /*
@@ -514,4 +515,39 @@ test("round 29: a command that changes view is not undone by focus returning to 
   await expect(page.getByRole("tab", { name: "Encrypt", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Encrypt");
   expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Encrypt");
+});
+
+async function axe(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(document.getAnimations()
+      .filter(a => a.effect?.getTiming().iterations !== Infinity)
+      .map(a => a.finished.catch(() => {})));
+  });
+  const results = await new AxeBuilder({ page })
+    .options({ rules: { "label-content-name-mismatch": { enabled: true } } })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  return results.violations.map(v => `[${v.impact}] ${v.id}: ${v.nodes.map(n => n.target.join(" ")).join(", ")}`);
+}
+
+test("round 31: the states these rounds added pass an axe WCAG 2.2 AA scan", async ({ page }) => {
+  test.setTimeout(180_000);
+  // Inline failure (round 27), on a phone where the wrapped layouts apply.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useTextMode(page);
+  const armored = await encryptText(page, "public demonstration text", STRONG_PASSWORD);
+  // Receipt with focus (round 26), dice and audio choice groups (rounds 5, 9).
+  expect(await axe(page), "encrypt with the receipt").toEqual([]);
+  await page.getByRole("tab", { name: "Decrypt", exact: true }).click();
+  await useTextMode(page);
+  await visible(page.locator("textarea")).fill(armored);
+  await visible(page.getByPlaceholder("Enter decryption password")).fill("not-the-password-for-this-demo-01");
+  await visible(page.getByTestId("process-button")).click();
+  await expect(page.getByTestId("process-error")).toBeVisible({ timeout: 60_000 });
+  expect(await axe(page), "decrypt with the inline failure").toEqual([]);
+  for (const view of ["Workspace", "Encrypt", "Recovery", "Audio", "Tools", "Docs"]) {
+    await page.getByRole("tab", { name: view, exact: true }).click();
+    expect(await axe(page), view).toEqual([]);
+  }
 });

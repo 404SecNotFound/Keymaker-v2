@@ -507,9 +507,34 @@ skipped**. `test:palette` and `test:icons` pass.
   older UI (dice summary, Audio toggles). Regenerating them with
   `scripts/capture-screenshots.mjs` is queued for the final rounds.
 
+### Round 31, verified. P1 (accessibility). Two defects axe finds only on a phone
+
+- Investigation: an axe scan (WCAG 2.0, 2.1 and 2.2 A/AA tags) of the
+  states these rounds added and of every view, at 390 px. The existing
+  `a11y.spec.ts` scans at desktop width, so neither defect below had been
+  reported. Both predate these rounds.
+- Defects:
+  1. **critical, button-name**: below 760 px the Guide switch and Search
+     commands hid their text with `display: none` and their icons are
+     `aria-hidden`, so both had no accessible name on a phone.
+  2. **serious, scrollable-region-focusable**: the Docs tables scroll
+     sideways on a phone inside wrappers the keyboard could not reach.
+- Change: the labels are visually hidden (the standard clip pattern) instead
+  of removed; the table wrappers are `tabIndex=0`, `role="region"`, named
+  after their columns, with the design system's focus ring.
+- `command-bar.spec.ts` asserted the label span was `toBeHidden()`, which a
+  1 px clipped element does not satisfy. Its stated purpose is that the label
+  is not drawn on a phone; the assertion now checks the span is at most
+  1 px, the `kbd` is hidden, and the button is named "Search commands". It
+  failed on the old build too, so it now also guards the missing name.
+- Check: no violations at 390 px for the receipt state, the inline failure,
+  and Workspace, Encrypt, Recovery, Audio, Tools and Docs. The phone header
+  is pixel-identical to before. `docs`, `a11y`, `uat-a11y`, `guided-mode`
+  and `command-bar` pass. Negative control: both tests fail with the change
+  reverted (the Docs table half is reached only after the header half
+  passes, so it has not been shown to bite separately).
+
 ### Next
 
-Round 31. Emphasis: accessibility, reduced motion, keyboard and
-performance. Candidates: an axe scan of the states these rounds added
-(inline error, busy button, receipt focus); main-thread cost of a view
-switch.
+Round 32. Keyboard: a full Tab walk of the Encrypt view at phone width
+(order, visibility of every stop, nothing focused off screen).

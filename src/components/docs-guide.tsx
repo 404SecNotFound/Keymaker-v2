@@ -128,7 +128,10 @@ function Scenario({ title, story, lesson }: { title: string; story: ReactNode; l
 
 function Table({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
   return (
-    <div className="km-docs-table-wrap">
+    // Focusable and named: on a phone the table scrolls sideways, and a
+    // region the keyboard cannot reach cannot be scrolled without a pointer
+    // (WCAG 2.1.1; axe scrollable-region-focusable).
+    <div className="km-docs-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${columns.join(", ")}`}>
       <table className="km-docs-table">
         <thead>
           <tr>{columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
