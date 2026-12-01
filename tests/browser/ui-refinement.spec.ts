@@ -551,3 +551,30 @@ test("round 31: the states these rounds added pass an axe WCAG 2.2 AA scan", asy
     expect(await axe(page), view).toEqual([]);
   }
 });
+
+test("round 32: every Tab stop on Encrypt at phone width is on screen and visibly focused", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); scrollTo(0, 0); });
+  const problems: string[] = [];
+  let stops = 0;
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press("Tab");
+    const r = await page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      if (!a || a === document.body) return null;
+      const b = a.getBoundingClientRect();
+      const cs = getComputedStyle(a);
+      const ring = (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) || (!!cs.boxShadow && cs.boxShadow !== "none");
+      return {
+        name: (a.getAttribute("aria-label") || a.textContent || a.id || a.tagName).trim().slice(0, 30),
+        ring, inView: b.bottom > 0 && b.top < innerHeight && b.width > 0,
+      };
+    });
+    if (!r) break;
+    stops++;
+    if (!r.ring) problems.push(`${r.name}: no focus ring`);
+    if (!r.inView) problems.push(`${r.name}: focused off screen`);
+  }
+  expect(stops, "the walk reached nothing").toBeGreaterThan(10);
+  expect(problems).toEqual([]);
+});

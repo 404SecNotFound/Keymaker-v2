@@ -534,7 +534,19 @@ skipped**. `test:palette` and `test:icons` pass.
   reverted (the Docs table half is reached only after the header half
   passes, so it has not been shown to bite separately).
 
+### Round 32, verified (investigation). Keyboard walk of every view
+
+- Evidence: a Tab walk from the top of each of the seven views at 390 x 844
+  and 1280 x 800 (14 walks; 8 to 28 stops each). At every stop the focused
+  element was inside the viewport, not clipped by an overflow ancestor, had
+  a non-zero box and drew a ring (outline or box-shadow). No defect found.
+- Limit: the ring check accepts any box-shadow, so an element with a
+  decorative shadow and no real focus style would pass. Shown to detect
+  missing rings: with `*:focus-visible { outline: none; box-shadow: none }`
+  injected, every stop is reported.
+- Change: a guard test for the Encrypt walk at phone width.
+
 ### Next
 
-Round 32. Keyboard: a full Tab walk of the Encrypt view at phone width
-(order, visibility of every stop, nothing focused off screen).
+Round 33. Performance: main-thread cost of view switches and of typing in
+the password field (the inspector and policy re-render on every key).
