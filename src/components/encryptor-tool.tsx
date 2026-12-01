@@ -243,7 +243,7 @@ export function EncryptorTool() {
             16px tall is simply too small to hit. `py-1.5` takes both past 24px;
             the negative margin keeps the footer's own spacing where it was.
           */}
-          <div className="-my-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0 whitespace-nowrap">
+          <div className="-my-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0 [&>*]:whitespace-nowrap">
             <button
               type="button"
               onClick={() => setIsRecoveryOpen(true)}
@@ -278,7 +278,10 @@ export function EncryptorTool() {
               will not open, and "v2" alone does not say whether they mean the
               app or the file.
             */}
-            <span>
+            {/* May wrap before "· writes", so a larger text size does not push
+                the footer past a phone's edge. The text is unchanged, and stays
+                a direct child (version.spec.ts finds the line by it). */}
+            <span className="whitespace-normal!">
               Keymaker v{APP_VERSION}
               {/*
                 Only on a rolling build. A release says nothing extra, because
@@ -296,8 +299,9 @@ export function EncryptorTool() {
                   holding, telling them the wrong one. A literal here is a
                   claim that has to be remembered; a constant is one that
                   cannot go stale. */}
-              <span className="text-subtle-foreground">
-                {` · writes KEYM v${KEYM2_VERSION}`}
+              {" "}
+              <span className="whitespace-nowrap text-subtle-foreground">
+                {`· writes KEYM v${KEYM2_VERSION}`}
               </span>
             </span>
           </div>

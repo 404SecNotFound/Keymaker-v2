@@ -120,10 +120,10 @@ export function SharesDialog() {
           <div className="space-y-2">
             {issuedShares?.shares.map((share, i) => (
               <div key={share} className="rounded-lg border border-border bg-inset p-2.5">
-                <p className="mb-1 text-[12px] text-muted-foreground">
+                <p className="mb-1 text-[0.75rem] text-muted-foreground">
                   Share {i + 1} of {issuedShares.shares.length}
                 </p>
-                <p className="break-all font-mono text-[12px] leading-relaxed text-foreground">
+                <p className="break-all font-mono text-[0.75rem] leading-relaxed text-foreground">
                   {share}
                 </p>
               </div>
@@ -131,14 +131,14 @@ export function SharesDialog() {
           </div>
 
           {issuedShares?.withPassword ? (
-            <p className="rounded-md bg-warning/10 px-3 py-2 text-[12px] leading-snug text-warning">
+            <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
               Keep the strips apart from each other and from the password. Anyone
               holding {issuedShares.threshold} of them, the password and a copy of the
               backup opens it. With fewer strips, or without the password, nobody
               does, you included.
             </p>
           ) : (
-            <p className="rounded-md bg-warning/10 px-3 py-2 text-[12px] leading-snug text-warning">
+            <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
               Each share is as sensitive as your password. Store them in separate
               places, with people who would not casually combine them. Anyone
               holding {issuedShares?.threshold} of them and a copy of the backup
@@ -164,7 +164,7 @@ export function SharesDialog() {
                   Put the whole backup on every strip
                 </Label>
               </div>
-              <p className="text-[12px] leading-snug text-muted-foreground">
+              <p className="text-[0.75rem] leading-snug text-muted-foreground">
                 This backup is small enough to print on each strip. Then any{" "}
                 {issuedShares.threshold} strips{issuedShares.withPassword ? " and the password" : ""} open it,
                 with no sheet and no file from you. That is also the cost:{" "}
@@ -277,7 +277,7 @@ export function SharesDialog() {
               Rehearse now
             </Button>
             {!createdArmor.startsWith("keym2:") && (
-              <p className="w-full text-[12px] leading-snug text-muted-foreground">
+              <p className="w-full text-[0.75rem] leading-snug text-muted-foreground">
                 The paper vault prints the container beside the shares, and a file
                 container is downloaded rather than kept on screen — so it is not
                 here to print, or to rehearse with. Copy these shares now; to print
@@ -293,10 +293,10 @@ export function SharesDialog() {
               data-testid="rehearsal"
               className="animate-in fade-in-50 space-y-2.5 rounded-xl border border-border p-3"
             >
-              <h3 id="rehearsal-title" className="text-[13px] font-medium text-foreground">
+              <h3 id="rehearsal-title" className="text-[0.8125rem] font-medium text-foreground">
                 Rehearse the recovery
               </h3>
-              <p className="text-[12px] leading-snug text-muted-foreground">
+              <p className="text-[0.75rem] leading-snug text-muted-foreground">
                 Do what an heir would do: pick any {issuedShares?.threshold} of the{" "}
                 {issuedShares?.shares.length} strips above and paste them here, one per
                 line.{" "}
@@ -335,13 +335,13 @@ export function SharesDialog() {
                     .join(" ")
                 }
                 aria-invalid={rehearsalInputRejected ? true : undefined}
-                className="min-h-[72px] rounded-xl border-border bg-inset font-mono text-[12px]"
+                className="min-h-[72px] rounded-xl border-border bg-inset font-mono text-[0.75rem]"
               />
               {rehearsalInputRejected && (
                 <p
                   id="rehearsal-size-error"
                   role="alert"
-                  className="text-[12px] leading-snug text-destructive"
+                  className="text-[0.75rem] leading-snug text-destructive"
                 >
                   {rehearsalInputRejected} Nothing was pasted, so what you already had is
                   still there.
@@ -366,7 +366,7 @@ export function SharesDialog() {
                   )}
                   {rehearsal.kind === "running" ? "Opening…" : "Open with these strips"}
                 </Button>
-                <p id="rehearsal-count" role="status" className="text-[12px] text-muted-foreground">
+                <p id="rehearsal-count" role="status" className="text-[0.75rem] text-muted-foreground">
                   {rehearsalLines.length} of {issuedShares?.threshold} strips pasted
                 </p>
               </div>
@@ -374,7 +374,7 @@ export function SharesDialog() {
                 <p
                   role="status"
                   data-testid="rehearsal-result"
-                  className="flex items-start gap-2 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-[12px] leading-snug text-success"
+                  className="flex items-start gap-2 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-[0.75rem] leading-snug text-success"
                 >
                   <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>
@@ -395,7 +395,7 @@ export function SharesDialog() {
                 <p
                   role="alert"
                   data-testid="rehearsal-result"
-                  className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] leading-snug text-destructive"
+                  className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[0.75rem] leading-snug text-destructive"
                 >
                   <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{rehearsal.message}</span>

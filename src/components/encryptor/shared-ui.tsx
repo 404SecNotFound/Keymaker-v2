@@ -49,7 +49,7 @@ export function LockWarning({
       : "Secrets will be cleared in 10 seconds unless you choose Keep open.";
   return (
     <div
-      className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-[12px]"
+      className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-[0.75rem]"
     >
       <span role="alert" className="sr-only" data-testid="lock-announcement">
         {announcement}
@@ -196,11 +196,11 @@ export const FileSelector = ({
             Visual weight is set by the class, not the tag, so this changes
             nothing on screen.
           */}
-          <p className="km-upload-label text-[14px] font-medium">{label}</p>
+          <p className="km-upload-label text-[0.875rem] font-medium">{label}</p>
           {/* A selected file name truncates; the hint wraps. Truncated, the
               hint lost its size limit ("100 MB max") on a phone. */}
           <p className={cn(
-            "mt-1 w-full text-[13px]",
+            "mt-1 w-full text-[0.8125rem]",
             selectedFile ? "overflow-hidden truncate font-medium text-foreground" : "text-balance text-muted-foreground"
           )}>
             {description}
@@ -209,7 +209,7 @@ export const FileSelector = ({
       </div>
       )}
       {dropRejected && (
-        <p role="status" className="mt-2 text-[12px] leading-snug text-warning">
+        <p role="status" className="mt-2 text-[0.75rem] leading-snug text-warning">
           {dropRejected}
         </p>
       )}

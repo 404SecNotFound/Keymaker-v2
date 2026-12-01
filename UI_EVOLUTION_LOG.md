@@ -329,9 +329,61 @@ Negative controls: both tests fail with their change reverted.
 ### Round 20, regression checkpoint
 
 - `test:palette` and `test:icons` pass on the Round 19 build.
-- Full Chromium suite: result recorded below when it completes.
+- Full Chromium suite: **391 passed, 0 failed, 5 skipped**.
+
+### Round 21, verified. P2. Argon2id sliders were 16 px tall
+
+- Investigation: touch-target probe at 390 x 844 with touch emulation, all
+  seven views, every button, link, input, switch and tab (inline links in
+  running text exempt). Only the three Argon2id range sliders were under
+  24 px (264 x 16).
+- Change: sliders `h-6` (24 px), and `h-9` (36 px) under
+  `(pointer: coarse)`. The visible track stays centred.
+- Check: 24 px with a mouse, 36 px with touch emulation (measured); the
+  probe now reports nothing under 24 px. Keyboard focus on a slider shows a
+  native ring (`:focus-visible`, outline not `none`), which mattered because
+  the app's focus rule excludes `type="range"`.
+
+### Round 22, verified (investigation). Zoom and reflow
+
+- 400% zoom equivalent: all seven views at 320 px have no horizontal overflow
+  and no page errors.
+- Text-only zoom: with the root font size doubled (what a browser's larger
+  default font does), only 18 of 128 text elements grew. 110 used fixed px
+  (224 Tailwind `text-[Npx]` classes and 65 `font-size: Npx` rules). Page
+  zoom still scales them, so WCAG 1.4.4 is met, but a reader who sets a
+  larger default font in the browser got almost nothing.
+
+### Round 23, verified. P2. Text now follows the reader's font size
+
+- Change: every `text-[Npx]` class and every screen `font-size: Npx` rule
+  converted to the same value in rem (N/16). Print rules use pt and were not
+  touched; the self-extracting page has none. At the default 16 px root the
+  rendering is identical: 21 full-page screenshots (7 views at 1440, 768 and
+  390 px) compared pixel for pixel showed **0 differences** after the
+  conversion alone.
+- Follow-ups the doubled text exposed on a 390 px phone (all caused by
+  `nowrap`), fixed:
+  - the password row's "Use recovery shares / Use a passkey" links: the row
+    wraps;
+  - Recovery's full-width buttons ("Verify with password", "Choose photos of
+    the printout"): may wrap, min height kept;
+  - the Audio primary buttons: may wrap, exact 50 px height kept;
+  - the footer: the version line may break before "· writes KEYM v3"; the
+    nowrap from Round 2 moved from the group to its items. The text and DOM
+    shape `version.spec.ts` relies on are unchanged (an intermediate version
+    broke that test and was corrected).
+- After the follow-ups, versus the px reference: no page changes size and
+  the only pixel difference is a 7 x 7 px anti-aliasing shift by the footer's
+  Recovery kit icon.
+- Check: with the root at 32 px, all 128 text elements double, and Workspace,
+  Encrypt, Decrypt, Recovery, Audio and Tools have no horizontal overflow at
+  390 px. Negative control (conversion and wraps reverted, Round 21 kept):
+  fails with 101 fixed-size elements.
+- Not done: Docs at doubled text (very long page, not measured); spacing is
+  still px, so larger text sits in the same padding.
 
 ### Next
 
-Round 21. Emphasis moves to responsive and touch: touch-target sizes on
-phones, 200% text zoom, landscape phone heights.
+Round 24. Record the full regression and gates for Rounds 21 to 23, then
+continue the responsive pass: landscape phone heights (e.g. 844 x 390).

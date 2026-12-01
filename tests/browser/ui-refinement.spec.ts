@@ -350,3 +350,36 @@ test("round 19: closing the shares dialog puts focus on the receipt, not the pag
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
     { message: "focus fell to the page instead of the receipt" }).toBe("seal-receipt");
 });
+
+test("round 21: the Argon2id sliders are at least 24px to grab, with a visible keyboard ring", async ({ page }) => {
+  await visible(page.getByRole("button", { name: /^Advanced/ })).click();
+  for (const name of ["Argon2id time cost", "Argon2id memory", "Argon2id parallelism"]) {
+    const slider = visible(page.getByRole("slider", { name }));
+    const box = await slider.boundingBox();
+    expect(box!.height, `${name} height`).toBeGreaterThanOrEqual(24);
+  }
+  const first = visible(page.getByRole("slider", { name: "Argon2id time cost" }));
+  await first.focus();
+  await page.keyboard.press("ArrowRight");
+  const ring = await first.evaluate(el => ({ visible: el.matches(":focus-visible"), outline: getComputedStyle(el).outlineStyle }));
+  expect(ring.visible).toBe(true);
+  expect(ring.outline, "a keyboard-focused slider must show a ring").not.toBe("none");
+});
+
+test("round 23: text follows the reader's font size, and doubled text still fits a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const sizes = () => page.evaluate(() => [...document.querySelectorAll("body *")]
+    .filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent!.trim()) && e.getClientRects().length > 0)
+    .map(e => parseFloat(getComputedStyle(e).fontSize)));
+  const before = await sizes();
+  // What a browser's "font size: very large" does: the root size, not page zoom.
+  await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+  const after = await sizes();
+  const fixed = before.filter((s, i) => (after[i] ?? 0) < s * 1.9).length;
+  expect(fixed, "text that ignores the reader's font size").toBe(0);
+  for (const view of ["Workspace", "Encrypt", "Decrypt", "Recovery", "Audio", "Tools"]) {
+    await page.getByRole("tab", { name: view, exact: true }).click();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      { message: `${view}: doubled text pushes the page sideways` }).toBeLessThanOrEqual(0);
+  }
+});

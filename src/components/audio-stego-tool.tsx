@@ -414,14 +414,14 @@ export function AudioStegoTool() {
   return (
     <div className="space-y-5">
       <div className="space-y-1">
-        <h2 className="text-[15px] font-medium text-structural">Encrypted audio carrier</h2>
-        <p className="text-[13px] leading-snug text-muted-foreground">
+        <h2 className="text-[0.9375rem] font-medium text-structural">Encrypted audio carrier</h2>
+        <p className="text-[0.8125rem] leading-snug text-muted-foreground">
           Pack an encrypted secret into an audio file, and take it back out with the password.
         </p>
       </div>
 
       {/* Honest framing: this is a carrier, not deniable hiding; lossless out. */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-3 text-[12px] leading-snug text-warning">
+      <div className="flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-3 text-[0.75rem] leading-snug text-warning">
         <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <p>
           This is a carrier, not a hiding place: the payload sits in a known place in the samples
@@ -443,7 +443,7 @@ export function AudioStegoTool() {
 
       {/* Carrier picker, shared by both sub-modes. */}
       <div className="space-y-2">
-        <Label className="text-[13px] font-medium text-muted-foreground">
+        <Label className="text-[0.8125rem] font-medium text-muted-foreground">
           {sub === "hide" ? "Carrier audio" : "Audio to read"}
         </Label>
         <input
@@ -468,7 +468,7 @@ export function AudioStegoTool() {
             <span className="block truncate text-sm text-foreground">
               {carrierName ?? "Choose an audio file"}
             </span>
-            <span className="block text-[12px] text-muted-foreground">
+            <span className="block text-[0.75rem] text-muted-foreground">
               {carrierPcm
                 ? `${carrierPcm.channels === 1 ? "mono" : `${carrierPcm.channels}ch`} · ${carrierPcm.sampleRate.toLocaleString()} Hz · holds ${formatBytes(capacity)}`
                 : sub === "hide"
@@ -478,7 +478,7 @@ export function AudioStegoTool() {
           </span>
         </button>
         {carrierError && (
-          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] leading-snug text-destructive">
+          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[0.75rem] leading-snug text-destructive">
             {carrierError}
           </p>
         )}
@@ -528,7 +528,7 @@ export function AudioStegoTool() {
                   <Lock className="h-5 w-5 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm text-foreground">{secretFile?.name ?? "Choose a file to hide"}</span>
-                    <span className="block text-[12px] text-muted-foreground">
+                    <span className="block text-[0.75rem] text-muted-foreground">
                       {secretFile ? formatBytes(secretFile.size) : "any file the carrier is large enough to hold"}
                     </span>
                   </span>
@@ -550,7 +550,7 @@ export function AudioStegoTool() {
             type="button"
             disabled={busy}
             onClick={() => void runHide()}
-            className="w-full rounded-xl py-6 text-sm font-semibold"
+            className="h-auto min-h-[3.125rem] w-full whitespace-normal rounded-xl py-3 text-sm font-semibold"
           >
             <Lock className="mr-2 h-4 w-4" />
             {busy ? "Working…" : "Pack into audio & download WAV"}
@@ -571,7 +571,7 @@ export function AudioStegoTool() {
             type="button"
             disabled={busy}
             onClick={() => void runReveal()}
-            className="w-full rounded-xl py-6 text-sm font-semibold"
+            className="h-auto min-h-[3.125rem] w-full whitespace-normal rounded-xl py-3 text-sm font-semibold"
           >
             <Unlock className="mr-2 h-4 w-4" />
             {busy ? "Working…" : "Reveal secret"}
@@ -580,7 +580,7 @@ export function AudioStegoTool() {
           {revealedBytes && (
             <div className="animate-in fade-in-50 space-y-2">
               <div className="flex items-center justify-between">
-                <Label className="text-[13px] font-medium text-muted-foreground">Recovered</Label>
+                <Label className="text-[0.8125rem] font-medium text-muted-foreground">Recovered</Label>
                 {revealedText !== null && (
                   <button
                     type="button"
@@ -605,7 +605,7 @@ export function AudioStegoTool() {
                   )}
                 />
               ) : (
-                <p className="text-[12px] leading-snug text-muted-foreground">
+                <p className="text-[0.75rem] leading-snug text-muted-foreground">
                   The hidden secret is a {formatBytes(revealedBytes.length)} file, not text.
                 </p>
               )}
@@ -628,7 +628,7 @@ export function AudioStegoTool() {
                 <div
                   role="alert"
                   data-testid="audio-slot-table-warning"
-                  className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-[12px] leading-snug text-warning"
+                  className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-[0.75rem] leading-snug text-warning"
                 >
                   <p className="flex items-start gap-2 font-medium">
                     <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -647,7 +647,7 @@ export function AudioStegoTool() {
               {kdfNotice && (
                 <p
                   data-testid="audio-weak-kdf-notice"
-                  className="rounded-xl border border-border bg-inset p-3 text-[12px] leading-snug text-muted-foreground"
+                  className="rounded-xl border border-border bg-inset p-3 text-[0.75rem] leading-snug text-muted-foreground"
                 >
                   Heads up: this was packed with {kdfNotice}. It opened fine and its contents are
                   intact. Packing it again here would use today&apos;s stronger settings.
@@ -678,7 +678,7 @@ function PasswordField({
 }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={id} className="text-[13px] font-medium text-muted-foreground">
+      <Label htmlFor={id} className="text-[0.8125rem] font-medium text-muted-foreground">
         Password
       </Label>
       <div className="relative">

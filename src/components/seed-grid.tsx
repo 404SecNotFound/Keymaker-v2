@@ -358,7 +358,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   return (
     <div className="space-y-2" data-testid="seed-mode">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span id={labelId} className="text-[13px] font-medium text-muted-foreground">
+        <span id={labelId} className="text-[0.8125rem] font-medium text-muted-foreground">
           Seed phrase
         </span>
         <div className="flex items-center gap-2">
@@ -370,7 +370,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
                 aria-pressed={n === count}
                 onClick={() => onChange(resizeSeedWords(words, n))}
                 className={cn(
-                  "min-w-8 cursor-pointer rounded-md border px-1.5 py-1 font-mono text-[12px] leading-none transition-colors",
+                  "min-w-8 cursor-pointer rounded-md border px-1.5 py-1 font-mono text-[0.75rem] leading-none transition-colors",
                   n === count
                     ? "border-border-strong bg-inset text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground"
@@ -411,7 +411,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
             <div key={i} className="relative">
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[12px] tabular-nums text-subtle-foreground"
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[0.75rem] tabular-nums text-subtle-foreground"
               >
                 {i + 1}
               </span>
@@ -445,7 +445,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
                 data-1p-ignore
                 data-lpignore="true"
                 className={cn(
-                  "h-10 w-full min-w-0 rounded-xl border bg-inset pl-8 pr-2.5 font-mono text-[13px] text-foreground transition-[filter,border-color] duration-150 focus-visible:outline-hidden focus-visible:ring-0",
+                  "h-10 w-full min-w-0 rounded-xl border bg-inset pl-8 pr-2.5 font-mono text-[0.8125rem] text-foreground transition-[filter,border-color] duration-150 focus-visible:outline-hidden focus-visible:ring-0",
                   state === "flagged"
                     ? "border-destructive focus-visible:border-destructive"
                     : "border-border focus-visible:border-border-strong",
@@ -476,7 +476,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
                         }
                       }}
                       className={cn(
-                        "cursor-pointer rounded-lg px-2.5 py-1.5 font-mono text-[13px] text-foreground",
+                        "cursor-pointer rounded-lg px-2.5 py-1.5 font-mono text-[0.8125rem] text-foreground",
                         k === activeIndex && "bg-inset"
                       )}
                     >
@@ -496,7 +496,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
         data-testid="seed-grid-status"
         data-tone={status.tone}
         className={cn(
-          "flex items-start gap-1.5 rounded-lg border px-3 py-2 text-[12px] leading-snug",
+          "flex items-start gap-1.5 rounded-lg border px-3 py-2 text-[0.75rem] leading-snug",
           status.tone === "danger"
             ? "border-destructive/40 bg-destructive/10 text-destructive"
             : status.tone === "success"
