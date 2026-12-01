@@ -546,7 +546,26 @@ skipped**. `test:palette` and `test:icons` pass.
   injected, every stop is reported.
 - Change: a guard test for the Encrypt walk at phone width.
 
+### Round 33, verified (investigation). Main-thread cost
+
+- Method: Long Tasks API (`PerformanceObserver`, type `longtask`) around
+  each action, 390 x 844, Chromium, CPU unthrottled and throttled 4x through
+  CDP. Wall times include Playwright overhead.
+- Typing 24 characters into the password field (policy, inspector and
+  workflow re-render on every key): no long task at 1x or 4x.
+- View switches: no long task at 1x. At 4x, long tasks of 119 and 150 ms
+  (first switch to Decrypt), 198 (Docs), 155 (Encrypt), 121 (Workspace), 68
+  (Tools), 56 (Audio), none (Recovery).
+- A CPU profile of the Decrypt switch at 4x shows no single hotspot: time is
+  spread over React reconciliation in the app bundle, about 15 ms of garbage
+  collection, and some `getBoundingClientRect` and DOM writes.
+- Decision: no change. Removing it would mean restructuring the shared
+  encryptor state (`use-encryptor-state.ts`), including the reset-on-switch
+  logic that protects secrets, which is out of proportion to a cost seen
+  only under 4x throttling. Backlog P3: memoise the inspector and the
+  workflow list against unrelated state, measured against these figures.
+
 ### Next
 
-Round 33. Performance: main-thread cost of view switches and of typing in
-the password field (the inspector and policy re-render on every key).
+Round 34. Motion: check nothing animates on routine re-renders (typing,
+background state), only on real state changes.
