@@ -706,7 +706,17 @@ skipped**. `test:palette` and `test:icons` pass.
   full-page capture resetting a scrolled page under a stationary pointer,
   which then hovered Decrypt. No defect found.
 
+### Round 44, verified. README and walkthrough screenshots regenerated
+
+- `scripts/capture-screenshots.mjs` against the current production build
+  (1180 CSS px at DPR 2): all 18 images in `docs/screenshots/` replaced (13
+  README, 5 walkthrough). Spot-checked: the dice tool shows the shared
+  choice style and "50 for 128-bit"; Audio shows the shared choice style and
+  the ice-blue title.
+- Check: `test:screenshots` (18 shots, all 2360 px wide) and
+  `walkthrough.spec.ts` (every embedded image exists) pass.
+
 ### Next
 
-Round 44. Regenerate the README and walkthrough screenshots from the current
-build (queued at Round 30).
+Round 45. Subtle-defect pass: run the full overflow and clipping probes once
+more on dialogs and the guide mode (not covered so far).
