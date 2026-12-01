@@ -503,6 +503,12 @@
 @media (max-width: 480px) {
   .km-input-choice svg { display: none; }
 }
+/* At 320px a third of the choice track is about 88px and "Seed phrase"
+   wrapped onto two lines, turning the pill into an oval (the Round 8 defect
+   on the Encrypt form). Less side padding, one line. */
+@media (max-width: 400px) {
+  .km-input-choice { padding-inline: 4px; white-space: nowrap; }
+}
 @media (max-width: 1150px) {
   .km-shell { grid-template-columns: 176px minmax(0, 1fr); }
   .km-main { padding: 24px 24px 48px; }

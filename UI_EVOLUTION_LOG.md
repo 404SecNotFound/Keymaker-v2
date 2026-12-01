@@ -730,7 +730,20 @@ skipped**. `test:palette` and `test:icons` pass.
   ("Step 3 of 5") while the workflow list beside it has six steps, because
   "Create" is the action rather than a screen.
 
+### Round 46, verified. Final responsive acceptance, and one wrap at 320 px
+
+- Sweep: seven views at 1920, 1440, 1280, 1024, 768, 430, 390, 360 and
+  320 px, with the guide on and off (126 states): no horizontal overflow, no
+  page errors. Guide-on captures at 1024 and 320 px reviewed by eye.
+- Defect found at 320 px: the Encrypt content choice wrapped "Seed phrase"
+  onto two lines, turning the pill into an oval (the same defect Round 8
+  fixed for the dice tool).
+- Change: below 400 px, choice pills use 4 px side padding and do not wrap.
+- Check: on Encrypt, Decrypt, Audio and Tools at 390, 360 and 320 px every
+  choice label is one line and inside its pill. Negative control reports
+  "Encrypt 320px Seed phrase wraps" with the change reverted.
+
 ### Next
 
-Round 46. Final responsive acceptance: the eight widths with the guide on
-and off, and 320 px.
+Round 47. Final motion acceptance: reduced motion across the interactions
+these rounds touched (dialogs, strip scroll, failure scroll, receipt).

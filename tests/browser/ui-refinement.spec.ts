@@ -728,3 +728,26 @@ test("round 42: the password feedback has the form's spacing, not 2px", async ({
   });
   expect(gap, "gap between the password actions and their feedback").toBeGreaterThanOrEqual(6);
 });
+
+test("round 46: choice labels stay on one line and inside their pill down to 320px", async ({ page }) => {
+  const check = async (where: string) => page.evaluate((where) => [...document.querySelectorAll<HTMLElement>(".km-input-choice")]
+    .filter(el => el.getClientRects().length > 0)
+    .flatMap(el => {
+      const r = document.createRange(); r.selectNodeContents(el);
+      const text = r.getBoundingClientRect(); const box = el.getBoundingClientRect();
+      const lines = Math.round(text.height / (parseFloat(getComputedStyle(el).lineHeight) || 18));
+      const out: string[] = [];
+      if (lines > 1) out.push(`${where} "${el.textContent?.trim()}" wraps`);
+      if (text.left < box.left - 1 || text.right > box.right + 1) out.push(`${where} "${el.textContent?.trim()}" spills`);
+      return out;
+    }), where);
+  const problems: string[] = [];
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const view of ["Encrypt", "Decrypt", "Audio", "Tools"]) {
+      await page.getByRole("tab", { name: view, exact: true }).click();
+      problems.push(...await check(`${view} ${width}px`));
+    }
+  }
+  expect(problems).toEqual([]);
+});
