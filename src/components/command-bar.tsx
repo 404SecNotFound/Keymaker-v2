@@ -32,7 +32,7 @@ import {
 } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Search } from "lucide-react";
-import { Dialog, DialogPortal, DialogOverlay } from "@/components/ui/dialog";
+import { Dialog, DialogPortal, DialogOverlay, withFocusReturn } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 export interface CommandBarItem {
@@ -152,6 +152,7 @@ export function CommandBar({
         */}
         <DialogPrimitive.Content
           aria-label="Command menu"
+          onCloseAutoFocus={withFocusReturn()}
           className="fixed left-1/2 top-[16%] z-50 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-[20px] border border-border bg-card duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
         >
           <DialogPrimitive.Title className="sr-only">
@@ -184,9 +185,9 @@ export function CommandBar({
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onInputKeyDown}
               placeholder="Type a command…"
-              className="h-12 w-full bg-transparent text-[15px] text-foreground placeholder:text-subtle-foreground focus-visible:outline-hidden"
+              className="h-12 w-full bg-transparent text-[0.9375rem] text-foreground placeholder:text-subtle-foreground focus-visible:outline-hidden"
             />
-            <kbd className="shrink-0 rounded-md border border-border px-1.5 py-0.5 font-mono text-[12px] text-subtle-foreground">
+            <kbd className="shrink-0 rounded-md border border-border px-1.5 py-0.5 font-mono text-[0.75rem] text-subtle-foreground">
               esc
             </kbd>
           </div>
@@ -201,7 +202,7 @@ export function CommandBar({
               <div key={group.name} role="group" aria-label={group.name}>
                 <p
                   aria-hidden="true"
-                  className="px-2.5 pb-1 pt-2.5 font-mono text-[12px] uppercase tracking-[0.1em] text-subtle-foreground"
+                  className="px-2.5 pb-1 pt-2.5 font-mono text-[0.75rem] uppercase tracking-[0.1em] text-subtle-foreground"
                 >
                   {group.name}
                 </p>
@@ -225,7 +226,7 @@ export function CommandBar({
                       }}
                       onClick={() => runItem(item)}
                       className={cn(
-                        "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[14px] text-foreground",
+                        "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[0.875rem] text-foreground",
                         isActive && "bg-inset"
                       )}
                     >
@@ -237,7 +238,7 @@ export function CommandBar({
                         {item.label}
                       </span>
                       {item.hint && (
-                        <span className="shrink-0 font-mono text-[12px] text-subtle-foreground">
+                        <span className="shrink-0 font-mono text-[0.75rem] text-subtle-foreground">
                           {item.hint}
                         </span>
                       )}
@@ -249,14 +250,14 @@ export function CommandBar({
             {filtered.length === 0 && (
               <p
                 role="status"
-                className="px-2.5 py-8 text-center text-[13px] text-muted-foreground"
+                className="px-2.5 py-8 text-center text-[0.8125rem] text-muted-foreground"
               >
                 No command matches &ldquo;{query}&rdquo;.
               </p>
             )}
           </div>
 
-          <div className="flex items-center gap-3 border-t border-border px-4 py-2 font-mono text-[12px] text-subtle-foreground">
+          <div className="flex items-center gap-3 border-t border-border px-4 py-2 font-mono text-[0.75rem] text-subtle-foreground">
             <span>↑↓ navigate</span>
             <span>↵ run</span>
             <span className="ml-auto">esc closes</span>

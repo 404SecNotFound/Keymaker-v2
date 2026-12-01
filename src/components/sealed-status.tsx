@@ -220,19 +220,20 @@ export function SealedStatus({ writes }: { writes: number }) {
     }
   };
 
-  const rowTitle = "text-[13px] font-medium text-foreground";
-  const rowText = "mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground";
+  const rowTitle = "text-[0.8125rem] font-medium text-foreground";
+  const rowText = "mt-0.5 text-[0.78125rem] leading-relaxed text-muted-foreground";
 
   return (
     <>
       {/* The footer line, as before, with its first claim now a disclosure:
           what "runs in this tab" rests on is one click away. */}
-      <footer className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 font-mono text-[12px] text-subtle-foreground">
+      <footer className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 font-mono text-[0.75rem] text-subtle-foreground">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          aria-controls={panelId}
+          // Only while the panel is rendered: an idref to nothing is an ARIA error.
+          aria-controls={open ? panelId : undefined}
           data-testid="sealed-toggle"
           // U8: a standalone control in a 12px mono line is 18px tall, under
           // the 24px floor. py-1.5 takes it past; the negative margin keeps
@@ -315,7 +316,7 @@ export function SealedStatus({ writes }: { writes: number }) {
                     <code
                       key={directive}
                       data-testid="sealed-directive"
-                      className="inline-block rounded-md border border-border bg-inset px-1.5 py-0.5 font-mono text-[12px] text-foreground"
+                      className="inline-block rounded-md border border-border bg-inset px-1.5 py-0.5 font-mono text-[0.75rem] text-foreground"
                     >
                       {directive}
                     </code>
@@ -383,7 +384,7 @@ export function SealedStatus({ writes }: { writes: number }) {
                   role="status"
                   data-testid="verify-result"
                   data-outcome="ok"
-                  className="mt-2 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-[12px] leading-snug text-success"
+                  className="mt-2 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-[0.75rem] leading-snug text-success"
                 >
                   <CheckCircle2 className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" />
                   {verify.checked} of {verify.checked} cached files match the manifest this build
@@ -393,7 +394,7 @@ export function SealedStatus({ writes }: { writes: number }) {
                     : ""}
                   The manifest came with the build, so this shows the copy is consistent, not who
                   made it. Manifest sha256{" "}
-                  <span className="break-all font-mono text-[12px]">{verify.manifestDigest}</span> —
+                  <span className="break-all font-mono text-[0.75rem]">{verify.manifestDigest}</span> —
                   the digest <em>Verify this build</em> should agree with.
                 </p>
               )}
@@ -402,11 +403,11 @@ export function SealedStatus({ writes }: { writes: number }) {
                   role="alert"
                   data-testid="verify-result"
                   data-outcome="mismatch"
-                  className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] leading-snug text-destructive"
+                  className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[0.75rem] leading-snug text-destructive"
                 >
                   <TriangleAlert className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" />
                   {verify.wrong.length} of {verify.checked} cached files do not match the manifest:{" "}
-                  <span className="break-all font-mono text-[12px]">{verify.wrong.join(", ")}</span>.
+                  <span className="break-all font-mono text-[0.75rem]">{verify.wrong.join(", ")}</span>.
                   Do not trust this copy. Verify from a clean mirror before using it for anything.
                 </p>
               )}
@@ -415,7 +416,7 @@ export function SealedStatus({ writes }: { writes: number }) {
                   role="status"
                   data-testid="verify-result"
                   data-outcome="unavailable"
-                  className="mt-2 rounded-lg border border-border px-3 py-2 text-[12px] leading-snug text-muted-foreground"
+                  className="mt-2 rounded-lg border border-border px-3 py-2 text-[0.75rem] leading-snug text-muted-foreground"
                 >
                   {verify.reason}
                 </p>

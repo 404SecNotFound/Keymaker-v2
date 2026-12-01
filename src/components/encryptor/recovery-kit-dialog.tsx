@@ -29,7 +29,7 @@ export function RecoveryKitDialog() {
             Recovery kit
           </DialogTitle>
           <DialogDescription>
-            A <code className="rounded bg-inset px-1 py-0.5 text-[12px]">.keym</code> file
+            A <code className="rounded bg-inset px-1 py-0.5 text-[0.75rem]">.keym</code> file
             does not need this website. Save these next to your backups.
           </DialogDescription>
         </DialogHeader>
@@ -68,22 +68,22 @@ export function RecoveryKitDialog() {
               className="rounded-xl border border-border p-3"
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="font-mono text-[13px] font-medium">{item.name}</span>
+                <span className="font-mono text-[0.8125rem] font-medium">{item.name}</span>
                 <a
                   href={item.href}
                   download
-                  className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
+                  className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[0.75rem] font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
                 >
                   <Download className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
                   Save
                 </a>
               </div>
-              <p className="mt-1.5 text-[12px] leading-snug text-muted-foreground">{item.what}</p>
+              <p className="mt-1.5 text-[0.75rem] leading-snug text-muted-foreground">{item.what}</p>
             </div>
           ))}
         </div>
 
-        <p className="text-[12px] leading-snug text-muted-foreground">
+        <p className="text-[0.75rem] leading-snug text-muted-foreground">
           These are the same files as in the repository, copied into this build — so
           the copy you save is the one that matches the version that encrypted your
           data. The format itself is specified in{' '}

@@ -59,7 +59,15 @@ test("on a phone the pill is a tap target, and a command runs by touch alone", a
   // Visibility assertions, not toContainText — that matcher reads
   // textContent, which includes display:none spans, and would report the
   // correctly-hidden label as present.
-  await expect(hint.locator("span")).toBeHidden();
+  //
+  // Visually hidden rather than display:none (ui-refinement round 31): the
+  // label is the button's only accessible name at this width, so it stays in
+  // the accessibility tree at 1px and is not drawn. Assert exactly that.
+  const label = hint.locator("span").first();
+  const box = await label.boundingBox();
+  expect(!box || (box.width <= 1 && box.height <= 1), "the label is drawn on a phone").toBe(true);
+  await expect(hint.locator("kbd")).toBeHidden();
+  await expect(hint).toHaveAccessibleName(/^Search commands/);
   await expect(hint.locator("svg")).toBeVisible();
 
   await hint.click();

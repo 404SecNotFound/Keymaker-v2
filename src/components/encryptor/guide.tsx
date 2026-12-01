@@ -165,7 +165,7 @@ export function GuideReview() {
           ? `A ${seedWords.length}-word seed phrase`
           : "The text you entered";
   return (
-    <p data-testid="guide-review" className="rounded-xl border border-border px-4 py-3 text-[12.5px] leading-snug text-muted-foreground">
+    <p data-testid="guide-review" className="rounded-xl border border-border px-4 py-3 text-[0.78125rem] leading-snug text-muted-foreground">
       Protecting: <span className="text-foreground">{what}</span>
     </p>
   );
@@ -177,7 +177,7 @@ export function GuideRecovery() {
   const recovery = steps.find((st) => st.id === "recovery");
   return (
     <section className="km-form-section space-y-3" data-testid="guide-recovery">
-      {recovery && <p className="text-[12.5px] leading-snug text-muted-foreground">{recovery.detail}</p>}
+      {recovery && <p className="text-[0.78125rem] leading-snug text-muted-foreground">{recovery.detail}</p>}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => returnToBackupTest(false)}>
           <ShieldCheck className="h-4 w-4" />
@@ -252,7 +252,7 @@ export function GuideNav() {
         )}
       </div>
       {hasNext && blocked && (
-        <p id="guide-blocked" data-testid="guide-blocked" className="text-[12.5px] leading-snug text-muted-foreground">
+        <p id="guide-blocked" data-testid="guide-blocked" className="text-[0.78125rem] leading-snug text-muted-foreground">
           {blocked}
         </p>
       )}

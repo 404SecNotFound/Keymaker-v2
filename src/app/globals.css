@@ -175,7 +175,11 @@
     --warning-foreground: 216.00 12.82% 7.65%; /* #111316 */
     --border: 218.18 11.58% 18.63%; /* #2A2E35 */
     --border-strong: 217.50 10.39% 30.20%; /* #454B55 */
-    --input: 217.50 10.39% 30.20%; /* #454B55 */
+    /* Field edges: #5C626C, not line strong. At #454B55 a text field's
+       boundary was 2.12:1 against the card, under WCAG 1.4.11's 3:1 for the
+       boundary of a control; this is 3.03:1 on card, 3.22:1 on canvas.
+       DESIGN-SYSTEM.md: accessibility floors override the visual reference. */
+    --input: 217.50 8.00% 39.22%; /* #5C626C */
     --ring: var(--action);
     --destructive: 8 74% 60%;
     --success: 154.211 61.290% 63.529%; /* #69DBAA — mint feedback */
@@ -241,6 +245,12 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    /* Delays too. The seal sweep sets per-segment delays inline with
+       fill-mode both, so with only the duration flattened each segment sat
+       invisible at scaleX(0) for up to 500ms and then appeared: a staggered
+       entrance, which is what this preference asks to remove. */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 
@@ -310,46 +320,49 @@
 
 /* Linear workspace: flat surfaces, compact chrome, one responsive form. */
 .km-topbar { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--color-border); background: var(--color-background); }
-.km-brand { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 500; }
+.km-brand { display: flex; align-items: center; gap: 10px; font-size: 0.9375rem; font-weight: 500; }
 .km-brand-divider { height: 16px; width: 1px; margin: 0 8px; background: var(--color-border-strong); }
-.km-topbar-context { color: var(--color-muted-foreground); font-size: 12px; font-weight: 400; }
-.km-command { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--color-border); border-radius: 6px; color: var(--color-muted-foreground); font-size: 12px; cursor: pointer; }
-.km-command kbd { border: 1px solid var(--color-border-strong); border-radius: 4px; padding: 1px 4px; font-size: 12px; }
+.km-topbar-context { color: var(--color-muted-foreground); font-size: 0.75rem; font-weight: 400; }
+.km-command { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--color-border); border-radius: 6px; color: var(--color-muted-foreground); font-size: 0.75rem; cursor: pointer; }
+.km-command kbd { border: 1px solid var(--color-border-strong); border-radius: 4px; padding: 1px 4px; font-size: 0.75rem; }
 /* The standing disclaimer. Chrome, not content: it sits between the top bar and the shell on every view, in the muted text scale, with the warning colour on its mark only. */
-.km-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 24px; border-bottom: 1px solid var(--color-border); background: var(--color-card); font-size: 12px; line-height: 1.5; color: var(--color-muted-foreground); }
+.km-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 24px; border-bottom: 1px solid var(--color-border); background: var(--color-card); font-size: 0.75rem; line-height: 1.5; color: var(--color-muted-foreground); }
 .km-notice svg { flex-shrink: 0; color: var(--color-warning); }
 .km-notice span { flex: 1 1 42ch; min-width: 0; }
 .km-notice button { padding: 4px 0; color: var(--color-action); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; cursor: pointer; white-space: nowrap; }
-.km-notice button:hover { color: var(--color-action-hover); }
+/* Hover rules apply only where a pointer can hover, as Tailwind v4's hover:
+   variant already does. On a touch screen a tapped item otherwise kept its
+   hover fill until the next tap elsewhere. */
+@media (hover: hover) { .km-notice button:hover { color: var(--color-action-hover); } }
 .km-shell { display: grid; grid-template-columns: 204px minmax(0, 1fr); flex: 1; }
 .km-sidebar { display: flex; flex-direction: column; padding: 30px 14px 20px; border-right: 1px solid var(--color-border); }
-.km-nav-label { color: var(--color-subtle-foreground); font-size: 12px; letter-spacing: .06em; margin: 0 12px 14px; }
+.km-nav-label { color: var(--color-subtle-foreground); font-size: 0.75rem; letter-spacing: .06em; margin: 0 12px 14px; }
 .km-navigation { display: flex; height: auto; width: 100%; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; padding: 0; border: 0; background: transparent; }
-.km-nav-item { display: flex; justify-content: flex-start; gap: 10px; min-height: 38px; border: 1px solid transparent; border-radius: 6px; padding: 8px 12px; color: var(--color-muted-foreground); font-size: 13px; font-weight: 400; cursor: pointer; box-shadow: none; }
-.km-nav-item:hover { background: var(--color-inset); color: var(--color-foreground); }
+.km-nav-item { display: flex; justify-content: flex-start; gap: 10px; min-height: 38px; border: 1px solid transparent; border-radius: 6px; padding: 8px 12px; color: var(--color-muted-foreground); font-size: 0.8125rem; font-weight: 400; cursor: pointer; box-shadow: none; }
+@media (hover: hover) { .km-nav-item:hover { background: var(--color-inset); color: var(--color-foreground); } }
 .km-nav-item[data-state="active"]:not(:disabled) { background: var(--color-selection); border-color: transparent; color: var(--color-selected); box-shadow: none; }
 .km-nav-item[data-state="active"]:not(:disabled) svg { color: var(--color-signal); }
-.km-sidebar-foot { margin-top: auto; padding: 60px 12px 0; display: flex; gap: 8px; color: var(--color-subtle-foreground); font-size: 12px; line-height: 1.6; }
+.km-sidebar-foot { margin-top: auto; padding: 60px 12px 0; display: flex; gap: 8px; color: var(--color-subtle-foreground); font-size: 0.75rem; line-height: 1.6; }
 .km-sidebar-foot svg { flex-shrink: 0; margin-top: 3px; }
 .km-sidebar-foot p { color: var(--color-muted-foreground); }
 .km-main { width: 100%; max-width: 1280px; min-width: 0; margin: 0 auto; padding: 24px 36px 64px; }
 .km-page-heading { margin-bottom: 26px; }
-.km-breadcrumb { font-size: 12px; color: var(--color-subtle-foreground); }
+.km-breadcrumb { font-size: 0.75rem; color: var(--color-subtle-foreground); }
 .km-breadcrumb span { margin: 0 8px; }
-.km-page-heading h1 { margin-top: 26px; font-size: 32px; line-height: 1.2; letter-spacing: -.025em; font-weight: 400; }
-.km-page-heading > p:last-child { margin-top: 10px; color: var(--color-muted-foreground); font-size: 13px; line-height: 1.7; }
+.km-page-heading h1 { margin-top: 26px; font-size: 2rem; line-height: 1.2; letter-spacing: -.025em; font-weight: 400; }
+.km-page-heading > p:last-child { margin-top: 10px; color: var(--color-muted-foreground); font-size: 0.8125rem; line-height: 1.7; }
 .km-intents { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
-.km-intents button { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 6px 14px; border: 1px solid var(--color-border); border-radius: 9999px; color: var(--color-action); font-size: 12px; cursor: pointer; }
+.km-intents button { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 6px 14px; border: 1px solid var(--color-border); border-radius: 9999px; color: var(--color-action); font-size: 0.75rem; cursor: pointer; }
 .km-intents button[aria-pressed="true"] { background: var(--color-selection); border-color: var(--color-selection-border); color: var(--color-selected); }
 .km-topbar .km-guide-toggle { margin-left: auto; min-height: 32px; }
-.km-guide-state { border: 1px solid var(--color-border-strong); border-radius: 4px; padding: 1px 6px; font-family: var(--font-mono); font-size: 12px; }
+.km-guide-state { border: 1px solid var(--color-border-strong); border-radius: 4px; padding: 1px 6px; font-family: var(--font-mono); font-size: 0.75rem; }
 .km-guide-toggle[aria-checked="true"] { border-color: var(--color-selection-border); background: var(--color-selection); color: var(--color-selected); }
 .km-guide-toggle[aria-checked="true"] .km-guide-state { border-color: var(--color-selection-border); color: var(--color-signal); }
 .km-guide-intro { margin-bottom: 20px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card); padding: 16px 18px; }
-.km-guide-intro h2 { margin-top: 4px; font-size: 15px; font-weight: 500; color: var(--color-heading); }
-.km-guide-intro ol { display: grid; gap: 8px; margin-top: 12px; max-width: 72ch; font-size: 13px; line-height: 1.6; color: var(--color-muted-foreground); }
+.km-guide-intro h2 { margin-top: 4px; font-size: 0.9375rem; font-weight: 500; color: var(--color-heading); }
+.km-guide-intro ol { display: grid; gap: 8px; margin-top: 12px; max-width: 72ch; font-size: 0.8125rem; line-height: 1.6; color: var(--color-muted-foreground); }
 .km-guide-intro li { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 10px; align-items: start; }
-.km-guide-intro li > span { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--color-border-strong); border-radius: 9999px; font-family: var(--font-mono); font-size: 12px; color: var(--color-muted-foreground); }
+.km-guide-intro li > span { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--color-border-strong); border-radius: 9999px; font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-muted-foreground); }
 /* Guided mode. One part of the form on screen at a time: every element that
    belongs to a step carries data-guide, and the ones that are not the current
    screen are taken out of the page, and so out of the tab order. */
@@ -358,19 +371,19 @@
 .km-workform[data-guided-screen="review"] [data-guide]:not([data-guide="review"]),
 .km-workform[data-guided-screen="saved-copy"] [data-guide]:not([data-guide="saved-copy"]),
 .km-workform[data-guided-screen="recovery"] [data-guide]:not([data-guide="recovery"]) { display: none; }
-.km-guide-heading h2 { margin-top: 4px; font-size: 22px; line-height: 1.25; letter-spacing: -.02em; font-weight: 400; color: var(--color-heading); }
-.km-guide-heading > p:last-child { margin-top: 6px; max-width: 60ch; font-size: 13px; line-height: 1.7; color: var(--color-muted-foreground); }
-.km-guide-count { font-family: var(--font-mono); font-size: 12px; color: var(--color-structural); }
+.km-guide-heading h2 { margin-top: 4px; font-size: 1.375rem; line-height: 1.25; letter-spacing: -.02em; font-weight: 400; color: var(--color-heading); }
+.km-guide-heading > p:last-child { margin-top: 6px; max-width: 60ch; font-size: 0.8125rem; line-height: 1.7; color: var(--color-muted-foreground); }
+.km-guide-count { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-structural); }
 .km-guide-nav { display: grid; gap: 10px; }
 .km-choice-track { border-radius: 9999px; }
-.km-input-choice { display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; min-width: 0; cursor: pointer; border: 1px solid transparent; border-radius: 9999px; padding: 8px; font-size: 13px; font-weight: 500; color: var(--color-muted-foreground); transition: color 150ms, background-color 150ms, border-color 150ms; }
-.km-input-choice:hover { color: var(--color-foreground); }
+.km-input-choice { display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; min-width: 0; cursor: pointer; border: 1px solid transparent; border-radius: 9999px; padding: 8px; font-size: 0.8125rem; font-weight: 500; color: var(--color-muted-foreground); transition: color 150ms, background-color 150ms, border-color 150ms; }
+@media (hover: hover) { .km-input-choice:hover { color: var(--color-foreground); } }
 .km-input-choice svg { flex-shrink: 0; }
 .km-choice[aria-pressed="true"]:not(:disabled) { background: var(--color-selection); border-color: var(--color-selection-border); color: var(--color-selected); }
 .km-choice[aria-pressed="true"] .km-option-note { color: var(--color-muted-foreground); }
 .km-kdf-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 8px; }
 .km-action:not(:disabled):not([aria-disabled="true"]) { color: var(--color-action); }
-.km-action:not(:disabled):not([aria-disabled="true"]):hover { color: var(--color-action-hover); }
+@media (hover: hover) { .km-action:not(:disabled):not([aria-disabled="true"]):hover { color: var(--color-action-hover); } }
 .km-upload-label, .km-upload-icon { color: var(--color-action); }
 .km-dropzone[data-dragging="true"] { background: var(--color-selection); border-color: var(--color-selection-border); }
 .km-workbench { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
@@ -378,11 +391,11 @@
 .km-form-section { min-width: 0; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card); padding: 22px; }
 .km-form-section > * + * { margin-top: 18px; }
 .km-section-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 20px; }
-.km-section-heading h2 { font-size: 15px; font-weight: 500; }
-.km-section-heading > span:last-child:not(:first-child) { margin-left: auto; font-size: 12px; color: var(--color-subtle-foreground); }
-.km-section-number { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid var(--color-border-strong); border-radius: 5px; font-family: var(--font-mono); font-size: 13px; color: var(--color-structural); }
+.km-section-heading h2 { font-size: 0.9375rem; font-weight: 500; }
+.km-section-heading > span:last-child:not(:first-child) { margin-left: auto; font-size: 0.75rem; color: var(--color-subtle-foreground); }
+.km-section-number { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid var(--color-border-strong); border-radius: 5px; font-family: var(--font-mono); font-size: 0.8125rem; color: var(--color-structural); }
 .km-page-heading h1, .km-home-intro h2 { color: var(--color-heading); }
-.km-section-heading h2, .km-inspector-title h2, .km-recovery-reference h2 { color: var(--color-structural); font-size: 15px; font-weight: 500; }
+.km-section-heading h2, .km-inspector-title h2, .km-recovery-reference h2 { color: var(--color-structural); font-size: 0.9375rem; font-weight: 500; }
 .km-workform label { color: var(--color-foreground); }
 .km-workform input:not([type="checkbox"]):not([type="radio"]), .km-workform textarea { border-radius: 8px; }
 /* Signal Blue: every control in the form is a pill; cards and fields keep their corners. */
@@ -392,18 +405,19 @@
 /* The one glow in the workbench: the container preview is the object being made. */
 .km-inspector { position: sticky; top: 24px; border-radius: 12px; box-shadow: 0 0 32px 4px rgb(33 126 255 / .18); }
 .km-inspector > header { padding-top: 20px; padding-bottom: 18px; }
-.km-inspector-title p { margin-top: 4px; font-size: 12px; color: var(--color-subtle-foreground); }
+.km-inspector-title p { margin-top: 4px; font-size: 0.75rem; color: var(--color-subtle-foreground); }
 .km-byte-field { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; padding: 16px; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-background); }
 .km-byte-field span { aspect-ratio: 1; border-radius: 1px; }
-.km-byte-caption { margin: 8px 0 12px; font-size: 12px; line-height: 1.6; color: var(--color-subtle-foreground); }
-.km-inheritance-link { display: flex; align-items: center; gap: 6px; margin-top: 20px; font-size: 12px; color: var(--color-action); text-align: left; cursor: pointer; }
-.km-inheritance-link:hover { color: var(--color-action-hover); }
+.km-byte-caption { margin: 8px 0 12px; font-size: 0.75rem; line-height: 1.6; color: var(--color-subtle-foreground); }
+.km-inheritance-link { display: flex; align-items: center; gap: 6px; margin-top: 20px; font-size: 0.75rem; color: var(--color-action); text-align: left; cursor: pointer; }
+@media (hover: hover) { .km-inheritance-link:hover { color: var(--color-action-hover); } }
 .km-selected-file { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-inset); }
 .km-file-icon { color: var(--color-signal); flex-shrink: 0; }
-.km-file-name { flex: 1; min-width: 0; font-size: 13px; }
+.km-file-name { flex: 1; min-width: 0; font-size: 0.8125rem; }
 .km-file-name > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.km-file-name small { display: block; margin-top: 4px; color: var(--color-subtle-foreground); font-family: var(--font-mono); font-size: 12px; }
-.km-home-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 440px); gap: 28px; align-items: center; margin: 32px 0 28px; }
+.km-file-name small { display: block; margin-top: 4px; color: var(--color-subtle-foreground); font-family: var(--font-mono); font-size: 0.75rem; }
+/* The hero and the task list share one measure so their right edges meet. */
+.km-home-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 440px); gap: 28px; align-items: center; max-width: 1120px; margin: 32px 0 28px; }
 .km-home-hero .km-home-intro { margin: 0; }
 /* Illustration plates. Framed like a panel, beside copy and never behind it;
    the plates carry the two spark colours the design system quarantines for
@@ -411,22 +425,25 @@
 .km-art { margin: 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card); }
 .km-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .km-art-home { aspect-ratio: 16 / 9; }
-.km-art-wide { aspect-ratio: 21 / 6; max-height: 220px; }
+/* A grid item with an aspect ratio does not stretch, so with the height cap
+   the plate shrank to 770px and left a ragged edge. Fill the row instead and
+   let object-fit crop the height. */
+.km-art-wide { width: 100%; aspect-ratio: 21 / 6; max-height: 220px; }
 .km-recovery-grid > .km-art-wide { grid-column: 1 / -1; }
 .km-docs-banner { grid-column: 1 / -1; }
 .km-home-intro { max-width: 660px; margin: 44px 0 28px; }
-.km-home-intro h2 { font-size: 22px; font-weight: 400; letter-spacing: -.02em; }
-.km-home-intro p { margin-top: 12px; font-size: 14px; line-height: 1.8; color: var(--color-muted-foreground); }
-.km-task-list { max-width: 840px; border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; background: var(--color-card); }
+.km-home-intro h2 { font-size: 1.375rem; font-weight: 400; letter-spacing: -.02em; }
+.km-home-intro p { margin-top: 12px; font-size: 0.875rem; line-height: 1.8; color: var(--color-muted-foreground); }
+.km-task-list { max-width: 1120px; border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; background: var(--color-card); }
 .km-task { display: flex; align-items: center; gap: 18px; width: 100%; padding: 24px; text-align: left; cursor: pointer; }
 .km-task + .km-task { border-top: 1px solid var(--color-border); }
-.km-task:hover { background: var(--color-inset); }
+@media (hover: hover) { .km-task:hover { background: var(--color-inset); } }
 .km-task > svg { flex-shrink: 0; color: var(--color-action); }
-.km-task strong { display: block; font-size: 14px; font-weight: 500; color: var(--color-action); }
-.km-task strong + span { display: block; margin-top: 6px; font-size: 13px; color: var(--color-muted-foreground); }
+.km-task strong { display: block; font-size: 0.875rem; font-weight: 500; color: var(--color-action); }
+.km-task strong + span { display: block; margin-top: 6px; font-size: 0.8125rem; color: var(--color-muted-foreground); }
 .km-task-arrow { margin-left: auto; color: var(--color-action); }
 .km-recovery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-.km-recovery-facts { font-size: 12px; }
+.km-recovery-facts { font-size: 0.75rem; }
 .km-recovery-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid var(--color-border); padding: 12px 0; }
 .km-recovery-facts dt { color: var(--color-muted-foreground); }
 .km-recovery-facts dd { font-family: var(--font-mono); }
@@ -435,7 +452,7 @@
 .km-recovery-facts dd.km-fact-sentence { font-family: inherit; }
 .km-recovery-options { display: grid; gap: 10px; }
 .km-recovery-options > button { justify-content: flex-start; }
-.km-help { font-size: 12px; line-height: 1.7; color: var(--color-muted-foreground); }
+.km-help { font-size: 0.75rem; line-height: 1.7; color: var(--color-muted-foreground); }
 /* Section 06b: the visible step order. Status, not a wizard; every state is a word as well as a colour. */
 .km-steps { border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card); padding: 14px 16px; }
 .km-steps ol { display: grid; gap: 2px; }
@@ -447,9 +464,9 @@
    bottom. Steps in one grid row stretch to the same height, so their state
    words share a line even when a label wraps. */
 .km-steps li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; align-items: center; min-width: 0; padding: 5px 2px; }
-.km-step-number { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--color-border-strong); border-radius: 9999px; font-family: var(--font-mono); font-size: 12px; color: var(--color-muted-foreground); }
-.km-step-label { font-size: 13px; line-height: 1.3; color: var(--color-muted-foreground); overflow-wrap: anywhere; }
-.km-step-state { font-family: var(--font-mono); font-size: 12px; line-height: 1.3; color: var(--color-subtle-foreground); }
+.km-step-number { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--color-border-strong); border-radius: 9999px; font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-muted-foreground); }
+.km-step-label { font-size: 0.8125rem; line-height: 1.3; color: var(--color-muted-foreground); overflow-wrap: anywhere; }
+.km-step-state { font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.3; color: var(--color-subtle-foreground); }
 .km-steps li[data-state="current"] .km-step-number { border-color: var(--color-signal); background: var(--color-selection); color: var(--color-signal); }
 .km-steps li[data-state="current"] .km-step-label { color: var(--color-heading); }
 .km-steps li[data-state="current"] .km-step-state { color: var(--color-signal); }
@@ -458,20 +475,24 @@
 .km-steps li[data-state="done"] .km-step-state { color: var(--color-success); }
 .km-steps li[data-state="changed"] .km-step-state { color: var(--color-warning); }
 .km-steps li[data-state="working"] .km-step-state, .km-steps li[data-state="started"] .km-step-state { color: var(--color-muted-foreground); }
-.km-steps-detail { margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: var(--color-muted-foreground); }
+.km-steps-detail { margin-top: 10px; font-size: 0.78125rem; line-height: 1.5; color: var(--color-muted-foreground); }
 .km-printout-check { display: grid; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--color-border); }
 .km-printout-check > button { justify-self: start; }
-.km-printout-results { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.55; color: var(--color-foreground); }
+.km-printout-results { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 0.8125rem; line-height: 1.55; color: var(--color-foreground); }
 .km-printout-results li { display: flex; gap: 8px; align-items: flex-start; }
 .km-printout-results li svg { flex-shrink: 0; margin-top: 2px; }
-.km-printout-file { font-family: var(--font-mono); font-size: 12px; color: var(--color-muted-foreground); overflow-wrap: anywhere; }
+.km-printout-file { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-muted-foreground); overflow-wrap: anywhere; }
 .km-action-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .km-recovery-reference { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-.km-recovery-reference h2 { font-size: 14px; font-weight: 500; }
-.km-recovery-reference p { max-width: 470px; margin-top: 8px; font-size: 13px; line-height: 1.7; color: var(--color-muted-foreground); }
+.km-recovery-reference h2 { font-size: 0.875rem; font-weight: 500; }
+.km-recovery-reference p { max-width: 470px; margin-top: 8px; font-size: 0.8125rem; line-height: 1.7; color: var(--color-muted-foreground); }
 .km-recovery-reference > * + * { margin-top: 0; }
 .km-utility-panel { max-width: 760px; padding: 24px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-card); }
 .km-app button:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 3px; }
+/* A tab focused by a pointer press is not keyboard focus (see the input
+   modality effect in encryptor-tool.tsx). Only tabs, only for a pointer:
+   every other control keeps its ring, and a key press brings this one back. */
+:root[data-input="pointer"] .km-app [role="tab"]:focus-visible { outline: none; }
 /* Text fields get the same ring as buttons (DESIGN-SYSTEM.md, "Focus: a
    visible 2px action-blue ring, offset from the control"). The field classes
    carry focus-visible:outline-hidden, which removes the outline, and the
@@ -479,8 +500,17 @@
    slightly lighter border and nothing else. This rule is outside any layer,
    so it wins over the utility. */
 :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), textarea, select):focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+/* Sliders were left to each browser's own focus style, which Firefox does not
+   draw for every keyboard focus. The design system's ring, explicitly. */
+input[type="range"]:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
 @media (max-width: 480px) {
   .km-input-choice svg { display: none; }
+}
+/* At 320px a third of the choice track is about 88px and "Seed phrase"
+   wrapped onto two lines, turning the pill into an oval (the Round 8 defect
+   on the Encrypt form). Less side padding, one line. */
+@media (max-width: 400px) {
+  .km-input-choice { padding-inline: 4px; white-space: nowrap; }
 }
 @media (max-width: 1150px) {
   .km-shell { grid-template-columns: 176px minmax(0, 1fr); }
@@ -498,15 +528,19 @@
 @media (max-width: 760px) {
   .km-topbar { padding: 12px 16px; }
   .km-notice { padding: 8px 16px; }
-  .km-brand-divider, .km-topbar-context, .km-command span, .km-command kbd { display: none; }
-  .km-command { padding: 8px; }
+  .km-brand-divider, .km-topbar-context, .km-command kbd { display: none; }
+  /* Hidden from sight, not from assistive technology: with display:none the
+     Guide switch and Search commands lost their only accessible name on a
+     phone (their icons are aria-hidden). The usual visually-hidden pattern. */
+  .km-command span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .km-command { position: relative; padding: 8px; }
   .km-shell { display: flex; flex-direction: column; }
   .km-sidebar { padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--color-border); }
   .km-nav-label, .km-sidebar-foot { display: none; }
   .km-navigation { flex-direction: row; overflow-x: auto; border-radius: 0; }
   .km-nav-item { flex: 0 0 auto; padding: 8px 10px; }
   .km-main { padding: 20px 16px 40px; }
-  .km-page-heading h1 { font-size: 28px; margin-top: 20px; }
+  .km-page-heading h1 { font-size: 1.75rem; margin-top: 20px; }
   .km-form-section { padding: 16px; }
   .km-section-heading > span:last-child:not(:first-child) { display: none; }
   .km-selected-file { gap: 6px; padding: 10px; }
@@ -812,26 +846,26 @@
 .km-docs { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
 .km-docs-toc { position: sticky; top: 24px; }
 .km-docs-toc ol { display: flex; flex-direction: column; gap: 2px; }
-.km-docs-toc a { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 6px; font-size: 13px; color: var(--color-muted-foreground); }
-.km-docs-toc a:hover { background: var(--color-inset); color: var(--color-foreground); }
-.km-docs-toc-number { font-family: var(--font-mono); font-size: 12px; color: var(--color-structural); }
+.km-docs-toc a { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 6px; font-size: 0.8125rem; color: var(--color-muted-foreground); }
+@media (hover: hover) { .km-docs-toc a:hover { background: var(--color-inset); color: var(--color-foreground); } }
+.km-docs-toc-number { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-structural); }
 .km-docs-body { display: flex; flex-direction: column; gap: 20px; max-width: 860px; min-width: 0; overflow-wrap: anywhere; }
 .km-docs-steps li > div, .km-docs-ranked li > div { min-width: 0; }
 .km-docs-chapter { scroll-margin-top: 24px; }
-.km-docs-chapter > p, .km-docs-chapter li, .km-docs-table td, .km-docs-table th, .km-docs-callout-body, .km-docs-scenario p { font-size: 14px; line-height: 1.75; color: var(--color-foreground); }
+.km-docs-chapter > p, .km-docs-chapter li, .km-docs-table td, .km-docs-table th, .km-docs-callout-body, .km-docs-scenario p { font-size: 0.875rem; line-height: 1.75; color: var(--color-foreground); }
 .km-docs-chapter > p strong, .km-docs-chapter li strong { font-weight: 500; }
-.km-form-section > .km-docs-blurb { color: var(--color-muted-foreground); margin-top: -8px; font-size: 13px; }
-.km-docs-h3 { margin-top: 26px; font-size: 14px; font-weight: 500; color: var(--color-structural); }
-.km-docs code, .km-docs kbd { font-family: var(--font-mono); font-size: 12.5px; padding: 1px 5px; border-radius: 4px; background: var(--color-inset); border: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.km-form-section > .km-docs-blurb { color: var(--color-muted-foreground); margin-top: -8px; font-size: 0.8125rem; }
+.km-docs-h3 { margin-top: 26px; font-size: 0.875rem; font-weight: 500; color: var(--color-structural); }
+.km-docs code, .km-docs kbd { font-family: var(--font-mono); font-size: 0.78125rem; padding: 1px 5px; border-radius: 4px; background: var(--color-inset); border: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .km-docs-steps, .km-docs-bullets, .km-docs-ranked { display: flex; flex-direction: column; gap: 10px; padding: 0; list-style: none; }
 .km-docs-steps li, .km-docs-ranked li { display: flex; gap: 12px; align-items: flex-start; }
-.km-docs-step-number { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: 2px; border: 1px solid var(--color-border-strong); border-radius: 5px; font-family: var(--font-mono); font-size: 12px; color: var(--color-structural); }
+.km-docs-step-number { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: 2px; border: 1px solid var(--color-border-strong); border-radius: 5px; font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-structural); }
 .km-docs-bullets li { position: relative; padding-left: 16px; }
 .km-docs-bullets li::before { content: ""; position: absolute; left: 0; top: 11px; width: 5px; height: 5px; border-radius: 50%; background: var(--color-structural); }
 .km-docs-callout { border: 1px solid var(--color-border); border-left-width: 3px; border-radius: 8px; padding: 12px 14px; background: var(--color-inset); }
-.km-docs-callout-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.km-docs-callout-head { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; }
 .km-docs-callout-head strong { font-weight: 500; color: var(--color-foreground); }
-.km-docs-callout-kind { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted-foreground); }
+.km-docs-callout-kind { font-size: 0.75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted-foreground); }
 .km-docs-callout-body { margin-top: 6px; }
 .km-docs-callout-tip { border-left-color: var(--color-success); } .km-docs-callout-tip .km-docs-callout-head svg { color: var(--color-success); }
 .km-docs-callout-note { border-left-color: var(--color-structural); } .km-docs-callout-note .km-docs-callout-head svg { color: var(--color-structural); }
@@ -839,32 +873,33 @@
 .km-docs-callout-danger { border-left-color: var(--color-destructive); } .km-docs-callout-danger .km-docs-callout-head svg { color: var(--color-destructive); }
 .km-docs-scenario { border: 1px solid var(--color-border); border-radius: 8px; padding: 14px 16px; }
 .km-docs-scenario > * + * { margin-top: 8px; }
-.km-docs-scenario strong { display: block; font-size: 14px; font-weight: 500; color: var(--color-foreground); }
-.km-docs-eyebrow { display: flex; align-items: center; gap: 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted-foreground); }
+.km-docs-scenario strong { display: block; font-size: 0.875rem; font-weight: 500; color: var(--color-foreground); }
+.km-docs-eyebrow { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted-foreground); }
 .km-docs-lesson { display: flex; gap: 10px; padding-top: 10px; border-top: 1px solid var(--color-border); }
-.km-docs-lesson-label { flex: 0 0 auto; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-action); padding-top: 3px; }
+.km-docs-lesson-label { flex: 0 0 auto; font-size: 0.75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--color-action); padding-top: 3px; }
 .km-docs-lesson-text { min-width: 0; }
 .km-docs-table-wrap { overflow-x: auto; border: 1px solid var(--color-border); border-radius: 8px; }
+.km-docs-table-wrap:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
 .km-docs-table { width: 100%; min-width: 520px; border-collapse: collapse; text-align: left; }
 .km-docs-table th, .km-docs-table td { padding: 10px 12px; vertical-align: top; border-top: 1px solid var(--color-border); }
-.km-docs-table thead th { border-top: 0; font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted-foreground); }
+.km-docs-table thead th { border-top: 0; font-size: 0.75rem; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted-foreground); }
 .km-docs-table tbody th { font-weight: 500; white-space: nowrap; }
-.km-docs-rank { flex: 0 0 auto; width: 32px; font-family: var(--font-mono); font-size: 20px; line-height: 1.2; text-align: right; color: var(--color-muted-foreground); }
+.km-docs-rank { flex: 0 0 auto; width: 32px; font-family: var(--font-mono); font-size: 1.25rem; line-height: 1.2; text-align: right; color: var(--color-muted-foreground); }
 .km-docs-ranked li:nth-child(-n+3) .km-docs-rank { color: var(--color-structural); }
-.km-docs-ranked strong { display: block; font-size: 14px; font-weight: 500; color: var(--color-foreground); }
+.km-docs-ranked strong { display: block; font-size: 0.875rem; font-weight: 500; color: var(--color-foreground); }
 .km-docs-ranked p { margin-top: 3px; }
 .km-docs-goto { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; border-radius: 4px; color: var(--color-action); font-weight: 500; }
-.km-docs-goto:hover { color: var(--color-action-hover); text-decoration: underline; }
+@media (hover: hover) { .km-docs-goto:hover { color: var(--color-action-hover); text-decoration: underline; } }
 /* Diagrams */
 .km-docs-figure { margin: 0; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-inset); padding: 16px; }
-.km-docs-figure figcaption { margin-top: 12px; font-size: 12.5px; line-height: 1.65; color: var(--color-muted-foreground); }
+.km-docs-figure figcaption { margin-top: 12px; font-size: 0.78125rem; line-height: 1.65; color: var(--color-muted-foreground); }
 .km-docs-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .km-docs-flow-note { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--color-border); }
-.km-docs-flow-text { font-size: 12.5px; color: var(--color-muted-foreground); }
+.km-docs-flow-text { font-size: 0.78125rem; color: var(--color-muted-foreground); }
 .km-docs-arrow { color: var(--color-muted-foreground); flex: 0 0 auto; }
 .km-docs-box { display: flex; flex-direction: column; min-width: 0; padding: 8px 12px; border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-card); }
-.km-docs-box span { font-size: 13px; font-weight: 500; color: var(--color-foreground); }
-.km-docs-box small { font-size: 12px; font-family: var(--font-mono); color: var(--color-muted-foreground); }
+.km-docs-box span { font-size: 0.8125rem; font-weight: 500; color: var(--color-foreground); }
+.km-docs-box small { font-size: 0.75rem; font-family: var(--font-mono); color: var(--color-muted-foreground); }
 .km-docs-box-blue { border-color: #5C7FFF; box-shadow: inset 3px 0 0 #5C7FFF; }
 .km-docs-box-ember { border-color: #FF7A47; box-shadow: inset 3px 0 0 #FF7A47; }
 .km-docs-stack { display: flex; flex-direction: column; gap: 8px; }
@@ -873,8 +908,8 @@
 .km-docs-ladder .km-docs-box:nth-child(2) { margin-left: 5%; } .km-docs-ladder .km-docs-box:nth-child(3) { margin-left: 10%; } .km-docs-ladder .km-docs-box:nth-child(4) { margin-left: 15%; }
 .km-docs-wire { display: flex; flex-wrap: wrap; gap: 3px; }
 .km-docs-cell { display: flex; flex-direction: column; align-items: center; padding: 8px 10px; border: 1px solid var(--color-border-strong); border-radius: 5px; background: var(--color-card); }
-.km-docs-cell span { font-family: var(--font-mono); font-size: 12px; color: var(--color-foreground); white-space: nowrap; }
-.km-docs-cell small { font-family: var(--font-mono); font-size: 12px; color: var(--color-muted-foreground); white-space: nowrap; }
+.km-docs-cell span { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-foreground); white-space: nowrap; }
+.km-docs-cell small { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-muted-foreground); white-space: nowrap; }
 .km-docs-cell-grow { flex: 1 1 200px; }
 .km-docs-cell-blue { border-color: #5C7FFF; box-shadow: inset 0 -3px 0 #5C7FFF; }
 .km-docs-cell-ember { border-color: #FF7A47; box-shadow: inset 0 -3px 0 #FF7A47; }
