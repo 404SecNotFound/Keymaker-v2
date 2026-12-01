@@ -27,8 +27,18 @@ import { dirname, join } from 'node:path';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
 
-/** sha256 of the base64 text of hash-wasm 4.12.0's Argon2 module. */
-const ARGON2_WASM_SHA256 = '97761c69e09ace28ef2f38ca4715d79543430e0459400430d54044579e31a2db';
+/**
+ * sha256 of the base64 text of hash-wasm 4.13.0's Argon2 module.
+ *
+ * Reviewed for the 4.12.0 → 4.13.0 bump: the lockfile integrity matches the
+ * registry's for 4.13.0; the module still imports nothing (no host access)
+ * and exports the same three functions plus `__stack_pointer`; the code
+ * differences are shifted constants and offsets from the upstream rebuild of
+ * every module with Clang 22 (its CHANGELOG lists no Argon2 change). The
+ * Argon2id output agrees byte for byte with the independent Python reference
+ * (crosstest2: KEYM v2, v3, v4), the vector pack and the frozen fixtures.
+ */
+const ARGON2_WASM_SHA256 = '02d2a4e02b2e99022edc7e43016cffac3054791e3be873e3ab0e474ff0d62d44';
 
 const dist = readFileSync(join(ROOT, 'node_modules', 'hash-wasm', 'dist', 'index.esm.js'), 'utf8');
 // `var name$k = "argon2"; var data$k = "AGFzbQ…"` — the suffix is whatever the
