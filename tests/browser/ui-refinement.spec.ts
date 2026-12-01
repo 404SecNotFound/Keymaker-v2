@@ -578,3 +578,15 @@ test("round 32: every Tab stop on Encrypt at phone width is on screen and visibl
   expect(stops, "the walk reached nothing").toBeGreaterThan(10);
   expect(problems).toEqual([]);
 });
+
+test("round 34: typing starts no animations; idle starts nothing at all", async ({ page }) => {
+  await page.evaluate(() => {
+    (window as unknown as { __anims: string[] }).__anims = [];
+    document.addEventListener("animationstart", e => (window as unknown as { __anims: string[] }).__anims.push(`${e.animationName} on ${(e.target as HTMLElement).className}`), true);
+  });
+  const password = visible(page.getByPlaceholder("Enter a strong password"));
+  await password.click();
+  await password.pressSequentially("correct-horse-battery", { delay: 20 });
+  await page.waitForTimeout(3_000);
+  expect(await page.evaluate(() => (window as unknown as { __anims: string[] }).__anims), "an animation ran on a routine re-render").toEqual([]);
+});

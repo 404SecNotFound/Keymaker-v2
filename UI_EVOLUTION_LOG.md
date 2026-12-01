@@ -565,7 +565,19 @@ skipped**. `test:palette` and `test:icons` pass.
   only under 4x throttling. Backlog P3: memoise the inspector and the
   workflow list against unrelated state, measured against these figures.
 
+### Round 34, verified (investigation). Motion on routine re-renders
+
+- Method: `animationstart` and `transitionrun` listeners at capture phase.
+- Typing 21 characters into the password field: no animation; only
+  one-shot colour transitions (Copy and Clear becoming enabled, the field's
+  focus outline). Five seconds idle with a password typed (the auto-lock
+  countdown ticking): nothing. After "Random": one toast entrance, not
+  repeated. No entrance animation replays on re-render. No defect found.
+- Change: a guard test that typing and idle start no animation (the
+  listener is shown to catch a real one by the toast's entrance in the
+  probe).
+
 ### Next
 
-Round 34. Motion: check nothing animates on routine re-renders (typing,
-background state), only on real state changes.
+Round 35. Non-text contrast (WCAG 1.4.11), which axe does not measure:
+field edges, switch states, choice borders, focus ring.
