@@ -181,7 +181,10 @@ test("round 11: the dropzone hint is never cut off, so the size limit stays read
     for (const width of [1440, 390, 360, 320]) {
       await page.setViewportSize({ width, height: 900 });
       const zone = page.locator(".km-dropzone").locator("visible=true").first();
-      await expect(zone).toContainText("100 MB max");
+      // The wording depends on the browser ("100 MB max", "1 GB max, saved where
+      // you choose", "100 MB to open here · 1 GB to verify"); what matters is
+      // that a size limit is stated and, below, that the hint is not cut off.
+      await expect(zone).toContainText(/\d+ (MB|GB)\b/);
       const hint = await zone.locator("p").nth(1).evaluate(el => ({ clipped: el.scrollWidth > el.clientWidth + 1, overflow: getComputedStyle(el).textOverflow }));
       expect(hint.clipped, `${view} ${width}px: hint is clipped`).toBe(false);
       expect(hint.overflow, `${view} ${width}px: hint is truncated`).not.toBe("ellipsis");

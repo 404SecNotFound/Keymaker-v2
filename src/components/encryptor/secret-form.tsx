@@ -52,7 +52,7 @@ import { InheritancePlan } from "@/components/inheritance-plan";
 import { SelfExtractExport } from "@/components/self-extract-export";
 import { cn } from "@/lib/utils";
 import { PASSWORD_POLICY_HINT } from "@/lib/password-policy";
-import { MAX_PASSWORD_LENGTH, MAX_CONTAINER_SIZE, MAX_PLAINTEXT_SIZE, CipherId } from "@/lib/keymaker-crypto";
+import { MAX_PASSWORD_LENGTH, CipherId } from "@/lib/keymaker-crypto";
 import { predictArgon2Ms } from "@/lib/kdf-calibration";
 import { EFF_LARGE_WORDLIST_SIZE } from "@/lib/eff-wordlist";
 import { FileSelector, RevealableQr, InfoTip, LockWarning } from "./shared-ui";
@@ -70,6 +70,7 @@ import {
   PASSWORD_ENTROPY_BITS,
   PASSPHRASE_WORDS,
   PASSPHRASE_ENTROPY_BITS,
+  dropzoneLabel,
 } from "./shared";
 import { useEncryptorContext } from "./context";
 import { GuideHeading, GuideNav, GuideRecovery, GuideReview } from "./guide";
@@ -110,6 +111,8 @@ export function SecretForm({ mode }: { mode: Mode }) {
     rehearseFromPaper, downloadContainer, clipboardSecondsLeft,
     clipboardClearPending, clearClipboardNow, lockSecondsLeft, wipeAck,
     wipeNow, backupDiffers, accessRule, formatDetail, verifyDiffers,
+    saveToDisk, workerAvailable, saveProgress, saveCommitting, exportsStarted, createdDigest,
+    pendingSave, savedDecrypt, savePendingFile, discardPendingSave,
     processError,
   } = useEncryptorContext();
   const failure = processError && processError.mode === mode ? processError.message : null;
@@ -264,24 +267,20 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   return;
                 }
               }
-              handleFileChange(
-                e,
-                setFile,
-                // Decrypting accepts the container, which is larger than the
-                // plaintext it holds by header + salt + nonces + tags.
-                mode === 'decrypt' ? MAX_CONTAINER_SIZE : MAX_PLAINTEXT_SIZE,
-                mode === 'decrypt' ? 'container' : 'plaintext'
-              );
+              // Decrypting accepts the container, which is larger than the
+              // plaintext it holds by header + salt + nonces + tags. Each
+              // picker takes the largest file its mode can act on in this
+              // browser; see `fileLimits`.
+              handleFileChange(e, setFile, mode === 'decrypt' ? 'container' : 'plaintext');
             }}
             onClear={() => setFile(null)}
             selectedFile={file}
             icon={<FileText className="h-5 w-5" />}
             label="Drop a file here"
-            description={
-              mode === 'decrypt'
-                ? `a .keym container, or a QR image to scan · ${Math.floor(MAX_PLAINTEXT_SIZE / 1024 / 1024)} MB max`
-                : `or click to browse · ${Math.floor(MAX_PLAINTEXT_SIZE / 1024 / 1024)} MB max`
-            }
+            description={dropzoneLabel(mode === 'decrypt' ? 'decrypt' : 'encrypt', {
+              toDisk: saveToDisk,
+              worker: workerAvailable,
+            })}
           />
         ) : mode === 'encrypt' && seedMode ? (
           <SeedGrid
@@ -1419,6 +1418,73 @@ export function SecretForm({ mode }: { mode: Mode }) {
         </p>
       ) : null}
 
+      {/* Phase 1 of a streamed decrypt (format §5.5). The credentials opened
+          the backup and its first chunk verified; nothing else is checked and
+          nothing is saved. Neutral on purpose: no success colour, no tick and
+          no "decrypted" until the file is committed. */}
+      {pendingSave && mode === 'decrypt' && (
+        <div
+          role="status"
+          data-testid="pending-save"
+          className="mt-2 animate-in fade-in-50 rounded-xl border border-border bg-inset p-4 text-[0.78125rem] leading-snug text-muted-foreground"
+        >
+          <p className="flex items-center gap-2 text-[0.8125rem] font-medium text-foreground">
+            <Unlock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {pendingSave.openedBy === "passkey"
+              ? "This passkey is right."
+              : pendingSave.openedBy === "shares"
+                ? "These recovery shares are right."
+                : pendingSave.openedBy === "passphrase-and-shares"
+                  ? "This password and these recovery shares are right."
+                  : "The password is right."}{" "}
+            Nothing is saved yet.
+          </p>
+          <p className="mt-1.5">
+            The first part of this backup has opened. The rest of it is not checked yet, and nothing has been
+            saved. Choose where to save it: each part is checked as it is written, and the file is saved only if
+            every part checks out. Contents: {formatBytes(pendingSave.bytes)}.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              onClick={savePendingFile}
+              disabled={isLoading}
+              data-testid="save-decrypted"
+              className="h-auto py-2 text-[0.8125rem]"
+            >
+              Save decrypted file…
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={discardPendingSave}
+              disabled={isLoading}
+              data-testid="discard-decrypted"
+              className="h-auto py-2 text-[0.8125rem] text-muted-foreground hover:text-foreground"
+            >
+              Discard
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Phase 2 committed: the last chunk verified with final_flag and the
+          file was closed, which is what saved it. Only now a result. */}
+      {savedDecrypt && mode === 'decrypt' && (
+        <div
+          role="status"
+          data-testid="decrypt-saved"
+          className="mt-2 animate-in fade-in-50 rounded-xl border border-success/40 bg-success/10 px-4 py-3"
+        >
+          <p className="flex items-center gap-2 text-[0.8125rem] font-medium text-success">
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            Decrypted and saved
+          </p>
+          <p className="mt-1 text-[0.75rem] leading-snug text-success/90">
+            Every part of the backup checked out. {formatBytes(savedDecrypt.bytes)} of contents were saved
+            as {savedDecrypt.name}.
+          </p>
+        </div>
+      )}
+
       {/* v3 §5.2. The container opened and the plaintext above is genuine —
           the payload authenticates on its own and did so before this rendered.
           What this reports is that the *slot table* has changed since the
@@ -1482,6 +1548,11 @@ export function SecretForm({ mode }: { mode: Mode }) {
           aria-labelledby="receipt-title"
           ref={receiptRef}
           data-testid="seal-receipt"
+          // The SHA-256 of the container this receipt describes: ciphertext,
+          // not a secret. A verify compares its input with it (Section 06e),
+          // and the browser suite reads it to hold a streamed save to it.
+          data-container-sha256={createdDigest ?? undefined}
+          data-container-bytes={receipt.bytes}
           data-guide="saved-copy"
           tabIndex={-1}
           className="animate-in fade-in-0 slide-in-from-bottom-2 space-y-3 rounded-xl border border-border p-4 duration-500"
@@ -1552,8 +1623,10 @@ export function SecretForm({ mode }: { mode: Mode }) {
             </div>
           ) : (
             <p className="text-[0.75rem] leading-snug text-muted-foreground">
-              The file was downloaded as it was sealed; nothing else of it is kept here.
-              To print a paper vault or rehearse from paper, seal in Text mode.
+              {exportsStarted.save
+                ? "The file was saved where you chose; nothing else of it is kept here."
+                : "The file was downloaded as it was sealed; nothing else of it is kept here."}
+              {" "}To print a paper vault or rehearse from paper, seal in Text mode.
             </p>
           )}
         </section>
@@ -1838,6 +1911,31 @@ export function SecretForm({ mode }: { mode: Mode }) {
       {/* Shown while the derivation runs, with the way out beside it. A notice
           that explains a long wait but offers no way to end it is only half an
           answer. */}
+      {/* A streamed encrypt's progress, from the chunks written to the file
+          the user chose. Worded so it never says "saved" before the file is
+          closed: until then what is on disk is a temporary file. */}
+      {isLoading && saveProgress !== null && (
+        <div
+          role="status"
+          data-testid="save-progress"
+          className="mt-2 space-y-1.5 rounded-xl border border-border p-3 text-[0.78125rem] leading-snug text-muted-foreground"
+        >
+          <progress
+            value={saveCommitting ? 1 : saveProgress}
+            max={1}
+            aria-label={mode === 'decrypt' ? "Decrypting to the file you chose" : "Encrypting to the file you chose"}
+            className="h-1.5 w-full accent-primary"
+          />
+          <p>
+            {saveCommitting
+              ? "Finishing the save. Nothing is saved until this completes."
+              : mode === 'decrypt'
+                ? `Checking and writing to the file you chose: ${Math.round(saveProgress * 100)}%. Nothing is saved until every part has been checked.`
+                : `Encrypting to the file you chose: ${Math.round(saveProgress * 100)}%. Nothing is saved until the file is complete.`}
+          </p>
+        </div>
+      )}
+
       {isLoading && unlockCostNotice && (
         <div
           role="status"
@@ -1923,7 +2021,10 @@ export function SecretForm({ mode }: { mode: Mode }) {
 
       {/* Only while something is running. Terminating the worker is a real
           stop, not a disowning — see cancelOperation. */}
-      {isLoading && (
+      {/* Not while a streamed encrypt closes its file: that is the moment it
+          is saved, and stopping it then could only lose the shares it was
+          written with. */}
+      {isLoading && !saveCommitting && (
         <Button
           variant="ghost"
           onClick={() => {
