@@ -18,7 +18,7 @@
  * here would mean that constant is wrong, and keym2-dispatch.mts pins it.
  */
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Info, TriangleAlert } from "lucide-react";
 import { CipherId, KdfId } from "@/lib/keymaker-crypto";
 import {
@@ -329,7 +329,7 @@ function Check({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function ContainerInspector({
+function ContainerInspectorView({
   mode,
   plan,
   peek,
@@ -641,3 +641,11 @@ export function ContainerInspector({
     </aside>
   );
 }
+
+/**
+ * Memoised (UI round 33 backlog). The page re-renders on every keystroke in
+ * the password field, and none of this pane's props change on those renders:
+ * `plan` and the peeks are memoised in `use-encryptor-state.ts` and the detail
+ * setter is a state setter. Default shallow comparison is enough.
+ */
+export const ContainerInspector = memo(ContainerInspectorView);

@@ -9,6 +9,7 @@
  * "Started", never "Done", because the browser does not say whether anything
  * was kept. Each state is a word as well as a colour.
  */
+import { memo } from "react";
 import type { Step, StepState } from "@/lib/backup-workflow";
 
 const STATE_WORD: Record<StepState, string> = {
@@ -36,7 +37,7 @@ function describedSteps(steps: Step[]): Step[] {
   return out.length > 0 ? out : steps.slice(-1);
 }
 
-export function WorkflowSteps({ steps }: { steps: Step[] }) {
+function WorkflowStepsView({ steps }: { steps: Step[] }) {
   const described = describedSteps(steps);
   return (
     <div role="group" aria-labelledby="workflow-steps-title" data-testid="workflow-steps" className="km-steps">
@@ -70,3 +71,24 @@ export function WorkflowSteps({ steps }: { steps: Step[] }) {
     </div>
   );
 }
+
+/**
+ * `workflowSteps` returns a new array whenever any of its inputs change, the
+ * password among them, so a reference check would still re-render on every
+ * keystroke. Compare what is drawn instead: the list re-renders only when a
+ * step's fields change (UI round 33 backlog). `STEP_FIELDS` is typed against
+ * `Step`, so a field added there fails the type check until it is listed here.
+ */
+const STEP_FIELDS: Record<keyof Step, true> = { id: true, label: true, state: true, detail: true };
+const STEP_KEYS = Object.keys(STEP_FIELDS) as (keyof Step)[];
+
+function sameSteps(a: { steps: Step[] }, b: { steps: Step[] }): boolean {
+  if (a.steps === b.steps) return true;
+  if (a.steps.length !== b.steps.length) return false;
+  return a.steps.every((st, i) => {
+    const other = b.steps[i];
+    return !!other && STEP_KEYS.every((k) => st[k] === other[k]);
+  });
+}
+
+export const WorkflowSteps = memo(WorkflowStepsView, sameSteps);

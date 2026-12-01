@@ -796,3 +796,74 @@ test("round 48: switching views faster than the transitions ends on the last one
   await expect.poll(() => page.evaluate(() => [...document.querySelectorAll("[role=tabpanel]")]
     .filter(e => e.getClientRects().length > 0).map(e => getComputedStyle(e).opacity))).toEqual(["1"]);
 });
+
+/*
+ * Round 33 backlog. Counts re-renders through React's DevTools hook: a fiber
+ * that re-rendered carries a new props object, one that bailed out through
+ * `memo` keeps the old one. Baseline before the change was 24 re-renders of
+ * each pane for 24 keystrokes.
+ */
+test("round 33 backlog: typing a password does not re-render the inspector or the workflow list", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("keymaker.guided", "off");
+    const ids = ["container-inspector", "workflow-steps"];
+    const seen = new Map<string, unknown>();
+    type Fiber = { tag: number; memoizedProps: Record<string, unknown> | null; return: Fiber | null; child: Fiber | null; sibling: Fiber | null };
+    const counts: Record<string, number> = { "container-inspector": 0, "workflow-steps": 0 };
+    (window as unknown as { __renders: Record<string, number> }).__renders = counts;
+    const owner = (f: Fiber) => { let p = f.return; while (p && ![0, 11, 14, 15].includes(p.tag)) p = p.return; return p; };
+    (window as unknown as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      supportsFiber: true, isDisabled: false, renderers: new Map(),
+      inject() { return 1; },
+      checkDCE() {}, onScheduleFiberRoot() {}, onPostCommitFiberRoot() {}, onCommitFiberUnmount() {},
+      onCommitFiberRoot(_id: number, root: { current: Fiber }) {
+        const stack: Fiber[] = [root.current];
+        while (stack.length) {
+          const f = stack.pop()!;
+          const tid = f.tag === 5 ? f.memoizedProps?.["data-testid"] : undefined;
+          if (typeof tid === "string" && ids.includes(tid)) {
+            const o = owner(f);
+            if (o) { if (seen.has(tid) && seen.get(tid) !== o.memoizedProps) counts[tid] = (counts[tid] ?? 0) + 1; seen.set(tid, o.memoizedProps); }
+          }
+          if (f.sibling) stack.push(f.sibling);
+          if (f.child) stack.push(f.child);
+        }
+      },
+    };
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await page.waitForFunction(() => {
+    const el = document.querySelector("footer button");
+    return !!el && Object.keys(el).some(k => k.startsWith("__reactProps$"));
+  });
+  await useTextMode(page);
+  await visible(page.getByPlaceholder("Enter text to encrypt")).fill("public demonstration text");
+  await expect(page.getByTestId("container-inspector")).toBeVisible();
+  await expect(page.getByTestId("workflow-steps")).toBeVisible();
+  const reset = () => page.evaluate(() => {
+    const c = (window as unknown as { __renders: Record<string, number> }).__renders;
+    for (const k of Object.keys(c)) c[k] = 0;
+  });
+  const read = () => page.evaluate(() => ({ ...(window as unknown as { __renders: Record<string, number> }).__renders }));
+  const field = visible(page.getByPlaceholder("Enter a strong password"));
+  await field.focus();
+  await reset();
+  // Type one key at a time and note each time the list's markup changes:
+  // those are the only re-renders it should cost.
+  const list = page.getByTestId("workflow-steps");
+  let markup = await list.evaluate(e => e.outerHTML);
+  let changes = 0;
+  for (const ch of STRONG_PASSWORD) {
+    await page.keyboard.type(ch);
+    const now = await list.evaluate(e => e.outerHTML);
+    if (now !== markup) { changes++; markup = now; }
+  }
+  const counts = await read();
+  expect(counts["container-inspector"]).toBe(0);
+  // The list still follows the password (the password step turns ready), and
+  // re-renders no more often than what it draws changes.
+  expect(changes).toBeGreaterThanOrEqual(1);
+  expect(counts["workflow-steps"]).toBeGreaterThanOrEqual(1);
+  expect(counts["workflow-steps"]).toBeLessThanOrEqual(changes);
+});
