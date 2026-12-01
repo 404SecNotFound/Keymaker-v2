@@ -110,7 +110,19 @@ export function SecretForm({ mode }: { mode: Mode }) {
     rehearseFromPaper, downloadContainer, clipboardSecondsLeft,
     clipboardClearPending, clearClipboardNow, lockSecondsLeft, wipeAck,
     wipeNow, backupDiffers, accessRule, formatDetail, verifyDiffers,
+    processError,
   } = useEncryptorContext();
+  const failure = processError && processError.mode === mode ? processError.message : null;
+  // The message renders under the button, which is often at the bottom of the
+  // window; bring it into view so a sighted user sees it as well as a screen
+  // reader hearing it. The smallest scroll that shows it, instant under
+  // reduced motion.
+  const failureRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!failure) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    failureRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [failure, processError]);
 
   // When a seal finishes, Encrypt becomes disabled (its input is cleared),
   // and a focused disabled button drops focus to the page body. If focus is
@@ -1865,7 +1877,10 @@ export function SecretForm({ mode }: { mode: Mode }) {
         onClick={processData}
         disabled={!isLoading && isProcessButtonDisabled()}
         aria-disabled={isLoading || undefined}
-        aria-describedby={mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : undefined}
+        aria-describedby={[
+          mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : null,
+          failure ? `${mode}-process-error` : null,
+        ].filter(Boolean).join(" ") || undefined}
         data-guide="review"
         data-testid="process-button"
         ref={processButtonRef}
@@ -1888,6 +1903,19 @@ export function SecretForm({ mode }: { mode: Mode }) {
               ? `Verify ${inputType === 'file' ? 'File' : 'Text'}`
               : `Decrypt ${inputType === 'file' ? 'File' : 'Text'}`}
       </Button>
+
+      {failure && !isLoading && (
+        <div
+          id={`${mode}-process-error`}
+          ref={failureRef}
+          role="alert"
+          data-testid="process-error"
+          className="mt-2 rounded-lg border border-destructive/50 px-3 py-2.5 text-[0.8125rem] leading-snug"
+        >
+          <p className="font-medium text-destructive">Processing Error</p>
+          <p className="mt-0.5 text-foreground">{failure}</p>
+        </div>
+      )}
 
       {/* Only while something is running. Terminating the worker is a real
           stop, not a disowning — see cancelOperation. */}

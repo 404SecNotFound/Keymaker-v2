@@ -346,6 +346,11 @@ export function useEncryptorState() {
   const [useKeyFile, setUseKeyFile] = useState(false);
   const [keyFile, setKeyFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  // The last failure of Encrypt/Decrypt/Verify, kept beside the button until
+  // the next attempt. A toast alone vanished after a few seconds, leaving no
+  // record of why nothing happened. Tagged with its mode because the form is
+  // shared and an Encrypt failure must not show on Decrypt.
+  const [processError, setProcessError] = useState<{ mode: string; message: string } | null>(null);
   /** Read by the idle-lock interval, which is not re-created on every change. */
   const isLoadingRef = useRef(false);
   useEffect(() => {
@@ -2210,6 +2215,7 @@ export function useEncryptorState() {
     }
 
     setIsLoading(true);
+    setProcessError(null);
     setOutputText('');
     setShowDecryptedText(false);
     setDecryptInfo(null);
@@ -2881,11 +2887,9 @@ export function useEncryptorState() {
             : 'Processing failed. Please try again.';
 
         if (!isStale()) {
-          toast({
-              title: "Processing Error",
-              description: safeMessage,
-              variant: "destructive",
-          });
+          // Inline and announced (role="alert" beside the button), in place of
+          // a toast that disappeared and was announced a second time.
+          setProcessError({ mode, message: safeMessage });
         }
     } finally {
       // Whatever the worker never took, on every exit: a stale return, a
@@ -3576,6 +3580,7 @@ export function useEncryptorState() {
 
 
   return {
+    processError,
     mode, setMode,
     formModeRef,
     workspacePage, setWorkspacePage,

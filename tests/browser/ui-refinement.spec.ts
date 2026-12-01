@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { STRONG_PASSWORD, visible } from "./helpers";
+import { STRONG_PASSWORD, visible, useTextMode, encryptText } from "./helpers";
 
 /*
  * Regression checks for the UI refinement rounds recorded in
@@ -454,4 +454,28 @@ test("round 26: pressing Encrypt keeps keyboard focus, says it is working, and a
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")), { message: "focus was lost by the end" }).toBe("seal-receipt");
   await page.waitForTimeout(500);
   expect(downloads, "a second press during the operation produced a second file").toBe(1);
+});
+
+test("round 27: a failed decrypt says why beside the button, and the message stays", async ({ page }) => {
+  await useTextMode(page);
+  const armored = await encryptText(page, "public demonstration text", STRONG_PASSWORD);
+  await page.getByRole("tab", { name: "Decrypt", exact: true }).click();
+  await useTextMode(page);
+  await visible(page.locator("textarea")).fill(armored);
+  await visible(page.getByPlaceholder("Enter decryption password")).fill("not-the-password-for-this-demo-01");
+  const button = visible(page.getByTestId("process-button"));
+  await button.click();
+  const error = page.getByTestId("process-error");
+  await expect(error).toBeVisible({ timeout: 60_000 });
+  await expect(error).toHaveAttribute("role", "alert");
+  await expect(error).toContainText(/password or key file may be incorrect/i);
+  await expect(button).toHaveAttribute("aria-describedby", /decrypt-process-error/);
+  // Rendered under the button, which can sit at the bottom of the window.
+  await expect(error).toBeInViewport();
+  // A toast would be gone by now; the reason must still be on screen.
+  await page.waitForTimeout(7_000);
+  await expect(error).toBeVisible();
+  // Not carried over to the other mode.
+  await page.getByRole("tab", { name: "Encrypt", exact: true }).click();
+  await expect(page.getByTestId("process-error")).toHaveCount(0);
 });

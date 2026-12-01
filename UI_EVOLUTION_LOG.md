@@ -436,7 +436,29 @@ skipped**. `test:palette` and `test:icons` pass.
   test id kept and the behaviour reverted, and then failed on the
   `aria-disabled` assertion.
 
+### Round 27, verified. P2. A failed decrypt left no lasting reason
+
+- Investigation: wrong password on Decrypt (Text). Focus stays on the button
+  (Round 26). The reason appeared only in a toast, which disappears after a
+  few seconds; nothing remained beside the form, and nothing linked the
+  button to the error. (Enter in the password field does not submit; noted,
+  not changed, since that is existing behaviour outside this round.)
+- Change: the failure is kept in state, tagged with its mode, and rendered
+  under the button as `role="alert"` ("Processing Error" and the same
+  sentence the toast used); the button's `aria-describedby` points at it. It
+  clears at the next attempt and is not shown in the other mode. The toast
+  for this failure is removed, so the message is announced once, not twice.
+- A regression of my own was caught on screenshot: at 1280 x 900 the message
+  rendered below the fold, where a sighted user could miss it (the toast was
+  always on screen). It now scrolls into view with the smallest movement,
+  instant under reduced motion.
+- Check: the alert is visible, in the viewport, linked from the button,
+  still visible 7 s later, and absent on Encrypt. `failure-reporting`,
+  `owned-buffers`, `async-guard`, `shamir-ui`, `passkey`,
+  `verify-confinement`, `paper-vault` and `uat-a11y` pass. Negative control
+  fails with the change reverted.
+
 ### Next
 
-Round 27. Candidates: the Advanced disclosure (state, focus, motion); the
-command bar's empty state and keyboard model; Decrypt's failure state focus.
+Round 28. Candidates: the Advanced disclosure (state, focus, motion); the
+command bar's empty state.
