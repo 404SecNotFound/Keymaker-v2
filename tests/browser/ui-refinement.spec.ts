@@ -649,3 +649,28 @@ test("round 36: encrypt, verify and decrypt with the keyboard alone", async ({ p
   await press(visible(page.getByTestId("process-button")));
   await page.waitForFunction((s) => (document.querySelector("#output-text") as HTMLTextAreaElement | null)?.value === s, SECRET, { timeout: 90_000 });
 });
+
+test("round 37: Stop during a slow encryption keeps focus, names what stopped, writes nothing", async ({ page }) => {
+  let downloads = 0;
+  page.on("download", () => { downloads++; });
+  await page.locator("#encrypt-file").setInputFiles({ name: "demo.txt", mimeType: "text/plain", buffer: Buffer.from("public demonstration") });
+  await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+  await visible(page.getByRole("button", { name: /^Advanced/ })).click();
+  // The slowest Argon2id the form allows, so there is time to press Stop.
+  for (const name of ["Argon2id time cost", "Argon2id memory"]) {
+    await visible(page.getByRole("slider", { name })).focus();
+    await page.keyboard.press("End");
+  }
+  const button = visible(page.getByTestId("process-button"));
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveText("Encrypting…");
+  await page.getByTestId("cancel-operation").focus();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveText("Encrypt File");
+  await expect(page.getByText("The encryption was cancelled. Your password and file are still here.").first()).toBeVisible();
+  await expect.poll(() => button.evaluate(el => el === document.activeElement), { message: "Stop dropped focus" }).toBe(true);
+  await page.waitForTimeout(1_000);
+  expect(downloads).toBe(0);
+  await expect(page.getByTestId("seal-receipt")).toHaveCount(0);
+});

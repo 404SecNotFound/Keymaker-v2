@@ -1923,7 +1923,12 @@ export function SecretForm({ mode }: { mode: Mode }) {
       {isLoading && (
         <Button
           variant="ghost"
-          onClick={cancelOperation}
+          onClick={() => {
+            cancelOperation();
+            // Stop removes itself, which would drop focus to the page body.
+            // The main button is usable again once the work has stopped.
+            requestAnimationFrame(() => processButtonRef.current?.focus());
+          }}
           data-testid="cancel-operation"
           data-guide="review"
           className="mt-1 h-auto w-full py-2 text-[0.8125rem] text-muted-foreground hover:text-foreground"

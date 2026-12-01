@@ -1196,12 +1196,14 @@ export function useEncryptorState() {
     toast({
       title: stopped ? "Stopped" : "Stopped waiting",
       description: stopped
-        ? "The unlock was cancelled. Your password and file are still here."
+        // Named for what was stopped: this said "the unlock" during an
+        // encryption, and "file" while the input was text.
+        ? `The ${mode === 'encrypt' ? 'encryption' : 'unlock'} was cancelled. Your password and ${inputType === 'file' ? 'file are' : 'text are'} still here.`
         : "This browser could not start the background worker, so the derivation " +
           "already under way will run to completion — its result is discarded. " +
-          "Your password and file are still here.",
+          `Your password and ${inputType === 'file' ? 'file are' : 'text are'} still here.`,
     });
-  }, [toast]);
+  }, [toast, mode, inputType]);
 
   /**
    * Counts every clear. Panels that hold their own secret-adjacent state and

@@ -606,7 +606,25 @@ skipped**. `test:palette` and `test:icons` pass.
   plaintext in the output; the decrypt returns the exact text. No defect
   found. Kept as a guard test.
 
+### Round 37, verified. P2. Stop dropped focus and named the wrong operation
+
+- Investigation: Stop during the slowest Argon2id the form allows (t=10,
+  256 MiB). The work stops, nothing is downloaded, no receipt appears, the
+  file and password stay, and the button returns to "Encrypt File". Two
+  defects:
+  1. Stop removes itself when pressed, so keyboard focus fell to `<body>`.
+  2. The confirmation said "The unlock was cancelled. Your password and
+     file are still here." during an encryption, and "file" in Text mode.
+- Change: after Stop, focus moves to the main button (usable again). The
+  message names the operation ("encryption" on Encrypt, "unlock" on
+  Decrypt, as `worker.spec.ts` expects) and the input ("file" or "text").
+- Check: by keyboard, Stop leaves focus on the main button, shows "The
+  encryption was cancelled. Your password and file are still here.", and
+  writes nothing. `worker`, `paste-size` and `async-guard` pass. Negative
+  control fails on the wording; the focus half is checked after it and has
+  not been shown to bite separately.
+
 ### Next
 
-Round 37. Interruption: Stop during a slow encryption (state, focus,
-nothing written).
+Round 38. Cross-component consistency: compare the four "inline notice"
+styles (warning, error, info, success) across views.
