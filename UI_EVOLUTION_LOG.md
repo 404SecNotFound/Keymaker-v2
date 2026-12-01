@@ -692,7 +692,21 @@ skipped**. `test:palette` and `test:icons` pass.
   error that failed the build) and failed there, which serves as the
   negative control. `passphrase` and `workspace-layout` pass.
 
+### Round 43, verified (investigation). Recovery and Decrypt with real content
+
+- Recovery after creating a backup: "Container created · 194 bytes", the
+  KDF and cipher, shares "Not included", saved copy "Not saved yet. It is
+  on screen: download it or print the paper backup", test "Not tested yet
+  in this session". Download is the one filled action. Honest and clear.
+- Decrypt after a successful text decrypt: the result is blurred until
+  revealed, the format line names KEYM v3 · Argon2id · AES-256-GCM, and the
+  password is cleared (U13).
+- One apparent defect, two navigation items highlighted, did not
+  reproduce: measured states show only Recovery selected. It came from the
+  full-page capture resetting a scrolled page under a stationary pointer,
+  which then hovered Decrypt. No defect found.
+
 ### Next
 
-Round 43. Review Decrypt and Recovery at 1440 px with real content in the
-same way.
+Round 44. Regenerate the README and walkthrough screenshots from the current
+build (queued at Round 30).
