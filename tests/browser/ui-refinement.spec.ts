@@ -309,7 +309,11 @@ test("round 17: the receipt puts input and output on their own lines and breaks 
       for (let i = 0; i < text.length; i++) {
         const r = document.createRange();
         r.setStart(text, i); r.setEnd(text, i + 1);
-        const top = r.getBoundingClientRect().top;
+        // The last non-zero-width rect: for the first character of a wrapped
+        // line WebKit also reports a zero-width rect at the end of the line
+        // before, which read as a mid-word break.
+        const rects = [...r.getClientRects()].filter(x => x.width > 0);
+        const top = (rects[rects.length - 1] ?? r.getBoundingClientRect()).top;
         if (lastTop !== null && top > lastTop + 2 && !"-._ →".includes(text.data[i - 1] ?? "")) badBreaks.push(text.data.slice(Math.max(0, i - 6), i + 6));
         lastTop = top;
       }
