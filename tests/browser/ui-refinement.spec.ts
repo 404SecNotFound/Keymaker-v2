@@ -605,3 +605,47 @@ test("round 35: text field boundaries reach 3:1 against the card (WCAG 1.4.11)",
   });
   expect(ratio).toBeGreaterThanOrEqual(3);
 });
+
+test("round 36: encrypt, verify and decrypt with the keyboard alone", async ({ page }) => {
+  test.setTimeout(180_000);
+  const SECRET = "public demonstration text for a keyboard-only journey";
+  const press = async (locator: ReturnType<Page["locator"]>, key = "Enter") => { await locator.focus(); await page.keyboard.press(key); };
+
+  // Encrypt: Text mode, type the secret and a password, press Encrypt.
+  await press(visible(page.getByRole("button", { name: "Text", exact: true })), "Space");
+  await visible(page.getByPlaceholder("Enter text to encrypt")).focus();
+  await page.keyboard.insertText(SECRET);
+  await visible(page.getByPlaceholder("Enter a strong password")).focus();
+  await page.keyboard.insertText(STRONG_PASSWORD);
+  await press(visible(page.getByTestId("process-button")));
+  await page.waitForFunction(() => ((document.querySelector("#output-text") as HTMLTextAreaElement | null)?.value ?? "").startsWith("keym2:"), null, { timeout: 90_000 });
+  const armored = await page.evaluate(() => (document.querySelector("#output-text") as HTMLTextAreaElement).value);
+
+  // Decrypt view, reached from the keyboard: the command bar.
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "Command menu" })).toBeVisible();
+  await page.keyboard.type("decrypt");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Decrypt");
+  await press(visible(page.getByRole("button", { name: "Text", exact: true })), "Space");
+  await visible(page.getByPlaceholder("Enter text to decrypt")).focus();
+  await page.keyboard.insertText(armored);
+  await visible(page.getByPlaceholder("Enter decryption password")).focus();
+  await page.keyboard.insertText(STRONG_PASSWORD);
+
+  // Verify only, by Space on the switch, then Enter on the button.
+  const verify = visible(page.getByRole("switch", { name: /Verify only/ }));
+  await press(verify, "Space");
+  await expect(verify).toHaveAttribute("aria-checked", "true");
+  await press(visible(page.getByTestId("process-button")));
+  await expect(page.getByTestId("verify-result")).toBeVisible({ timeout: 90_000 });
+  expect(await page.evaluate(() => (document.querySelector("#output-text") as HTMLTextAreaElement | null)?.value ?? ""), "verify must not reveal").not.toContain(SECRET);
+
+  // Then decrypt for real.
+  await press(verify, "Space");
+  await expect(verify).toHaveAttribute("aria-checked", "false");
+  const password = visible(page.getByPlaceholder("Enter decryption password"));
+  if (!(await password.inputValue())) { await password.focus(); await page.keyboard.insertText(STRONG_PASSWORD); }
+  await press(visible(page.getByTestId("process-button")));
+  await page.waitForFunction((s) => (document.querySelector("#output-text") as HTMLTextAreaElement | null)?.value === s, SECRET, { timeout: 90_000 });
+});

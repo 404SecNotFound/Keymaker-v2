@@ -597,7 +597,16 @@ skipped**. `test:palette` and `test:icons` pass.
 - For the owner: this changes an approved token value, by the smallest
   step that clears 3:1.
 
+### Round 36, verified (investigation). A whole journey by keyboard alone
+
+- Encrypt in Text mode (Space on the choice, typing, Enter on Encrypt),
+  reach Decrypt through the command bar, paste and type the password, turn
+  on Verify only with Space, verify with Enter, turn it off and decrypt with
+  Enter. Every step works from the keyboard; the verify does not put the
+  plaintext in the output; the decrypt returns the exact text. No defect
+  found. Kept as a guard test.
+
 ### Next
 
-Round 36. Emphasis moves to complete workflows and interruption: a whole
-encrypt-then-verify-then-decrypt journey by keyboard only.
+Round 37. Interruption: Stop during a slow encryption (state, focus,
+nothing written).
