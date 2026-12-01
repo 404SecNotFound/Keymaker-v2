@@ -376,7 +376,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   onClick={() => setShowTextSecret(!showTextSecret)}
                   aria-pressed={showTextSecret}
                   aria-label={showTextSecret ? "Hide secret text" : "Show secret text"}
-                  className="absolute right-2 top-2 rounded-lg border border-border bg-inset p-1.5 text-muted-foreground transition-all hover:bg-raised hover:text-foreground"
+                  className="absolute right-2 top-2 rounded-lg border border-border bg-inset p-1.5 text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
                 >
                   {showTextSecret ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                 </button>
@@ -670,7 +670,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 onClick={() => setShowPassword(!showPassword)}
                 aria-pressed={revealingPassword}
                 aria-label={revealingPassword ? "Hide password" : "Show password"}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg border border-border bg-inset px-2.5 py-1 text-xs font-medium text-muted-foreground transition-all hover:bg-raised hover:text-foreground"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg border border-border bg-inset px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
               >
                 {revealingPassword ? 'Hide' : 'Show'}
               </button>

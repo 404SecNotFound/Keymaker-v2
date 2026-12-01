@@ -230,7 +230,7 @@ export function DiceEntropyTool() {
           <Dices className="h-4 w-4" />
         </div>
         <div>
-          <h2 className="text-[15px] font-medium">Dice Entropy Calculator</h2>
+          <h2 className="text-[15px] font-medium text-structural">Dice Entropy Calculator</h2>
           <p className="text-[12px] text-muted-foreground">
             How many physical dice rolls for 128 / 256 bits of entropy?
           </p>
@@ -267,18 +267,17 @@ export function DiceEntropyTool() {
         </div>
         <div className="space-y-1.5">
           <Label className="text-[13px] font-medium text-muted-foreground">Target</Label>
-          <div className="flex gap-0.5 rounded-xl bg-inset p-1">
+          {/* The shared choice control: selection is exposed as aria-pressed
+              and drawn with the design system's selected fill and border,
+              like the content-mode choice on the Encrypt form. */}
+          <div className="km-choice-track flex gap-0.5 bg-inset p-1" role="group" aria-label="Target">
             {[FLOOR_BITS, TARGET_BITS].map((bits) => (
               <button
                 key={bits}
                 type="button"
                 onClick={() => setTargetBits(bits)}
-                className={cn(
-                  "flex-1 cursor-pointer rounded-lg px-2 py-2 text-center text-[12px] font-medium transition-all",
-                  targetBits === bits
-                    ? "border border-border-strong bg-inset text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+                aria-pressed={targetBits === bits}
+                className="km-input-choice km-choice text-[12px]"
               >
                 {bits}-bit{bits === FLOOR_BITS ? " floor" : " target"}
               </button>
@@ -454,7 +453,7 @@ export function DiceEntropyTool() {
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-inset">
             <div
               className={cn(
-                "h-full rounded-full transition-all duration-300",
+                "h-full rounded-full transition-[width,background-color] duration-300",
                 calc.verdict === "target"
                   ? "bg-success"
                   : calc.verdict === "floor"

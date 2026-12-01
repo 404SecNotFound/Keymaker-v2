@@ -385,7 +385,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
             onClick={() => onRevealedChange(!revealed)}
             aria-pressed={revealed}
             aria-label={revealed ? "Hide secret text" : "Show secret text"}
-            className="rounded-lg border border-border bg-inset p-1.5 text-muted-foreground transition-all hover:bg-raised hover:text-foreground"
+            className="rounded-lg border border-border bg-inset p-1.5 text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
           >
             {revealed ? (
               <Eye className="h-4 w-4" aria-hidden="true" />

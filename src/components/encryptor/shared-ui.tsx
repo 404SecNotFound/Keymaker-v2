@@ -162,7 +162,7 @@ export const FileSelector = ({
           // fills. The mechanical token mapping had all three landing on
           // border-strong, which left the hover and drag affordances
           // invisible on the one control the whole encrypt flow starts at.
-          "km-dropzone relative flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border px-6 py-10 text-center transition-all duration-200 hover:border-border-strong hover:bg-inset",
+          "km-dropzone relative flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border px-6 py-10 text-center transition-colors duration-200 hover:border-border-strong hover:bg-inset",
           { 'border-border-strong bg-inset': isDragging }
         )}
         onClick={handleContainerClick}

@@ -1,0 +1,120 @@
+import { test, expect, type Page } from "@playwright/test";
+
+/*
+ * Regression checks for the UI refinement rounds recorded in
+ * UI_EVOLUTION_LOG.md. Each test names the round that introduced it.
+ */
+
+test.beforeEach(async ({ page }) => { await page.goto("/"); });
+
+const ringOf = (page: Page) => page.evaluate(() => {
+  const el = document.activeElement as HTMLElement;
+  return { text: el.textContent?.trim(), visible: el.matches(":focus-visible"), outline: getComputedStyle(el).outlineStyle };
+});
+
+test("round 1: a pointer press on a view leaves no keyboard ring, the keyboard still gets one", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const decrypt = page.getByRole("tab", { name: "Decrypt", exact: true });
+  const box = await decrypt.boundingBox();
+  if (!box) throw new Error("Decrypt tab has no box");
+  await page.mouse.click(box.x + 20, box.y + box.height / 2);
+  await expect(decrypt).toHaveAttribute("aria-selected", "true");
+  const pointer = await ringOf(page);
+  expect(pointer.text).toBe("Decrypt");
+  expect(pointer.outline, "a clicked view must not carry the keyboard ring").toBe("none");
+
+  // Arrow keys move along the vertical list; the newly focused tab must show the ring.
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await ringOf(page)).text).toBe("Recovery");
+  const keyboard = await ringOf(page);
+  expect(keyboard.visible).toBe(true);
+  expect(keyboard.outline, "keyboard focus must keep its ring").toBe("solid");
+});
+
+test("round 2: footer items wrap as whole phrases, never mid-phrase", async ({ page }) => {
+  for (const width of [1440, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const lines = await page.locator("footer").filter({ hasText: "Keymaker is a fork of" }).evaluate(footer => {
+      const items = [
+        ...footer.querySelectorAll(":scope > div > div:last-child > *"),
+        footer.querySelector(".whitespace-nowrap"),
+      ].filter(Boolean) as HTMLElement[];
+      return items.map(el => {
+        const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 16;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return { text: el.textContent?.trim(), lines: Math.round(range.getBoundingClientRect().height / lineHeight) };
+      });
+    });
+    expect(lines.length).toBeGreaterThanOrEqual(4);
+    for (const item of lines) expect(item.lines, `${width}px: "${item.text}" must sit on one line`).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px overflow`).toBeLessThanOrEqual(0);
+  }
+});
+
+test("round 3: illustration plates and the task list meet the edges they sit beside", async ({ page }) => {
+  for (const width of [1920, 1440, 1024]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.getByRole("tab", { name: "Workspace", exact: true }).click();
+    const home = await page.evaluate(() => {
+      const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      return { hero: r(".km-home-hero").right, list: r(".km-task-list").right };
+    });
+    expect(Math.abs(home.hero - home.list), `${width}px: hero and task list right edges`).toBeLessThanOrEqual(1);
+    await page.getByRole("tab", { name: "Recovery", exact: true }).click();
+    const recovery = await page.evaluate(() => {
+      const grid = document.querySelector(".km-recovery-grid")!.getBoundingClientRect();
+      const art = document.querySelector(".km-recovery-grid > .km-art-wide")!.getBoundingClientRect();
+      return { grid: grid.right, art: art.right, left: art.left - grid.left };
+    });
+    expect(recovery.left).toBeLessThanOrEqual(1);
+    expect(Math.abs(recovery.grid - recovery.art), `${width}px: recovery plate right edge`).toBeLessThanOrEqual(1);
+  }
+});
+
+test("round 4: on a phone the selected view is scrolled into the view strip", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Docs sits past the strip's right edge at this width; open it from the command bar.
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("Docs");
+  await page.keyboard.press("Enter");
+  const docs = page.getByRole("tab", { name: "Docs", exact: true });
+  await expect(docs).toHaveAttribute("aria-selected", "true");
+  await expect.poll(async () => page.evaluate(() => {
+    const list = document.querySelector(".km-navigation")!.getBoundingClientRect();
+    const item = document.querySelector('.km-navigation [data-state="active"]')!.getBoundingClientRect();
+    return item.left >= list.left - 1 && item.right <= list.right + 1;
+  }), { message: "the active view must be fully inside the strip" }).toBe(true);
+  expect(await page.evaluate(() => scrollY), "the page itself must not jump").toBeLessThan(5);
+});
+
+test("round 5: the dice target is a real toggle group with the shared selected style", async ({ page }) => {
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  const group = page.getByRole("group", { name: "Target" });
+  const floor = group.getByRole("button", { name: "128-bit floor" });
+  const target = group.getByRole("button", { name: "256-bit target" });
+  await expect(target).toHaveAttribute("aria-pressed", "true");
+  await expect(floor).toHaveAttribute("aria-pressed", "false");
+  await floor.click();
+  await expect(floor).toHaveAttribute("aria-pressed", "true");
+  await expect(target).toHaveAttribute("aria-pressed", "false");
+  // Same selected fill as the Encrypt form's content choice (DESIGN-SYSTEM.md, selection #111A29).
+  await expect(floor).toHaveCSS("background-color", "rgb(17, 26, 41)");
+  await expect(page.getByRole("heading", { name: "Dice Entropy Calculator" })).toHaveCSS("color", "rgb(158, 197, 255)");
+});
+
+test("round 6: no rendered control transitions every property", async ({ page }) => {
+  const offenders: string[] = [];
+  for (const view of ["Workspace", "Encrypt", "Decrypt", "Recovery", "Audio", "Tools", "Docs"]) {
+    await page.getByRole("tab", { name: view, exact: true }).click();
+    const found = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter(el => el.getClientRects().length > 0)
+      .filter(el => {
+        const cs = getComputedStyle(el);
+        return cs.transitionProperty.split(",").some(p => p.trim() === "all") && parseFloat(cs.transitionDuration) > 0;
+      })
+      .map(el => `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 3).join(".")}`));
+    offenders.push(...found.map(f => `${view}: ${f}`));
+  }
+  expect(offenders, "transition only the properties that change").toEqual([]);
+});

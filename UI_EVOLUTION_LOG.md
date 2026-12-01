@@ -1,0 +1,178 @@
+# UI evolution log
+
+The record of the UI refinement assignment (Round 0, then numbered rounds).
+Status words used throughout are **verified**, **implemented but unverified**,
+**blocked**, and **not applicable**.
+
+## Round 0, assessment and baseline (1 December 2026)
+
+### What the product is
+
+Keymaker is an offline, in-browser encryptor. It is a workspace tool, not an
+analytics dashboard. Its views are Workspace, Encrypt, Decrypt, Recovery,
+Audio, Tools and Docs, plus `/verify`. One shell component
+(`src/components/encryptor-tool.tsx`) holds navigation, header and footer.
+Styling is Tailwind plus one global stylesheet (`src/app/globals.css`).
+
+### Design direction
+
+An owner-approved design system already exists and is binding:
+`docs/design/DESIGN-SYSTEM.md` ("Graphite", with Signal Blue since 5 October
+2026) and `docs/design/BAR.md`. The brief gives creative control over the
+visual direction, but replacing an approved system would break a product
+decision the owner made explicitly, twice. The direction for these rounds is
+therefore **refine within Graphite**: fix defects, inconsistencies and
+behaviour, and do not introduce a new palette, typeface or style. Motion stays
+inside the documented register (150 to 200 ms colour and opacity changes, no
+press scale, completion 400 to 600 ms, reduced motion respected).
+
+Why this suits the product: the users are protecting secrets. Calm, flat,
+legible surfaces and honest states serve that better than visual novelty, and
+the design system's honesty rules (preview is a plan, a download is not a
+saved copy) are product requirements, not style.
+
+### Critical workflows (must stay working)
+
+1. Encrypt a file, text or seed phrase with a password, key file, shares or passkey.
+2. Decrypt a `.keym` file or pasted armor.
+3. Recovery: verify a way in without exposing plaintext, check a printout.
+4. Paper vault, self-extracting page, recovery kit, inheritance plan.
+5. Audio steganography, dice entropy tool, Docs.
+6. Guide mode (step by step) and its top-bar switch. Command bar (Ctrl K).
+7. Offline service worker, CSP (`connect-src 'none'`), session auto-lock.
+
+### Commands
+
+| Purpose | Command |
+| --- | --- |
+| Type check | `npm run typecheck` |
+| Build | `npm run build` (never with a base path before Playwright) |
+| Browser tests | `KEYMAKER_BROWSER_PATH=/opt/pw-browsers/chromium npx playwright test --project=chromium --workers=2 --trace off` |
+| Palette gate | `KEYMAKER_BROWSER_PATH=/opt/pw-browsers/chromium npm run test:palette` |
+| Icon gate | `KEYMAKER_BROWSER_PATH=/opt/pw-browsers/chromium npm run test:icons` |
+
+### Baseline results (working tree clean at `fe6096b`)
+
+| Check | Result |
+| --- | --- |
+| `npm ci` | pass |
+| `npm run typecheck` | pass |
+| `npm run build` | pass |
+| `test:palette` | pass, 18,965 painted colours across 15 views |
+| `test:icons` | pass, 485 icons across 13 views |
+| Chromium browser suite | see "Baseline browser suite" below |
+| Horizontal overflow, 7 views at 1440, 768 and 390 px | none (scrollWidth equals viewport width) |
+| Console errors on load, same views and widths | none recorded |
+
+Environment limits: only Chromium exists in this container (Firefox and WebKit
+are CI's). Without `KEYMAKER_BROWSER_PATH` the palette and icon gates fail with
+"Executable doesn't exist", an environment fact, not a regression. Screenshots
+were taken at device scale 1 with reduced motion, so they say nothing about
+animation quality.
+
+### Baseline browser suite
+
+Chromium, `--workers=2`, on the untouched build: **373 passed, 1 failed, 5
+skipped**. The failure is `uat-polish.spec.ts` U18 "Space activates it", and it
+fails on every run (3 of 3 alone). Diagnosed in Round 7: a test race, not a
+product defect.
+
+### Backlog (ordered by priority, from baseline screenshots and probes)
+
+| # | P | Observation | Evidence |
+| --- | --- | --- | --- |
+| B1 | P2 | A mouse click on a navigation view leaves the 2px keyboard ring on it. The spec says the active item has no border. | Probe: after a real mouse click, `document.activeElement.matches(":focus-visible")` is true. Radix calls `focus()` inside its mousedown handler. |
+| B2 | P2 | The footer is capped at `max-w-5xl` and centred while the shell is full width. At 768 px its items wrap mid-phrase ("GPL-" / "3)", "Recovery" / "kit"). | `base-768-encrypt.png` |
+| B3 | P2 | Illustration plates and the Workspace task list stop short of the content edge at 1440 px, leaving ragged right edges against full-width panels. | `base-1440-workspace.png`, `base-1440-recovery.png` |
+| B4 | P3 | The mobile view strip clips its last visible item ("Re…") with no cue that it scrolls. | `base-390-encrypt.png` |
+
+### First objective
+
+Round 1, B1.
+
+---
+
+## Rounds
+
+Validation common to Rounds 1 to 7: `npm run typecheck` pass, `npm run build`
+pass, `tests/browser/ui-refinement.spec.ts` (new, one test per round) and
+`uat-polish.spec.ts` pass on the fixed build. **Negative control:** with every
+source change reversed (and Space removed from the dropzone handler), rebuilt,
+all 7 round tests and U18 fail. Screenshots at 1440, 768 and 390 px after the
+changes show no horizontal overflow and no console errors.
+
+### Round 1, verified. P2. Pointer-pressed tabs drew the keyboard ring (B1)
+
+- Problem: Radix focuses a tab from script in its mousedown handler, and
+  Chromium then matches `:focus-visible`, so every click on a view left a 2px
+  ring. DESIGN-SYSTEM.md says the active item has no border.
+- Change: `encryptor-tool.tsx` records input modality on `<html data-input>`
+  (pointerdown sets pointer, keydown sets keyboard; listeners removed on
+  unmount). `globals.css` drops the outline only for `[role="tab"]` under
+  `data-input="pointer"`. Every other control keeps its ring.
+- Check: a real mouse click leaves outline `none`; ArrowDown then moves to
+  Recovery with `:focus-visible` and a solid outline.
+
+### Round 2, verified. P2. Footer wrapped mid-phrase (B2)
+
+- Change: footer rows use `flex-wrap`, items `whitespace-nowrap`, "(GPL-3)."
+  kept whole.
+- Check: at 1440, 768, 390 and 320 px every footer item measures one line and
+  the page has no horizontal overflow.
+
+### Round 3, verified. P2. Ragged right edges (B3)
+
+- Cause: `.km-art-wide` combined `aspect-ratio` with `max-height: 220px`. A
+  grid item with an aspect ratio does not stretch, so it shrank to 770 px.
+- Change: `width: 100%` on the plate (object-fit crops); the Workspace hero and
+  task list share a 1120 px measure.
+- Check: at 1920, 1440 and 1024 px the edges agree within 1 px. Also affects
+  the Docs banner (same class); not separately inspected.
+
+### Round 4, verified. P3. Selected view hidden off the phone strip (B4, refined)
+
+- Problem: views opened from the command bar or a door could be selected while
+  scrolled out of the horizontal strip.
+- Change: on view change in compact navigation, scroll the strip horizontally
+  to the active item (instant under reduced motion, smooth otherwise). The page
+  does not scroll.
+- Check: at 390 px, opening Docs from Ctrl K leaves the Docs tab fully inside
+  the strip and `scrollY` under 5.
+- Not done: an edge fade cue on the strip. Deferred, low value now.
+
+### Round 5, verified. P1 (accessibility). Dice target selection not exposed
+
+- Problem: the 128-bit / 256-bit buttons showed selection only visually (no
+  `aria-pressed`) and used their own neutral style instead of the shared
+  selected fill and border. The panel title was not ice blue like other panels.
+- Change: `km-choice-track` / `km-input-choice km-choice` with `aria-pressed`
+  and a labelled group; title `text-structural`.
+- Check: toggling flips `aria-pressed`; selected fill computes to `#111A29`;
+  title computes to `#9EC5FF`. `dice.spec.ts` still passes.
+
+### Round 6, verified. P3. Broad `transition: all`
+
+- Change: `transition-all` replaced by `transition-colors` (or `width,
+  background-color` for the entropy bar) on six controls. TabsContent had a
+  200 ms duration with the initial `transition-property: all`; now
+  `transition-none` (its entrance animation is unaffected). Toast left as is:
+  its swipe uses transforms.
+- Check: a scan of every rendered element on all seven views finds no
+  `transition-property: all` with a non-zero duration.
+
+### Round 7, verified. P1 (safeguard). Baseline failure U18 diagnosed
+
+- Investigation: the test pressed Space on the dropzone right after `goto`,
+  which waits for `load`, not hydration. With only `load`, Space opened nothing;
+  after `networkidle` it did. A probe showed Space keydown can open a file
+  picker in this Chromium, so the handler was correct. An initial guess (keydown
+  lacks user activation) was tested, found wrong, and its code change reverted.
+- Change: the test retries focus and press until the picker opens (the pattern
+  `inheritance.spec.ts` and `hidden-tab-lock.spec.ts` already use).
+- Check: passes on the fixed build; fails when the handler ignores Space.
+
+### Next
+
+Round 8. Remaining backlog: verify the Docs banner after Round 3; mobile
+strip edge cue (P3); a full Chromium regression run at Round 10; audit
+remaining views (Audio, Docs, dialogs) at 360 px and 200% text zoom.
