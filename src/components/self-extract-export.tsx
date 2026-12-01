@@ -64,7 +64,7 @@ export function SelfExtractExport({
     return (
       <div
         data-testid="selfextract-unavailable"
-        className="rounded-xl border border-border px-3 py-2 text-[12px] text-muted-foreground"
+        className="rounded-xl border border-border px-3 py-2 text-[0.75rem] text-muted-foreground"
       >
         <p className="font-medium text-foreground/80">
           A self-extracting page is not available for this backup
@@ -101,7 +101,7 @@ export function SelfExtractExport({
         );
         setDone(true);
       }}
-      className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border px-3 py-2 text-[12px] text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
+      className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border px-3 py-2 text-[0.75rem] text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
     >
       <FileDown className="h-3.5 w-3.5" />
       {done

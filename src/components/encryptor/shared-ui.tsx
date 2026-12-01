@@ -49,7 +49,7 @@ export function LockWarning({
       : "Secrets will be cleared in 10 seconds unless you choose Keep open.";
   return (
     <div
-      className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-[12px]"
+      className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-[0.75rem]"
     >
       <span role="alert" className="sr-only" data-testid="lock-announcement">
         {announcement}
@@ -162,7 +162,7 @@ export const FileSelector = ({
           // fills. The mechanical token mapping had all three landing on
           // border-strong, which left the hover and drag affordances
           // invisible on the one control the whole encrypt flow starts at.
-          "km-dropzone relative flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border px-6 py-10 text-center transition-all duration-200 hover:border-border-strong hover:bg-inset",
+          "km-dropzone relative flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border px-6 py-10 text-center transition-colors duration-200 hover:border-border-strong hover:bg-inset",
           { 'border-border-strong bg-inset': isDragging }
         )}
         onClick={handleContainerClick}
@@ -196,10 +196,12 @@ export const FileSelector = ({
             Visual weight is set by the class, not the tag, so this changes
             nothing on screen.
           */}
-          <p className="km-upload-label text-[14px] font-medium">{label}</p>
+          <p className="km-upload-label text-[0.875rem] font-medium">{label}</p>
+          {/* A selected file name truncates; the hint wraps. Truncated, the
+              hint lost its size limit ("100 MB max") on a phone. */}
           <p className={cn(
-            "mt-1 w-full overflow-hidden truncate text-[13px]",
-            selectedFile ? "font-medium text-foreground" : "text-muted-foreground"
+            "mt-1 w-full text-[0.8125rem]",
+            selectedFile ? "overflow-hidden truncate font-medium text-foreground" : "text-balance text-muted-foreground"
           )}>
             {description}
           </p>
@@ -207,7 +209,7 @@ export const FileSelector = ({
       </div>
       )}
       {dropRejected && (
-        <p role="status" className="mt-2 text-[12px] leading-snug text-warning">
+        <p role="status" className="mt-2 text-[0.75rem] leading-snug text-warning">
           {dropRejected}
         </p>
       )}

@@ -178,7 +178,7 @@ function ByteMap({ spans, filling = false }: { spans: ByteSpan[]; filling?: bool
           );
         })}
       </div>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1.5 font-mono text-[12px] text-subtle-foreground">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1.5 font-mono text-[0.75rem] text-subtle-foreground">
         <span className="flex items-center gap-1.5">
           <span className="inline-block h-1.5 w-1.5 rounded-full bg-foreground" />
           magic+ver
@@ -300,18 +300,18 @@ function parsePeek(peek: Uint8Array): ParsedPeek | "legacy" | null {
 }
 
 const rowClasses =
-  "flex items-baseline gap-2.5 border-t border-border px-4 py-2 text-[12.5px]";
+  "flex items-baseline gap-2.5 border-t border-border px-4 py-2 text-[0.78125rem]";
 
 function SlotList({ slots, formatDetail }: { slots: SlotRow[]; formatDetail: boolean }) {
   return (
     <div>
       {slots.map((slot) => (
         <div key={slot.index} className={rowClasses} data-testid="inspector-slot-row">
-          <span className="w-4 shrink-0 font-mono text-[12px] text-subtle-foreground">
+          <span className="w-4 shrink-0 font-mono text-[0.75rem] text-subtle-foreground">
             {slot.index}
           </span>
           <span className="font-medium text-foreground">{slot.label}</span>
-          <span className="ml-auto text-right font-mono text-[12px] text-muted-foreground">
+          <span className="ml-auto text-right font-mono text-[0.75rem] text-muted-foreground">
             {atDetail(slot.detail, formatDetail)}
           </span>
         </div>
@@ -322,7 +322,7 @@ function SlotList({ slots, formatDetail }: { slots: SlotRow[]; formatDetail: boo
 
 function Check({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
+    <div className="flex items-center gap-2 text-[0.75rem] text-muted-foreground">
       <Info className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span>{children}</span>
     </div>
@@ -392,11 +392,11 @@ export function ContainerInspector({
     >
       <header className="flex items-center gap-2.5 px-4 py-3">
         <div className="km-inspector-title">
-          <h2 className="text-[14px] font-medium">{peek ? "Container details" : "Container preview"}</h2>
+          <h2 className="text-[0.875rem] font-medium">{peek ? "Container details" : "Container preview"}</h2>
           <p>{title}</p>
         </div>
         {versionShown !== null && (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 font-mono text-[12px] font-medium tracking-wide text-muted-foreground">
+          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 font-mono text-[0.75rem] font-medium tracking-wide text-muted-foreground">
             <span
               className={cn(
                 "inline-block h-1.5 w-1.5 rounded-full",
@@ -421,7 +421,7 @@ export function ContainerInspector({
             aria-describedby="format-detail-help"
             data-testid="format-detail-switch"
           />
-          <label htmlFor="format-detail" className="cursor-pointer text-[12px] text-muted-foreground">
+          <label htmlFor="format-detail" className="cursor-pointer text-[0.75rem] text-muted-foreground">
             Format detail
           </label>
           <span id="format-detail-help" className="sr-only">
@@ -440,7 +440,7 @@ export function ContainerInspector({
         <>
           {formatDetail && (
           <>
-          <div data-testid="inspector-hex" className="mx-4 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[12px] leading-relaxed">
+          <div data-testid="inspector-hex" className="mx-4 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[0.75rem] leading-relaxed">
             <span className="mr-2 text-subtle-foreground">0000</span>
             {parsed.headHex.map((hex, i) => (
               <span
@@ -457,7 +457,7 @@ export function ContainerInspector({
             ))}
             <span className="text-subtle-foreground">…</span>
           </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pb-1 pt-2 font-mono text-[12px] text-subtle-foreground">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pb-1 pt-2 font-mono text-[0.75rem] text-subtle-foreground">
             <span>&quot;KEYM&quot; magic</span>
             <span className="text-foreground">version {parsed.version}</span>
             <span>
@@ -474,7 +474,7 @@ export function ContainerInspector({
           <ByteMap spans={byteMapSpans(parsed.version, parsed.cipher, parsed.slots.length)} />
 
           {/* ── The slot table, as parsed ───────────────────────── */}
-          <p className="px-4 pb-1 pt-3 font-mono text-[12px] uppercase tracking-[0.1em] text-subtle-foreground">
+          <p className="px-4 pb-1 pt-3 font-mono text-[0.75rem] uppercase tracking-[0.1em] text-subtle-foreground">
             {parsed.slotCount === 1 ? "1 slot" : `${parsed.slotCount} slots`} · ways in
           </p>
           <SlotList slots={parsed.slots} formatDetail={formatDetail} />
@@ -484,7 +484,7 @@ export function ContainerInspector({
             {keym2HasAuthenticatedTable(parsed.version) ? (
               <Check>v{parsed.version} authenticates the slot table on unlock</Check>
             ) : (
-              <div className="flex items-center gap-2 text-[12px] text-warning/90">
+              <div className="flex items-center gap-2 text-[0.75rem] text-warning/90">
                 <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>v2 slot table is not authenticated — v3 added that</span>
               </div>
@@ -494,17 +494,17 @@ export function ContainerInspector({
             )}
             <Check>
               Opens without this app —{" "}
-              <span className="font-mono text-[12px]">keym2.py</span>
+              <span className="font-mono text-[0.75rem]">keym2.py</span>
             </Check>
             {parsed.costNote && (
-              <p className="pt-1 text-[12px] leading-snug text-muted-foreground">
+              <p className="pt-1 text-[0.75rem] leading-snug text-muted-foreground">
                 {parsed.costNote}
               </p>
             )}
           </div>
         </>
       ) : parsed === "legacy" ? (
-        <p className="px-4 pb-3 text-[12.5px] leading-relaxed text-muted-foreground">
+        <p className="px-4 pb-3 text-[0.78125rem] leading-relaxed text-muted-foreground">
           A first-generation container (KEYM v1 or IttyBitz). It opens the same
           way — the unlock explains what it finds. This pane itemises only
           KEYM v2 and v3 headers.
@@ -517,19 +517,19 @@ export function ContainerInspector({
               With Format detail off it shows the version, the ways in and the
               layout, not header bytes, and promising bytes it would not show
               was usability finding S2. */}
-          <p className="text-[12.5px] leading-relaxed text-muted-foreground" data-testid="inspector-plan-promise">
+          <p className="text-[0.78125rem] leading-relaxed text-muted-foreground" data-testid="inspector-plan-promise">
             {formatDetail
               ? "Type or drop something in and this pane itemises the container it will write, header byte by header byte."
               : "Type or drop something in and this pane itemises the container it will write: its version, its ways in and its layout."}
           </p>
-          <p className="pt-2 font-mono text-[12px] text-subtle-foreground">
+          <p className="pt-2 font-mono text-[0.75rem] text-subtle-foreground">
             {plan.cipherLabel} · {waysIn === 1 ? "1 way in" : `${waysIn} ways in`}
           </p>
           <button
             type="button"
             onClick={() => setAsked(true)}
             aria-expanded={false}
-            className="km-action mt-3 rounded-md border border-border px-3 py-1 font-mono text-[12px] transition-colors hover:bg-inset focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="km-action mt-3 rounded-md border border-border px-3 py-1 font-mono text-[0.75rem] transition-colors hover:bg-inset focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             {formatDetail ? "Show the header it will write" : "Show what it will write"}
           </button>
@@ -539,7 +539,7 @@ export function ContainerInspector({
         <>
           {formatDetail && (
           <>
-          <div data-testid="inspector-hex" className="mx-4 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[12px] leading-relaxed">
+          <div data-testid="inspector-hex" className="mx-4 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[0.75rem] leading-relaxed">
             <span className="mr-2 text-subtle-foreground">0000</span>
             {["4B", "45", "59", "4D"].map((hex) => (
               <span key={hex} className="mr-1.5 font-medium text-foreground">
@@ -551,7 +551,7 @@ export function ContainerInspector({
             </span>
             <span className="text-subtle-foreground">…</span>
           </div>
-          <p className="px-4 pb-1 pt-2 font-mono text-[12px] text-subtle-foreground">
+          <p className="px-4 pb-1 pt-2 font-mono text-[0.75rem] text-subtle-foreground">
             salts and nonces are drawn fresh at seal time
           </p>
           </>
@@ -562,26 +562,26 @@ export function ContainerInspector({
               predicted — every input comes from a control on screen. */}
           <ByteMap spans={byteMapSpans(KEYM2_VERSION, plan.cipherId, waysIn)} filling={sealing} />
 
-          <p className="px-4 pb-1 pt-3 font-mono text-[12px] uppercase tracking-[0.1em] text-subtle-foreground">
+          <p className="px-4 pb-1 pt-3 font-mono text-[0.75rem] uppercase tracking-[0.1em] text-subtle-foreground">
             ways in · as configured
           </p>
           <div>
             {plan.waysIn.map((way, index) => (
               <div key={way.kind} className={rowClasses}>
-                <span className="w-4 shrink-0 font-mono text-[12px] text-subtle-foreground">{index}</span>
+                <span className="w-4 shrink-0 font-mono text-[0.75rem] text-subtle-foreground">{index}</span>
                 {way.kind === "password" ? (
                   <>
                     <span className="font-medium text-foreground">
                       {way.keyFile ? "Passphrase + key file" : "Passphrase"}
                     </span>
-                    <span className="ml-auto text-right font-mono text-[12px] text-muted-foreground">
+                    <span className="ml-auto text-right font-mono text-[0.75rem] text-muted-foreground">
                       {atDetail(plan.kdfLabel, formatDetail)}
                     </span>
                   </>
                 ) : way.kind === "shares" ? (
                   <>
                     <span className="font-medium text-foreground">Share set</span>
-                    <span className="ml-auto text-right font-mono text-[12px] text-muted-foreground">
+                    <span className="ml-auto text-right font-mono text-[0.75rem] text-muted-foreground">
                       any {way.threshold} of {way.count}
                     </span>
                   </>
@@ -590,14 +590,14 @@ export function ContainerInspector({
                     <span className="font-medium text-foreground">
                       {way.keyFile ? "Passphrase + key file" : "Passphrase"} and share set
                     </span>
-                    <span className="ml-auto text-right font-mono text-[12px] text-muted-foreground">
+                    <span className="ml-auto text-right font-mono text-[0.75rem] text-muted-foreground">
                       any {way.threshold} of {way.count}, both needed · {atDetail(plan.kdfLabel, formatDetail)}
                     </span>
                   </>
                 ) : (
                   <>
                     <span className="font-medium text-foreground">Passkey</span>
-                    <span className="ml-auto text-right font-mono text-[12px] text-muted-foreground">
+                    <span className="ml-auto text-right font-mono text-[0.75rem] text-muted-foreground">
                       WebAuthn PRF · HKDF-SHA-256
                     </span>
                   </>
@@ -611,19 +611,19 @@ export function ContainerInspector({
             <Check>Slot table authenticated — a change made without a key is reported</Check>
             <Check>
               Opens without this app —{" "}
-              <span className="font-mono text-[12px]">keym2.py</span>
+              <span className="font-mono text-[0.75rem]">keym2.py</span>
             </Check>
             {plan.inputBytes !== null && plan.inputBytes > 0 && (
-              <p className="pt-1 font-mono text-[12px] text-subtle-foreground">
+              <p className="pt-1 font-mono text-[0.75rem] text-subtle-foreground">
                 input · {plan.inputBytes.toLocaleString("en-US")} bytes
               </p>
             )}
           </div>
         </>
       ) : (
-        <p className="px-4 pb-3 text-[12.5px] leading-relaxed text-muted-foreground">
-          Load a <span className="font-mono text-[12px]">.keym</span> file or
-          paste a <span className="font-mono text-[12px]">keym2:</span> blob
+        <p className="px-4 pb-3 text-[0.78125rem] leading-relaxed text-muted-foreground">
+          Load a <span className="font-mono text-[0.75rem]">.keym</span> file or
+          paste a <span className="font-mono text-[0.75rem]">keym2:</span> blob
           and this pane reads its header before anything is unlocked: which
           format generation it is, and every way in that its slot table holds.
         </p>

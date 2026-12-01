@@ -39,6 +39,7 @@ import { RecoveryKitDialog } from "./encryptor/recovery-kit-dialog";
 import { WorkflowSteps } from "./encryptor/workflow-steps";
 import { GuidePageIntro } from "./encryptor/guide";
 import { cn } from "@/lib/utils";
+import { useEffect } from "react";
 import { BASE_PATH, KEYMAKER_REPO, APP_VERSION, IS_RELEASE_BUILD, DOORS } from "./encryptor/shared";
 
 export function EncryptorTool() {
@@ -51,6 +52,44 @@ export function EncryptorTool() {
     commandBarCommands, paperVault, cameraOpen, setCameraOpen,
     handleQrImageFiles, setIsRecoveryOpen, steps, guided, setGuided,
   } = state;
+
+  // Radix focuses a tab from script inside its mousedown handler, and Chromium
+  // then matches :focus-visible, so every click on a view left the keyboard
+  // ring around the active navigation item. Record how the last interaction
+  // arrived so the stylesheet can drop that ring for a pointer and keep it for
+  // the keyboard. Any key press restores the ring before focus moves.
+  useEffect(() => {
+    const root = document.documentElement;
+    const pointer = () => { root.dataset.input = "pointer"; };
+    const keyboard = () => { root.dataset.input = "keyboard"; };
+    window.addEventListener("pointerdown", pointer, true);
+    window.addEventListener("keydown", keyboard, true);
+    return () => {
+      window.removeEventListener("pointerdown", pointer, true);
+      window.removeEventListener("keydown", keyboard, true);
+      delete root.dataset.input;
+    };
+  }, []);
+
+  // On a phone the views are a horizontal strip that scrolls. A view chosen
+  // from the command bar, a door or a link can sit off the strip's edge, so
+  // the selected item was invisible. Bring it into the strip, horizontally
+  // only: scrollIntoView would also scroll the page.
+  useEffect(() => {
+    if (!compactNavigation) return;
+    const list = document.querySelector<HTMLElement>(".km-navigation");
+    const item = list?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+    if (!list || !item) return;
+    const pad = 16;
+    const left = item.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
+    const right = left + item.getBoundingClientRect().width;
+    let target = list.scrollLeft;
+    if (left - pad < list.scrollLeft) target = left - pad;
+    else if (right + pad > list.scrollLeft + list.clientWidth) target = right + pad - list.clientWidth;
+    if (target === list.scrollLeft) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    list.scrollTo({ left: Math.max(0, target), behavior: still ? "auto" : "smooth" });
+  }, [activePage, compactNavigation]);
 
   return (
     <EncryptorContext.Provider value={state}>
@@ -187,7 +226,7 @@ export function EncryptorTool() {
 
       {/* ---- FOOTER ---- */}
       <footer className="w-full border-t border-border">
-        <div className="mx-auto flex max-w-5xl flex-col items-center gap-2 px-4 py-5 text-xs text-muted-foreground sm:flex-row sm:justify-between sm:px-6">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-6 gap-y-2 px-4 py-5 text-xs text-muted-foreground sm:justify-between sm:px-6">
           <div className="flex items-center gap-1.5">
             <Heart className="h-3.5 w-3.5 text-subtle-foreground" />
             <span>
@@ -195,7 +234,7 @@ export function EncryptorTool() {
               <a href="https://github.com/seQRets/ittybitz" target="_blank" rel="noopener noreferrer" className="text-foreground underline underline-offset-4 decoration-1">
                 IttyBitz
               </a>{' '}
-              by seQRets (GPL-3).
+              by seQRets <span className="whitespace-nowrap">(GPL-3).</span>
             </span>
           </div>
           {/*
@@ -204,16 +243,16 @@ export function EncryptorTool() {
             16px tall is simply too small to hit. `py-1.5` takes both past 24px;
             the negative margin keeps the footer's own spacing where it was.
           */}
-          <div className="-my-1.5 flex items-center gap-3">
+          <div className="-my-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0">
             <button
               type="button"
               onClick={() => setIsRecoveryOpen(true)}
-              className="flex cursor-pointer items-center gap-1.5 py-1.5 text-foreground hover:underline"
+              className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap py-1.5 text-foreground hover:underline"
             >
               <LifeBuoy className="h-3.5 w-3.5" />
               Recovery kit
             </button>
-            <a href={KEYMAKER_REPO} target="_blank" rel="noopener noreferrer" className="py-1.5 hover:underline">GitHub</a>
+            <a href={KEYMAKER_REPO} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap py-1.5 hover:underline">GitHub</a>
             {/*
               6.3. The signed manifest and the reproducible build had existed
               for a while and were reachable only from a document in the repo —
@@ -224,7 +263,7 @@ export function EncryptorTool() {
               beside a verify/ directory of router payloads, so the
               extensionless path resolves to a directory with no index and 404s.
             */}
-            <a href={`${BASE_PATH}/verify.html`} className="py-1.5 hover:underline">
+            <a href={`${BASE_PATH}/verify.html`} className="whitespace-nowrap py-1.5 hover:underline">
               Verify this build
             </a>
             {/*
@@ -239,6 +278,9 @@ export function EncryptorTool() {
               will not open, and "v2" alone does not say whether they mean the
               app or the file.
             */}
+            {/* May wrap before "· writes", so a larger text size does not push
+                the footer past a phone's edge. The text is unchanged, and stays
+                a direct child (version.spec.ts finds the line by it). */}
             <span>
               Keymaker v{APP_VERSION}
               {/*
@@ -257,8 +299,9 @@ export function EncryptorTool() {
                   holding, telling them the wrong one. A literal here is a
                   claim that has to be remembered; a constant is one that
                   cannot go stale. */}
-              <span className="text-subtle-foreground">
-                {` · writes KEYM v${KEYM2_VERSION}`}
+              {" "}
+              <span className="whitespace-nowrap text-subtle-foreground">
+                {`· writes KEYM v${KEYM2_VERSION}`}
               </span>
             </span>
           </div>
