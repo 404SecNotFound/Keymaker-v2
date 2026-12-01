@@ -383,3 +383,54 @@ test("round 23: text follows the reader's font size, and doubled text still fits
       { message: `${view}: doubled text pushes the page sideways` }).toBeLessThanOrEqual(0);
   }
 });
+
+test("round 24: a phone held sideways keeps every view and the recovery kit within reach", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  for (const view of ["Workspace", "Encrypt", "Decrypt", "Recovery", "Audio", "Tools", "Docs"]) {
+    await page.getByRole("tab", { name: view, exact: true }).click();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth), { message: view }).toBeLessThanOrEqual(0);
+  }
+  // The empty toast region must not take the header's clicks.
+  const search = page.getByRole("button", { name: /Search commands/ });
+  await search.click();
+  await expect(page.getByRole("dialog", { name: "Command menu" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.locator("footer").getByRole("button", { name: "Recovery kit" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.evaluate(d => Promise.all(d.getAnimations().map(a => a.finished.catch(() => {}))));
+  const box = (await dialog.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(390);
+});
+
+test("round 25: hover fills apply where a pointer hovers, not after a tap", async ({ browser, page }) => {
+  // A mouse: hovering a workspace task fills it.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole("tab", { name: "Workspace", exact: true }).click();
+  const task = page.locator(".km-task").first();
+  const rest = await task.evaluate(el => getComputedStyle(el).backgroundColor);
+  await task.hover();
+  await expect.poll(() => task.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(rest);
+
+  // A touch screen: hover:none, so the same rule must not match at all.
+  const touch = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+    storageState: { cookies: [], origins: [{ origin: new URL(page.url()).origin, localStorage: [{ name: "keymaker.guided", value: "off" }] }] } });
+  const phone = await touch.newPage();
+  await phone.goto(page.url());
+  expect(await phone.evaluate(() => matchMedia("(hover: hover)").matches)).toBe(false);
+  await phone.getByRole("tab", { name: "Workspace", exact: true }).tap();
+  const navItem = phone.getByRole("tab", { name: "Encrypt", exact: true });
+  const matched = await phone.evaluate(() => {
+    // Every :hover rule in the app's stylesheets that would apply on this device.
+    const hits: string[] = [];
+    const walk = (rules: CSSRuleList) => { for (const r of Array.from(rules)) {
+      if (r instanceof CSSMediaRule) { if (matchMedia(r.media.mediaText).matches) walk(r.cssRules); }
+      else if (r instanceof CSSStyleRule && /\.km-[\w-]+[^,{]*:hover/.test(r.selectorText)) hits.push(r.selectorText);
+    } };
+    for (const sheet of Array.from(document.styleSheets)) { try { walk(sheet.cssRules); } catch {} }
+    return hits;
+  });
+  expect(matched, "km- hover rules active on a device that cannot hover").toEqual([]);
+  await expect(navItem).toBeVisible();
+  await touch.close();
+});

@@ -326,13 +326,16 @@
 .km-notice svg { flex-shrink: 0; color: var(--color-warning); }
 .km-notice span { flex: 1 1 42ch; min-width: 0; }
 .km-notice button { padding: 4px 0; color: var(--color-action); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; cursor: pointer; white-space: nowrap; }
-.km-notice button:hover { color: var(--color-action-hover); }
+/* Hover rules apply only where a pointer can hover, as Tailwind v4's hover:
+   variant already does. On a touch screen a tapped item otherwise kept its
+   hover fill until the next tap elsewhere. */
+@media (hover: hover) { .km-notice button:hover { color: var(--color-action-hover); } }
 .km-shell { display: grid; grid-template-columns: 204px minmax(0, 1fr); flex: 1; }
 .km-sidebar { display: flex; flex-direction: column; padding: 30px 14px 20px; border-right: 1px solid var(--color-border); }
 .km-nav-label { color: var(--color-subtle-foreground); font-size: 0.75rem; letter-spacing: .06em; margin: 0 12px 14px; }
 .km-navigation { display: flex; height: auto; width: 100%; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; padding: 0; border: 0; background: transparent; }
 .km-nav-item { display: flex; justify-content: flex-start; gap: 10px; min-height: 38px; border: 1px solid transparent; border-radius: 6px; padding: 8px 12px; color: var(--color-muted-foreground); font-size: 0.8125rem; font-weight: 400; cursor: pointer; box-shadow: none; }
-.km-nav-item:hover { background: var(--color-inset); color: var(--color-foreground); }
+@media (hover: hover) { .km-nav-item:hover { background: var(--color-inset); color: var(--color-foreground); } }
 .km-nav-item[data-state="active"]:not(:disabled) { background: var(--color-selection); border-color: transparent; color: var(--color-selected); box-shadow: none; }
 .km-nav-item[data-state="active"]:not(:disabled) svg { color: var(--color-signal); }
 .km-sidebar-foot { margin-top: auto; padding: 60px 12px 0; display: flex; gap: 8px; color: var(--color-subtle-foreground); font-size: 0.75rem; line-height: 1.6; }
@@ -370,13 +373,13 @@
 .km-guide-nav { display: grid; gap: 10px; }
 .km-choice-track { border-radius: 9999px; }
 .km-input-choice { display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; min-width: 0; cursor: pointer; border: 1px solid transparent; border-radius: 9999px; padding: 8px; font-size: 0.8125rem; font-weight: 500; color: var(--color-muted-foreground); transition: color 150ms, background-color 150ms, border-color 150ms; }
-.km-input-choice:hover { color: var(--color-foreground); }
+@media (hover: hover) { .km-input-choice:hover { color: var(--color-foreground); } }
 .km-input-choice svg { flex-shrink: 0; }
 .km-choice[aria-pressed="true"]:not(:disabled) { background: var(--color-selection); border-color: var(--color-selection-border); color: var(--color-selected); }
 .km-choice[aria-pressed="true"] .km-option-note { color: var(--color-muted-foreground); }
 .km-kdf-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 8px; }
 .km-action:not(:disabled):not([aria-disabled="true"]) { color: var(--color-action); }
-.km-action:not(:disabled):not([aria-disabled="true"]):hover { color: var(--color-action-hover); }
+@media (hover: hover) { .km-action:not(:disabled):not([aria-disabled="true"]):hover { color: var(--color-action-hover); } }
 .km-upload-label, .km-upload-icon { color: var(--color-action); }
 .km-dropzone[data-dragging="true"] { background: var(--color-selection); border-color: var(--color-selection-border); }
 .km-workbench { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
@@ -403,7 +406,7 @@
 .km-byte-field span { aspect-ratio: 1; border-radius: 1px; }
 .km-byte-caption { margin: 8px 0 12px; font-size: 0.75rem; line-height: 1.6; color: var(--color-subtle-foreground); }
 .km-inheritance-link { display: flex; align-items: center; gap: 6px; margin-top: 20px; font-size: 0.75rem; color: var(--color-action); text-align: left; cursor: pointer; }
-.km-inheritance-link:hover { color: var(--color-action-hover); }
+@media (hover: hover) { .km-inheritance-link:hover { color: var(--color-action-hover); } }
 .km-selected-file { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-inset); }
 .km-file-icon { color: var(--color-signal); flex-shrink: 0; }
 .km-file-name { flex: 1; min-width: 0; font-size: 0.8125rem; }
@@ -430,7 +433,7 @@
 .km-task-list { max-width: 1120px; border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; background: var(--color-card); }
 .km-task { display: flex; align-items: center; gap: 18px; width: 100%; padding: 24px; text-align: left; cursor: pointer; }
 .km-task + .km-task { border-top: 1px solid var(--color-border); }
-.km-task:hover { background: var(--color-inset); }
+@media (hover: hover) { .km-task:hover { background: var(--color-inset); } }
 .km-task > svg { flex-shrink: 0; color: var(--color-action); }
 .km-task strong { display: block; font-size: 0.875rem; font-weight: 500; color: var(--color-action); }
 .km-task strong + span { display: block; margin-top: 6px; font-size: 0.8125rem; color: var(--color-muted-foreground); }
@@ -827,7 +830,7 @@
 .km-docs-toc { position: sticky; top: 24px; }
 .km-docs-toc ol { display: flex; flex-direction: column; gap: 2px; }
 .km-docs-toc a { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 6px; font-size: 0.8125rem; color: var(--color-muted-foreground); }
-.km-docs-toc a:hover { background: var(--color-inset); color: var(--color-foreground); }
+@media (hover: hover) { .km-docs-toc a:hover { background: var(--color-inset); color: var(--color-foreground); } }
 .km-docs-toc-number { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-structural); }
 .km-docs-body { display: flex; flex-direction: column; gap: 20px; max-width: 860px; min-width: 0; overflow-wrap: anywhere; }
 .km-docs-steps li > div, .km-docs-ranked li > div { min-width: 0; }
@@ -868,7 +871,7 @@
 .km-docs-ranked strong { display: block; font-size: 0.875rem; font-weight: 500; color: var(--color-foreground); }
 .km-docs-ranked p { margin-top: 3px; }
 .km-docs-goto { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; border-radius: 4px; color: var(--color-action); font-weight: 500; }
-.km-docs-goto:hover { color: var(--color-action-hover); text-decoration: underline; }
+@media (hover: hover) { .km-docs-goto:hover { color: var(--color-action-hover); text-decoration: underline; } }
 /* Diagrams */
 .km-docs-figure { margin: 0; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-inset); padding: 16px; }
 .km-docs-figure figcaption { margin-top: 12px; font-size: 0.78125rem; line-height: 1.65; color: var(--color-muted-foreground); }

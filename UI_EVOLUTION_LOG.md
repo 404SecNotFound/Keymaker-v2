@@ -383,7 +383,36 @@ Negative controls: both tests fail with their change reverted.
 - Not done: Docs at doubled text (very long page, not measured); spacing is
   still px, so larger text sits in the same padding.
 
+Full Chromium regression after Rounds 21 to 23: **393 passed, 0 failed, 5
+skipped**. `test:palette` and `test:icons` pass.
+
+### Round 24, verified (investigation). Phone held sideways (844 x 390)
+
+- Evidence: no horizontal overflow on any view; the recovery kit dialog
+  spans 20 to 371 of 390 px; the command bar fits and its list scrolls
+  (699 px of content in 195). The header, notice and view strip take about
+  200 px before the page title, but none of them is fixed, so they scroll
+  away. The one fixed layer, the empty toast region (32 px, at the top on a
+  portrait phone), has `pointer-events: none`, and the header's buttons take
+  their clicks at 390 x 844, 844 x 390 and 1440 x 900. No defect found.
+- Change: a guard test for the same checks.
+
+### Round 25, verified. P3. Hover fills stuck after a tap
+
+- Problem: Tailwind v4's `hover:` variant applies only under
+  `(hover: hover)`, but eight hand-written `:hover` rules in `globals.css`
+  (navigation items, workspace tasks, choice pills, action links, Docs
+  contents) applied everywhere, so on a touch screen a tapped item kept its
+  hover fill.
+- Change: each of the eight wrapped in `@media (hover: hover)`.
+- Check: with a mouse, hovering a workspace task still changes its fill;
+  under touch emulation (`hover: none`) no `.km-` hover rule in the loaded
+  stylesheets is active. Negative control fails with all ten rules matched
+  (the eight plus their nested forms) once reverted.
+
 ### Next
 
-Round 24. Record the full regression and gates for Rounds 21 to 23, then
-continue the responsive pass: landscape phone heights (e.g. 844 x 390).
+Round 26. Emphasis: menus, dialogs, panels, view changes and async states.
+Candidates: the command bar's keyboard model and empty state; the Advanced
+disclosure; async pending states during encryption (honest progress, double
+submit).
