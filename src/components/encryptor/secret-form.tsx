@@ -13,6 +13,7 @@
  * All state comes from `EncryptorContext` — see `use-encryptor-state.ts` for
  * where it lives and `context.tsx` for how it gets here.
  */
+import { useEffect, useRef } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import {
   Camera,
@@ -110,6 +111,21 @@ export function SecretForm({ mode }: { mode: Mode }) {
     clipboardClearPending, clearClipboardNow, lockSecondsLeft, wipeAck,
     wipeNow, backupDiffers, accessRule, formatDetail, verifyDiffers,
   } = useEncryptorContext();
+
+  // When a seal finishes, Encrypt becomes disabled (its input is cleared),
+  // and a focused disabled button drops focus to the page body. If focus is
+  // on the button or already lost, move it to the receipt that just
+  // appeared. Focus anywhere else (the shares dialog, another field) is left
+  // alone.
+  const processButtonRef = useRef<HTMLButtonElement>(null);
+  const receiptRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!receipt || isLoading) return;
+    const active = document.activeElement;
+    if (active === document.body || active === processButtonRef.current) {
+      receiptRef.current?.focus();
+    }
+  }, [receipt, isLoading]);
 
   // Key-file toggle + picker/generator. Rendered in place on the Decrypt
   // tab and inside the Advanced section on the Encrypt tab.
@@ -1451,6 +1467,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
         <section
           role="status"
           aria-labelledby="receipt-title"
+          ref={receiptRef}
           data-testid="seal-receipt"
           data-guide="saved-copy"
           tabIndex={-1}
@@ -1839,12 +1856,20 @@ export function SecretForm({ mode }: { mode: Mode }) {
           Press Show and write the generated password down before you encrypt. It cannot be shown again after the backup is sealed.
         </p>
       )}
+      {/* While working, the button stays focusable (aria-disabled, not
+          disabled): disabling the focused button dropped a keyboard user's
+          focus to the page body at the moment they pressed it, and it stayed
+          there after sealing. processData refuses re-entry on its own, so a
+          second press does nothing. The label says what is happening. */}
       <Button
         onClick={processData}
-        disabled={isProcessButtonDisabled()}
+        disabled={!isLoading && isProcessButtonDisabled()}
+        aria-disabled={isLoading || undefined}
         aria-describedby={mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : undefined}
         data-guide="review"
-        className="mt-2 h-auto w-full py-3.5 text-[0.9375rem] font-medium"
+        data-testid="process-button"
+        ref={processButtonRef}
+        className="mt-2 h-auto w-full py-3.5 text-[0.9375rem] font-medium aria-disabled:cursor-progress"
       >
         {isLoading ? (
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1855,11 +1880,13 @@ export function SecretForm({ mode }: { mode: Mode }) {
         ) : (
           <Unlock className="mr-2 h-4 w-4" />
         )}
-        {mode === 'encrypt'
-          ? `Encrypt ${inputType === 'file' ? 'File' : 'Text'}`
-          : verifyOnly
-            ? `Verify ${inputType === 'file' ? 'File' : 'Text'}`
-            : `Decrypt ${inputType === 'file' ? 'File' : 'Text'}`}
+        {isLoading
+          ? mode === 'encrypt' ? 'Encrypting…' : verifyOnly ? 'Verifying…' : 'Decrypting…'
+          : mode === 'encrypt'
+            ? `Encrypt ${inputType === 'file' ? 'File' : 'Text'}`
+            : verifyOnly
+              ? `Verify ${inputType === 'file' ? 'File' : 'Text'}`
+              : `Decrypt ${inputType === 'file' ? 'File' : 'Text'}`}
       </Button>
 
       {/* Only while something is running. Terminating the worker is a real

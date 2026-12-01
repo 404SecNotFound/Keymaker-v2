@@ -434,3 +434,24 @@ test("round 25: hover fills apply where a pointer hovers, not after a tap", asyn
   await expect(navItem).toBeVisible();
   await touch.close();
 });
+
+test("round 26: pressing Encrypt keeps keyboard focus, says it is working, and a second press does nothing", async ({ page }) => {
+  let downloads = 0;
+  page.on("download", () => { downloads++; });
+  await page.locator("#encrypt-file").setInputFiles({ name: "demo.txt", mimeType: "text/plain", buffer: Buffer.from("public demonstration") });
+  await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+  const button = page.getByTestId("process-button");
+  await button.focus();
+  await page.keyboard.press("Enter");
+  // While working: still focused, aria-disabled, and labelled for what it is doing.
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await expect(button).toHaveText("Encrypting…");
+  expect(await button.evaluate(el => el === document.activeElement), "focus left the button when it went busy").toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("seal-receipt")).toBeVisible({ timeout: 60_000 });
+  await expect(button).toHaveText("Encrypt File");
+  // Encrypt is disabled once its input is cleared, so focus moves to the receipt.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")), { message: "focus was lost by the end" }).toBe("seal-receipt");
+  await page.waitForTimeout(500);
+  expect(downloads, "a second press during the operation produced a second file").toBe(1);
+});

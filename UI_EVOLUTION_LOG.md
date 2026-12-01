@@ -410,9 +410,33 @@ skipped**. `test:palette` and `test:icons` pass.
   stylesheets is active. Negative control fails with all ten rules matched
   (the eight plus their nested forms) once reverted.
 
+### Round 26, verified. P1 (accessibility). Encrypt dropped keyboard focus
+
+- Investigation: double submit is already prevented. Two clicks and two
+  Enter presses during one Argon2id encryption produce one download and one
+  receipt (`processData` refuses re-entry while `isLoading`).
+- Problems found:
+  1. Pressing Enter on Encrypt set `disabled` on the focused button, so
+     focus fell to `<body>` at that moment and stayed there after sealing.
+  2. The button kept saying "Encrypt File" while working; only a spinner
+     showed the state, and nothing was announced until the receipt.
+- Change: while working the button is `aria-disabled` (still focusable,
+  `cursor: progress`) and reads "Encrypting…", "Decrypting…" or
+  "Verifying…", tied to `isLoading`. When the seal finishes and Encrypt
+  becomes disabled because its input was cleared, focus moves to the
+  receipt, but only if it was on the button or already lost.
+- Check: during the operation focus stays on the button, which is
+  `aria-disabled="true"` and reads "Encrypting…"; a second Enter makes no
+  second download; afterwards focus is on the receipt. `async-guard`,
+  `worker`, `receipt`, `shamir-ui`, `sensitive-state`, `crypto`,
+  `failure-reporting`, `verify-confinement`, `passphrase` and `seed-mode`
+  pass.
+- Negative control: the first attempt failed only because the old build
+  lacked the new `data-testid`, which proves nothing; it was rerun with the
+  test id kept and the behaviour reverted, and then failed on the
+  `aria-disabled` assertion.
+
 ### Next
 
-Round 26. Emphasis: menus, dialogs, panels, view changes and async states.
-Candidates: the command bar's keyboard model and empty state; the Advanced
-disclosure; async pending states during encryption (honest progress, double
-submit).
+Round 27. Candidates: the Advanced disclosure (state, focus, motion); the
+command bar's empty state and keyboard model; Decrypt's failure state focus.
