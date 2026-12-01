@@ -1497,8 +1497,11 @@ export function SecretForm({ mode }: { mode: Mode }) {
             {/* Input and output each on their own line, wrapping at hyphens and
                 dots before anywhere else. break-all split names mid-word
                 ("quarterly-repor" / "t-final") and lost the arrow between them.
+                break-word, not anywhere: WebKit fills a line with `anywhere`
+                as if every character were a break point and split "with" in
+                CI. break-word only splits a word that cannot fit a line alone.
                 The text content is unchanged: "from → to". */}
-            <dd data-testid="receipt-written" className="min-w-0 font-mono text-[0.75rem] text-foreground [overflow-wrap:anywhere]">
+            <dd data-testid="receipt-written" className="min-w-0 font-mono text-[0.75rem] text-foreground [overflow-wrap:break-word]">
               <span className="block">{receipt.from}</span>{" "}
               <span className="block">→ {receipt.to}</span>
             </dd>
