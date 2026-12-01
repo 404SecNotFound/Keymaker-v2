@@ -230,16 +230,18 @@ export function DiceEntropyTool() {
           <Dices className="h-4 w-4" />
         </div>
         <div>
-          <h2 className="text-[15px] font-medium">Dice Entropy Calculator</h2>
-          <p className="text-[12px] text-muted-foreground">
+          <h2 className="text-[0.9375rem] font-medium text-structural">Dice Entropy Calculator</h2>
+          <p className="text-[0.75rem] text-muted-foreground">
             How many physical dice rolls for 128 / 256 bits of entropy?
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      {/* Stacked on a phone: side by side, the Target choice had about 140px
+          and its pill labels broke onto two lines. */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="dice-sides" className="text-[13px] font-medium text-muted-foreground">
+          <Label htmlFor="dice-sides" className="text-[0.8125rem] font-medium text-muted-foreground">
             Dice sides
           </Label>
           <Input
@@ -252,33 +254,32 @@ export function DiceEntropyTool() {
             aria-invalid={!calc.sidesValid}
             aria-describedby={calc.sidesValid ? undefined : "dice-sides-error"}
             className={cn(
-              "h-11 rounded-xl bg-inset text-[15px] focus-visible:ring-0",
+              "h-11 rounded-xl bg-inset text-[0.9375rem] focus-visible:ring-0",
               calc.sidesValid
-                ? "border-border focus-visible:border-border-strong"
+                ? "border-input focus-visible:border-border-strong"
                 : "border-destructive/60 focus-visible:border-destructive"
             )}
           />
           {!calc.sidesValid && (
-            <p id="dice-sides-error" role="alert" className="text-[12px] leading-snug text-destructive">
+            <p id="dice-sides-error" role="alert" className="text-[0.75rem] leading-snug text-destructive">
               Enter the number of sides on your die, between {MIN_SIDES} and {MAX_SIDES}. No
               entropy is calculated until this is a real die.
             </p>
           )}
         </div>
         <div className="space-y-1.5">
-          <Label className="text-[13px] font-medium text-muted-foreground">Target</Label>
-          <div className="flex gap-0.5 rounded-xl bg-inset p-1">
+          <Label className="text-[0.8125rem] font-medium text-muted-foreground">Target</Label>
+          {/* The shared choice control: selection is exposed as aria-pressed
+              and drawn with the design system's selected fill and border,
+              like the content-mode choice on the Encrypt form. */}
+          <div className="km-choice-track flex gap-0.5 bg-inset p-1" role="group" aria-label="Target">
             {[FLOOR_BITS, TARGET_BITS].map((bits) => (
               <button
                 key={bits}
                 type="button"
                 onClick={() => setTargetBits(bits)}
-                className={cn(
-                  "flex-1 cursor-pointer rounded-lg px-2 py-2 text-center text-[12px] font-medium transition-all",
-                  targetBits === bits
-                    ? "border border-border-strong bg-inset text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+                aria-pressed={targetBits === bits}
+                className="km-input-choice km-choice whitespace-nowrap text-[0.75rem]"
               >
                 {bits}-bit{bits === FLOOR_BITS ? " floor" : " target"}
               </button>
@@ -301,7 +302,7 @@ export function DiceEntropyTool() {
         checked for impossible faces, behind a deliberate opt-in and a warning.
       */}
       <div className="space-y-1.5">
-        <Label htmlFor="manual-rolls" className="text-[13px] font-medium text-muted-foreground">
+        <Label htmlFor="manual-rolls" className="text-[0.8125rem] font-medium text-muted-foreground">
           Rolls completed
         </Label>
         <Input
@@ -315,14 +316,14 @@ export function DiceEntropyTool() {
           aria-invalid={calc.manualRejected}
           aria-describedby={calc.manualRejected ? "manual-rolls-error" : undefined}
           className={cn(
-            "h-11 rounded-xl bg-inset text-[15px] focus-visible:ring-0 disabled:opacity-40",
+            "h-11 rounded-xl bg-inset text-[0.9375rem] focus-visible:ring-0 disabled:opacity-40",
             calc.manualRejected
               ? "border-destructive/60 focus-visible:border-destructive"
-              : "border-border focus-visible:border-border-strong"
+              : "border-input focus-visible:border-border-strong"
           )}
         />
         {calc.manualRejected ? (
-          <p id="manual-rolls-error" role="alert" className="text-[12px] leading-snug text-destructive">
+          <p id="manual-rolls-error" role="alert" className="text-[0.75rem] leading-snug text-destructive">
             {calc.looksLikeRollValues ? (
               <>
                 That looks like the faces you rolled, not how many times you rolled.
@@ -335,7 +336,7 @@ export function DiceEntropyTool() {
             )}
           </p>
         ) : (
-          <p className="text-[12px] text-muted-foreground">
+          <p className="text-[0.75rem] text-muted-foreground">
             Just the count. Keymaker does not need — and deliberately does not ask for —
             the values you rolled.
           </p>
@@ -347,7 +348,9 @@ export function DiceEntropyTool() {
           type="button"
           onClick={() => setShowValidator((v) => !v)}
           aria-expanded={showValidator}
-          className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2.5 text-left text-[13px] transition-colors hover:border-border-strong"
+          // Only while the panel exists: an idref to nothing is an ARIA error.
+          aria-controls={showValidator ? "roll-log-panel" : undefined}
+          className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2.5 text-left text-[0.8125rem] transition-colors hover:border-border-strong"
         >
           <span className="font-medium">
             Check a roll log{" "}
@@ -357,8 +360,8 @@ export function DiceEntropyTool() {
         </button>
 
         {showValidator && (
-          <div className="animate-in fade-in-50 space-y-2 rounded-xl border border-warning/30 bg-warning/5 p-3">
-            <p className="text-[12px] leading-snug text-warning">
+          <div id="roll-log-panel" className="animate-in fade-in-50 space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3">
+            <p className="text-[0.75rem] leading-snug text-warning">
               <TriangleAlert className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" />
               The sequence you paste here <strong>is</strong> your entropy. It stays on this
               device — nothing is sent anywhere — but it will exist in browser memory and
@@ -375,13 +378,13 @@ export function DiceEntropyTool() {
               autoCorrect="off"
               autoCapitalize="none"
               autoComplete="off"
-              className="rounded-xl border-border bg-inset focus-visible:border-border-strong focus-visible:ring-0"
+              className="rounded-xl border-input bg-inset focus-visible:border-border-strong focus-visible:ring-0"
             />
             {rollLog.trim().length > 0 && (
               <button
                 type="button"
                 onClick={() => setRollLog("")}
-                className="text-[12px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                className="text-[0.75rem] text-muted-foreground underline underline-offset-2 hover:text-foreground"
               >
                 Clear the log
               </button>
@@ -401,27 +404,31 @@ export function DiceEntropyTool() {
           layout that breaks on unexpected content will break again on the next
           unexpected content.
         */}
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13px] sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[0.8125rem] sm:grid-cols-4">
           <div className="min-w-0">
-            <p className="text-[12px] uppercase tracking-wide text-muted-foreground">Bits / roll</p>
+            <p className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">Bits / roll</p>
             <p className="truncate font-medium tabular-nums">{calc.bitsPerRoll.toFixed(2)}</p>
           </div>
           <div className="min-w-0">
-            <p className="text-[12px] uppercase tracking-wide text-muted-foreground">Rolls counted</p>
+            <p className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">Rolls counted</p>
             <p className="truncate font-medium tabular-nums">{calc.rolls.toLocaleString()}</p>
           </div>
           <div className="min-w-0">
-            <p className="text-[12px] uppercase tracking-wide text-muted-foreground">Total entropy</p>
+            <p className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">Total entropy</p>
             <p className="truncate font-medium tabular-nums">
               {calc.totalBits.toFixed(1)} bits
             </p>
           </div>
           <div className="min-w-0">
-            <p className="text-[12px] uppercase tracking-wide text-muted-foreground">Rolls needed</p>
-            <p className="truncate font-medium tabular-nums">
-              {calc.rollsFor128 ?? "n/a"} <span className="text-muted-foreground">/128</span>
-              {" · "}
-              {calc.rollsFor256 ?? "n/a"} <span className="text-muted-foreground">/256</span>
+            <p className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">Rolls needed</p>
+            {/* One target per line, named. "50 /128" read as the fraction 50 of
+                128, and `truncate` in a phone's two-column grid could cut the
+                second figure off entirely. */}
+            <p className="font-medium tabular-nums" data-testid="rolls-needed-128">
+              {calc.rollsFor128 ?? "n/a"} <span className="font-normal text-muted-foreground">for 128-bit</span>
+            </p>
+            <p className="font-medium tabular-nums" data-testid="rolls-needed-256">
+              {calc.rollsFor256 ?? "n/a"} <span className="font-normal text-muted-foreground">for 256-bit</span>
             </p>
           </div>
         </div>
@@ -429,13 +436,13 @@ export function DiceEntropyTool() {
         {calc.invalidEntries.length > 0 && (
           <div
             role="alert"
-            className="animate-in fade-in-50 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-[12px] text-destructive"
+            className="animate-in fade-in-50 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-[0.75rem] text-destructive"
           >
             <p className="font-medium">
               {calc.invalidEntries.length} entr{calc.invalidEntries.length === 1 ? "y" : "ies"} ignored —
               not a possible result for a {calc.validSides}-sided die
             </p>
-            <p className="mt-1 break-all font-mono text-[12px] opacity-80">
+            <p className="mt-1 break-all font-mono text-[0.75rem] opacity-80">
               {calc.invalidEntries.slice(0, 12).join("  ")}
               {calc.invalidEntries.length > 12 && ` … +${calc.invalidEntries.length - 12} more`}
             </p>
@@ -447,14 +454,14 @@ export function DiceEntropyTool() {
         )}
 
         <div>
-          <div className="mb-1 flex justify-between text-[12px] text-muted-foreground">
+          <div className="mb-1 flex justify-between text-[0.75rem] text-muted-foreground">
             <span>0</span>
             <span>{targetBits}-bit target</span>
           </div>
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-inset">
             <div
               className={cn(
-                "h-full rounded-full transition-all duration-300",
+                "h-full rounded-full transition-[width,background-color] duration-300",
                 calc.verdict === "target"
                   ? "bg-success"
                   : calc.verdict === "floor"
@@ -464,7 +471,7 @@ export function DiceEntropyTool() {
               style={{ width: `${(calc.progress * 100).toFixed(1)}%` }}
             />
           </div>
-          <div className="mt-1 flex justify-between text-[12px] text-muted-foreground">
+          <div className="mt-1 flex justify-between text-[0.75rem] text-muted-foreground">
             <span className={cn(calc.totalBits >= FLOOR_BITS && "text-warning")}>128-bit floor @ {calc.rollsFor128 ?? "n/a"} rolls</span>
             <span>{calc.progress >= 1 ? "100%" : `${Math.floor(calc.progress * 100)}%`}</span>
           </div>
@@ -473,14 +480,14 @@ export function DiceEntropyTool() {
         <div className={cn("flex items-start gap-2.5 rounded-lg border px-3 py-2.5", verdictUI.classes)}>
           <VerdictIcon className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <p className="text-[13px] font-medium text-foreground">{verdictUI.title}</p>
-            <p className="mt-0.5 text-[12px] text-muted-foreground">{verdictUI.body}</p>
+            <p className="text-[0.8125rem] font-medium text-foreground">{verdictUI.title}</p>
+            <p className="mt-0.5 text-[0.75rem] text-muted-foreground">{verdictUI.body}</p>
           </div>
         </div>
       </div>
 
       {/* Educational context (from Morpheus) */}
-      <div className="space-y-2.5 rounded-xl border border-border p-4 text-[12px] leading-relaxed text-muted-foreground">
+      <div className="space-y-2.5 rounded-xl border border-border p-4 text-[0.75rem] leading-relaxed text-muted-foreground">
         <p className="flex items-start gap-2">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" />
           <span>

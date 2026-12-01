@@ -58,14 +58,14 @@ export function InheritancePlan({
         </button>
       </div>
 
-      <p className="text-[13px] leading-snug text-muted-foreground">
+      <p className="text-[0.8125rem] leading-snug text-muted-foreground">
         A backup someone can open after you, without you handing over your
         password today.
       </p>
 
       <p
         data-testid="inheritance-warning"
-        className="rounded-md bg-warning/10 px-3 py-2 text-[12px] leading-snug text-warning"
+        className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning"
       >
         {!shares ? (
           <>
@@ -91,7 +91,7 @@ export function InheritancePlan({
         )}
       </p>
 
-      <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-snug text-foreground/90">
+      <ol className="list-decimal space-y-1.5 pl-5 text-[0.8125rem] leading-snug text-foreground/90">
         <li data-testid="inheritance-step">
           Put what you are leaving in the field below: a seed phrase, a file, or
           text such as account details and instructions.
@@ -118,7 +118,7 @@ export function InheritancePlan({
         </li>
       </ol>
 
-      <p className="text-[12px] leading-snug text-muted-foreground">
+      <p className="text-[0.75rem] leading-snug text-muted-foreground">
         None of this reaches a server. You are assembling paper and files to hand
         on. The recovery kit is the link in the footer below.
       </p>

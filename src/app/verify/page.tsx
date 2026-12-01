@@ -72,7 +72,7 @@ const isCommit = /^[0-9a-f]{40}$/.test(COMMIT);
 
 function Command({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto rounded-lg border border-border bg-background p-4 text-[12.5px] leading-relaxed text-foreground">
+    <pre className="overflow-x-auto rounded-lg border border-border bg-background p-4 text-[0.78125rem] leading-relaxed text-foreground">
       <code>{children}</code>
     </pre>
   );
@@ -87,7 +87,7 @@ export default function VerifyBuild() {
         constant — one fewer router assumption between a visitor and the page
         that is supposed to make them less trusting, not more.
       */}
-      <p className="text-[13px]">
+      <p className="text-[0.8125rem]">
         <a href={`${BASE}/`} className="text-muted-foreground hover:text-foreground hover:underline">
           ← Back to Keymaker
         </a>
@@ -95,7 +95,7 @@ export default function VerifyBuild() {
 
       <h1 className="mt-6 text-2xl font-normal tracking-tight sm:text-3xl">Verify this build</h1>
 
-      <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
+      <p className="mt-4 text-[0.9375rem] leading-relaxed text-muted-foreground">
         Keymaker runs entirely in your browser, which means{" "}
         <strong className="text-foreground">whoever served you this page is the trust anchor</strong>.
         Reading the source on GitHub tells you nothing about the JavaScript that arrived here. That
@@ -103,7 +103,7 @@ export default function VerifyBuild() {
         phrases.
       </p>
 
-      <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
+      <p className="mt-4 text-[0.9375rem] leading-relaxed text-muted-foreground">
         This page will not tell you it has verified itself. It cannot: everything on it came from
         the same place as the code you are questioning. What it can do is tell you exactly what this
         build claims to be, and give you the commands that check the claim from outside.
@@ -115,13 +115,13 @@ export default function VerifyBuild() {
 
       <dl className="mt-4 divide-y divide-border rounded-xl border border-border">
         <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-4">
-          <dt className="w-40 shrink-0 text-[13px] text-muted-foreground">Application version</dt>
-          <dd className="font-mono text-[13px]" data-testid="verify-app-version">
+          <dt className="w-40 shrink-0 text-[0.8125rem] text-muted-foreground">Application version</dt>
+          <dd className="font-mono text-[0.8125rem]" data-testid="verify-app-version">
             {APP_VERSION}
           </dd>
         </div>
         <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-4">
-          <dt className="w-40 shrink-0 text-[13px] text-muted-foreground">Container format</dt>
+          <dt className="w-40 shrink-0 text-[0.8125rem] text-muted-foreground">Container format</dt>
           {/* Written out rather than read from KEYM2_VERSION, and the test is
               why that is safe. Importing the constant would pull the whole
               crypto core into this route's bundle, and this is the one page
@@ -129,11 +129,11 @@ export default function VerifyBuild() {
               this string against the footer's, which *is* derived from the
               constant — so the two cannot drift, which is exactly how this one
               came to say v2 while the app wrote v3. */}
-          <dd className="font-mono text-[13px]" data-testid="verify-format">KEYM v3</dd>
+          <dd className="font-mono text-[0.8125rem]" data-testid="verify-format">KEYM v3</dd>
         </div>
         <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-4">
-          <dt className="w-40 shrink-0 text-[13px] text-muted-foreground">Source commit</dt>
-          <dd className="min-w-0 break-all font-mono text-[13px]" data-testid="verify-commit">
+          <dt className="w-40 shrink-0 text-[0.8125rem] text-muted-foreground">Source commit</dt>
+          <dd className="min-w-0 break-all font-mono text-[0.8125rem]" data-testid="verify-commit">
             {isCommit ? (
               <a
                 className="hover:underline"
@@ -150,7 +150,7 @@ export default function VerifyBuild() {
         </div>
       </dl>
 
-      <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
         {isCommit ? (
           <>
             That commit is also baked into every asset path under{" "}
@@ -173,7 +173,7 @@ export default function VerifyBuild() {
         1. Are these the files CI produced?
       </h2>
 
-      <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted-foreground">
         Every deployment publishes a{" "}
         <a className="underline hover:no-underline" href={`${BASE}/SHA256SUMS`}>
           SHA256SUMS
@@ -189,13 +189,13 @@ export default function VerifyBuild() {
         <Command>{SHA256SUM}</Command>
       </div>
 
-      <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
         <code className="font-mono">sha256sum</code> is on every Unix machine and has nothing to do
         with this project, which is the point: that step needs no software you have to trust us
         about.
       </p>
 
-      <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
         The app can tell you which manifest it is running against. In the container inspector,
         open the footer line <em>sealed · runs in this tab</em> and press <em>Check now</em>: it
         hashes the files its service worker holds against the manifest cached beside them and
@@ -209,7 +209,7 @@ export default function VerifyBuild() {
         2. Who signed that manifest?
       </h2>
 
-      <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted-foreground">
         With <a className="underline hover:no-underline" href="https://docs.sigstore.dev/" target="_blank" rel="noopener noreferrer">cosign</a>:
       </p>
 
@@ -217,7 +217,7 @@ export default function VerifyBuild() {
         <Command>{COSIGN}</Command>
       </div>
 
-      <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
         Keyless signing, so there is no published key to obtain and no key distribution to get
         wrong. The check is not &ldquo;signed by a key we told you about&rdquo; — it is{" "}
         <em>signed by this workflow, in this repository</em>, and{" "}
@@ -226,7 +226,7 @@ export default function VerifyBuild() {
         from anybody and still prints <span className="font-mono">Verified OK</span>.
       </p>
 
-      <p className="mt-3 rounded-lg border border-warning/25 bg-warning/6 p-3 text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 rounded-lg border border-warning/25 bg-warning/6 p-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
         <strong className="text-foreground">Get that identity from somewhere other than this page.</strong>{" "}
         It is the one value the whole check rests on, and it reached you from the origin you are
         checking. Sigstore signing is open to any GitHub repository, so a tampered copy of this page
@@ -251,7 +251,7 @@ export default function VerifyBuild() {
         3. Does that artifact match the source?
       </h2>
 
-      <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted-foreground">
         The first two checks show that this repository&apos;s workflow built <em>something</em>, and
         that the copy you downloaded is it, as long as the signer identity came from somewhere other
         than this page. They
@@ -262,7 +262,7 @@ export default function VerifyBuild() {
         and diffing the manifests.
       </p>
 
-      <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted-foreground">
         The full procedure, including what these checks do <em>not</em> prove, is in{" "}
         <a
           className="underline hover:no-underline"
@@ -280,7 +280,7 @@ export default function VerifyBuild() {
 
       <h2 className="mt-10 text-lg font-medium tracking-tight">What none of this proves</h2>
 
-      <ul className="mt-3 space-y-2 text-[14px] leading-relaxed text-muted-foreground">
+      <ul className="mt-3 space-y-2 text-[0.875rem] leading-relaxed text-muted-foreground">
         <li>
           <strong className="text-foreground">Not the identity in that command.</strong> A hostile
           origin serves a hostile page, and the certificate identity printed above is the trust root
@@ -313,7 +313,7 @@ export default function VerifyBuild() {
         </li>
       </ul>
 
-      <p className="mt-8 border-t border-border pt-6 text-[13px] leading-relaxed text-muted-foreground">
+      <p className="mt-8 border-t border-border pt-6 text-[0.8125rem] leading-relaxed text-muted-foreground">
         Your encrypted files do not depend on any of this. A{" "}
         <span className="font-mono">.keym</span> container is decryptable with{" "}
         <a

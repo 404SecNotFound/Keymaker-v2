@@ -1480,6 +1480,170 @@ each is for its own reviewed change. The report has a recommendation for each.
 text-mode and a file-mode test and requires no change notice; disabling the fix
 fails both checks. `npm run test:screenshots` holds all 18 shots at 2360px.
 
+### 9.7 Large files, part one: encrypt to a file you choose
+
+The app held every file in memory twice, so it stopped at 100 MB. The format
+never needed that (§5 is chunked), and the streaming core and the worker's
+streaming protocol already existed. This part puts them on the page.
+
+- **Encrypt.** A file above 100 MB, up to 1 GiB, is encrypted where the page
+  can save straight to a file the user chooses (`showSaveFilePicker` in a
+  secure, top-level page) and has a worker: desktop Chromium. The save dialog
+  is the first thing the click waits for, because it needs the click's
+  activation. The worker streams the container to that file, and the page shows
+  progress from the chunks written. Closing the file is what saves it. Only
+  after the close resolves does the page show a receipt, record the backup's
+  digest and show any recovery shares, so shares never appear for a file that
+  was not saved. During the close, Stop and tab switches wait. A run that does
+  not finish discards its file and never removes the one the user chose, which
+  could be a file they chose to overwrite. Stop says nothing was saved. At or
+  below 100 MB nothing changed, in any browser.
+- **Elsewhere.** Without the save dialog (Firefox, Safari) or without a worker,
+  encrypt stays at 100 MB, and a larger file is refused with the limit that
+  applies and where a larger one is available. A browser must not write a
+  backup it cannot hand over, and there is no streaming on the page's own
+  thread.
+- **Verify.** A KEYM v2 or later backup above 100 MB is verified in the worker
+  a chunk at a time, in every browser with a worker, up to the largest
+  container a 1 GiB file becomes. The worker's digest replaces the page's
+  whole-file hash, so part e's evidence (a checked saved copy, a recovery test)
+  still counts for a large backup.
+- **Decrypt (Stage C2).** Where encrypt streams (the save dialog and a
+  worker), a KEYM v2 or later backup above 100 MB, up to the largest container
+  a 1 GiB file becomes, is opened in two clicks. Decrypt derives the key and
+  opens the slot and chunk 0 in the worker, asks for no file, and keeps the
+  opened backup there as the worker's one session; the page shows the info
+  line without the weak-KDF advisory, and a panel saying the password is right,
+  the first part opened, the rest is not checked yet and nothing is saved, with
+  "Save decrypted file…" and "Discard". "Save decrypted file…" opens the dialog
+  on its own click, so a wrong password never creates a file. The worker then
+  drains the backup to the chosen file under the ack window, each chunk
+  transferred to the page and erased there once written, and answers last; the
+  page closes the file only on that answer. At or below 100 MB nothing changed.
+- **Decrypt, elsewhere.** Without the save dialog or a worker, opening stays at
+  100 MB and a larger backup is refused with the recovery help, Verify only
+  where there is a worker, and where a larger one opens. KEYM v1 and IttyBitz
+  are one block by format, so above 100 MB they are refused by name.
+- **Words.** The file box states the limit that applies: "1 GB max, saved where
+  you choose" or "100 MB max in this browser", and on Decrypt "1 GB max, saved
+  where you choose" where it streams, "100 MB to open here · 1 GB to verify"
+  with a worker and no save dialog, and "100 MB max" with neither. Nothing says
+  a streamed file is saved, or a streamed decrypt is decrypted, before the
+  close resolves.
+
+**How format §5.5 holds, by path.** The rule is that partially decrypted output
+is never presented as a result, and that output is committed only after the
+final chunk verifies under `final_flag`.
+
+- *Streamed decrypt, with the save dialog.* The worker's final `drain` answer is
+  sent only after the core's drain resolved (the last chunk opened under
+  `final_flag`, the chunks consumed the payload exactly, and for v4 the padding
+  was zero) and the page has acknowledged every chunk. Closing the file is the
+  commit, and the page closes it only on that answer. A bad chunk, a cut at a
+  chunk boundary, Stop, the lock, Wipe, a switch, another file or a newer
+  operation aborts it instead, and the page says decryption failed or stopped
+  and nothing was saved, and that an empty or partial temporary file may be
+  left. Until the close resolves the page says nothing is checked past the
+  first part and nothing is saved: no "decrypted", no success colour, no tick,
+  and neither the weak-KDF advisory nor the slot-table warning, both of which
+  say the contents are intact.
+- *In memory, every browser, up to 100 MB.* All or nothing as before: the
+  reader returns the plaintext only after every chunk verified, and only then
+  is it shown or downloaded.
+- *Verify only.* There is no output at all: the plaintext is counted and erased
+  in the worker, and only the count crosses.
+
+**Decision: two phases.** Opening and saving are separate clicks. A wrong
+password is found before any file exists, and the save dialog gets the click's
+activation instead of whatever is left of it after a derivation. The opened
+backup's keys and chunk 0 are held in the worker between the clicks, so the
+pending state counts as a secret for the lock and Wipe, and every way it ends
+erases them: Discard, any new request to the worker, a second open, a drain
+that settles, and terminating the worker. The password stays until the file is
+saved, so a save that fails on the disk can be tried again.
+
+**Decision: a save target, not a workspace.** The Cut table's row on the File
+System Access API is split. A vault, a workspace, persisted handles, directory
+pickers and reading back what was written stay cut. A one-shot save target is
+admitted: the ciphertext lands only where the user chose to save it, as a
+download does, and nothing is kept between visits.
+
+**Not yet done.** Opening a backup above 100 MB in a browser without the save
+dialog (Firefox, Safari), which would need a different output. What the real
+save dialog does on disk has not been observed: whether it creates or empties
+the chosen file on confirm, what is left after a crash, and how long closing a
+1 GiB file takes. The page claims no more than that nothing is saved until the
+file is complete, and that a stopped or failed save may leave an empty or
+partial temporary file.
+
+**Stage D: wording, and what was measured.** The docs page, the README, the
+format design's section 5 introduction, HOW-IT-WORKS, RECOVERY, the audit
+documents and the changelog now say what is true: 100 MB in memory in every
+browser, 1 GB where the browser has a save dialog and a worker, Verify only to
+1 GB with a worker, and KEYM v1 and IttyBitz at 100 MB because they are one
+block by format. The 1 GB ceiling is there because `reference/keym2.py` reads
+the whole file into memory. Measured on one machine (4 cores, 15 GB of RAM),
+with Argon2id and AES: a 150 MiB backup decrypts in under a second at about
+640 MiB peak, and a 1 GiB backup in about six seconds at about 4.1 GiB peak,
+both byte for byte, roughly four times the file. Through the page in headless
+Chromium, into an OPFS stand-in (not a real disk), a 512 MiB streamed encrypt
+took about 6 seconds and the two-step open about 4 seconds for its save phase,
+one run each.
+
+**The 1 GiB runs, and what the first failures were.** A 1 GiB streamed encrypt
+into the same stand-in first failed in most runs, after about 800 to 1,000 MiB
+had been written, with the page showing its write-failure message. The cause
+was the test setup and not the app. The browser tests run in Playwright's
+default context, which is an incognito-style context, and there Chromium keeps
+OPFS in the browser process's memory under a per-origin limit that
+`navigator.storage.estimate()` does not report. The rejected write carried
+`QuotaExceededError`. A bare page with no app code, writing to OPFS in the
+same kind of context, failed the same way, and each of 20 contexts failed at
+its own fixed offset between 807 and 1,062 MiB on a 16 GB machine. In a
+persistent context, where OPFS is on disk, the bare page wrote 1.2 GiB.
+
+In that persistent context the app's own path was then run at the ceiling,
+three times, each an encrypt of a 1 GiB file followed by a two-step open of
+the result. Every run completed. The saved container was 1,073,758,361 bytes
+and its SHA-256 equalled the digest the page recorded, and the decrypted
+output equalled the original plaintext by SHA-256. The encrypt took 11 to 12
+seconds and the save phase of the open 9 to 10 seconds. The renderer process,
+which holds the page and the worker, peaked at 378 to 473 MiB, and at 356 MiB
+for a 512 MiB file, so memory did not grow with the file. This is still the
+OPFS stand-in and not the real save dialog on a real disk, which has not been
+observed. A browser test above about 800 MiB has to use a persistent context,
+or it fails at random. The suites' largest streamed file is 104 MiB.
+
+**Checks.** `npm run test:save-target` holds each browser's limits, the words
+built from them, and the save target's rules: no commit after an abort, an abort
+after the commit does nothing, a rejected close is not a save, no write once it
+is not open. `tests/browser/stream-save.spec.ts` replaces the headless dialog,
+which always cancels, with a stand-in over an OPFS file, and first proves the
+stand-in commits only on close. It encrypts a 103 MiB file to it, stops one
+mid-stream, cancels the dialog, makes the close fail with shares requested, and
+verifies the saved file back. The tests for a browser without the dialog also
+run in Chromium with the dialog deleted. A recorded digest of something else,
+the commit moved into the `finally`, the dialog opened after the derivation,
+shares shown before the commit and a label read from the wrong limit each built
+and failed their own test.
+
+For decrypt, `npm run test:worker-stream` holds the worker's side: the open
+posts one answer and no plaintext, the drain's final answer waits for the last
+ack, a flipped last chunk and a cut exactly at a chunk boundary get an error and
+never a success, and close, a new request, a second open and an overtaken open
+each end the session. `npm run test:verify-transport` scans every corpus
+container's open answer, and `npm run test:secret-erase-core` takes a census of
+what the session leaves after each way it ends. `tests/browser/stream-open.spec.ts`
+opens and saves a 104 MiB backup byte for byte, and covers the phase 1 wording,
+the flipped and cut backups, Stop, a wrong password, a cancelled dialog, Wipe,
+the lock, Discard, a large KEYM v1 file and a browser without the dialog.
+Committing once the drain stopped whatever its outcome, the commit in the
+`finally`, the dialog in phase 1, the pending state cleared on cancel, the
+worker kept alive on Wipe, the success panel at phase 1 and the label read
+without the dialog each built and failed their own test; so did the final
+answer sent before the last ack, the last chunk opened under `final_flag` 0, the
+session kept on a new request and its erase removed, in the worker suites.
+
 ---
 
 ## Ongoing — not a phase, a standing obligation
@@ -1529,7 +1693,8 @@ Not "later". Cut, with reasons.
 | **PAKE / croc-style transfer** | Needs a rendezvous server. The zero-server property is the product. |
 | **Steganography (KEYM-in-PNG)** | The blueprint frames it honestly as "obscurity, not security" — which is the argument for not shipping it. The audio carrier that ships under *Audio* (`KAUD1`, `docs/FORMAT-AUDIO-STEGO.md`) is kept for the opposite reason: it is documented as a carrier, not steganography. The magic sits in the first sample LSBs, nothing is hidden from steganalysis, and all confidentiality is the container's, so it makes no claim this row would cut. It is a transport for a container, like paper, and stays only as long as it claims nothing more. |
 | **TOTP vault** | Scope creep into password-manager territory, against incumbents with sync. Dilutes focus for no differentiation. |
-| **OPFS vault / File System Access workspace** | Chromium-only, large surface, and it puts plaintext-adjacent state into durable storage — directly against "nothing is stored", which is the claim people choose this tool for. |
+| **OPFS vault / File System Access workspace** (persisted handles, directory pickers, reading back what was written) | Chromium-only, large surface, and it puts plaintext-adjacent state into durable storage — directly against "nothing is stored", which is the claim people choose this tool for. |
+| **One-shot save target** (`showSaveFilePicker` and `createWritable`), split from the row above | **Admitted, not cut** (9.7). The file is chosen by the user for one save, the ciphertext lands only there, as a download would, and no handle or state is kept between visits. Browsers without the dialog keep today's behaviour. |
 | **Importers (Hat.sh, age, OpenPGP)** | Low value, ongoing maintenance, and OpenPGP is a key-model mismatch with a huge dependency tree. |
 | **Reed-Solomon error correction** | Genuinely interesting, but AEAD already rejects any corrupted container, so parity has to wrap the whole thing as an outer layer with its own spec and reference parity. Real cost is well above the blueprint's "M". Revisit only if bit-rot is an observed complaint. |
 | **Video walkthrough** (Phase 7 alternative) | Cannot be version-controlled, cannot be tested against the code, and goes stale silently the first time the UI moves. The written walkthrough in 7.1 is executed by `recovery_test.py`; a video is a screenshot with a play button. |
@@ -1585,6 +1750,7 @@ Docs      RECOVERY.md executed         ─ done ─  recovery_test.py runs every
 v4        Padded payload               ─ done ─  spec · reference · parity · fixtures · the app's switch, off by default · re-seal offer
 Phase 9   Assurance work               ─ done ─  inheritance plan · claims narrowed · verify-only in the worker · buffer owners · one derivation
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
+9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · after v2.4.0 is tagged
 ```
 

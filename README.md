@@ -469,7 +469,7 @@ evidence about care, not about independence.
 | A hostile container cannot burn your CPU unannounced | **Disclosed, not refused.** Unlocking derives a key for every password slot in turn, before anything is authenticated. §6 bounds each slot and caps the count at 8, so the total is bounded — but high: measured at 41 s for eight Argon2id slots at the ceiling and 315 s for eight PBKDF2 ones. The app cannot refuse such a file without also stranding a conforming backup, so it prices the header before starting, says how much longer than usual it will take, and gives you a **Stop** button that terminates the derivation and keeps what you typed. |
 | Recovered plaintext on disk | **Enforced for `--out`, and only there.** `reference/keym2.py` writes decrypted output at `0600` and narrows an existing file to match, so a recovery on a shared machine is not readable by other accounts. Redirecting stdout instead hands file creation to the shell, which uses your umask — usually world-readable. |
 | Clipboard is cleared | **Best-effort, and only the current entry.** The browser may refuse the write. More importantly, clipboard *history* — Windows Win+V, a clipboard manager, phone keyboard history, cloud clipboard sync — keeps its own copy that no website can reach or even detect. If you copy a seed phrase on a machine with history enabled, treat it as still there. |
-| A backup too big for the app is not a lost backup | **Bounded by this build, not by the format.** A browser tab holds the container and the recovered file at once, so the app stops at 100 MB. §5's chunking means the format has no such limit and `reference/keym2.py` has none either — a 150 MiB backup round-trips through it in about two seconds. An oversized container is refused with the command that opens it, rather than being told to pick a smaller file, which is not a thing you can do to a backup. |
+| A backup too big for the app is not a lost backup | **Bounded by this build, not by the format.** Where a browser has a save dialog and a worker (desktop Chromium, such as Chrome and Edge), it encrypts a file of up to 1 GB straight to a file you choose, and opens a KEYM v2 or later backup of up to 1 GB in two steps, a password check and then "Save decrypted file…", saving it to a file you choose. Everywhere else a browser tab holds the container and the recovered file at once, so the app stops at 100 MB: Firefox and Safari have no save dialog and stay there, and so do KEYM v1 and IttyBitz files, which are one block by format. Verify only checks a backup of up to 1 GB in any browser with a worker. §5's chunking means the format has no size limit, and `reference/keym2.py` has none of its own, but it reads the whole file into memory: measured on one machine (4 cores, 15 GB of RAM), a 1 GiB backup needed about 4.1 GiB and a 150 MiB backup about 640 MiB, roughly four times the file. That is why the app stops at 1 GB. A container above what the app can open is refused with the command that opens it, rather than being told to pick a smaller file, which is not a thing you can do to a backup. Nothing is saved until the file is complete, and a stopped or failed save may leave an empty or partial temporary file where you chose to save. |
 
 ### What this does not protect against
 
@@ -626,13 +626,14 @@ npm run test:wordlist             # the bundled EFF list against EFF's own check
 npm run test:password-policy      # the advisory password floor accepts and refuses the right secrets
 npm run test:access-policy        # every way in the form describes opens a real container, and no other does
 npm run test:verify-transport     # a verify sends back a byte count, never the plaintext, for every format
-npm run test:worker-stream        # a file streamed through the worker: chunks in order, at most 4 un-acked, no plaintext
+npm run test:worker-stream        # a file streamed through the worker: chunks in order, at most 4 un-acked; a decrypt's drain never ends in success for a bad or cut backup
+npm run test:save-target          # each browser's file limits, and a streamed save is never reported saved before it is
 npm run test:slot-transaction     # a new backup's ways in are written in one operation, deriving the password once
 npm run test:backup-workflow      # a stale job cannot restore a success state; no step is shown done without evidence
 npm run test:recovery-envelopes   # KMPART2 names a corrupt part, a truncated tail, a mixed set
 npm run test:passkey-binding      # passkey enrolment's second tap is bound to the credential it made
 npm run test:secret-erase         # the page's key-file buffer is erased after a worker encrypt
-npm run test:secret-erase-core    # the crypto core erases its own copies of a secret
+npm run test:secret-erase-core    # the crypto core, and the worker's open decrypt session, erase their own copies of a secret
 npm run test:encrypt-input-erase  # the plaintext buffer is erased on the no-worker fallback
 npm run test:dearmor-whitespace   # armor ignores exactly the characters keym2.py ignores
 npm run test:audio-wav-bounds     # a truncated WAV is a typed error, never a RangeError
