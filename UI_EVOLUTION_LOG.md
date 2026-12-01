@@ -780,6 +780,66 @@ skipped**. `test:palette` and `test:icons` pass.
   for byte) and `test:recovery` (RECOVERY.md and WALKTHROUGH.md work as
   written) pass.
 
-### Next
+### Round 50, verified. Final acceptance
 
-Round 50. Final acceptance: full Chromium suite, gates, and the final report.
+- `typecheck`, `test:palette`, `test:icons`, `test:screenshots` pass.
+- First full Chromium run: 410 passed, 1 failed (`sealed-status.spec.ts`,
+  "a waiting update does not make the running build fail its own check",
+  failing 5 of 5 alone). Cause: my own environment, not the product. The
+  static server I started on port 4323 for the Round 44 screenshot capture
+  was still running, and that suite serves its own build on 4323 by
+  default. With the leftover server stopped, the suite passes 6 of 6.
+- Clean full Chromium run: **411 passed, 0 failed, 5 skipped** (baseline
+  373 passed, 1 failed, 5 skipped).
+- Non-browser suites: all pass (Round 49).
+
+---
+
+## Final summary
+
+**Completed:** Round 0 and 50 numbered rounds. 33 rounds changed the
+product or its tests, 15 were investigations with evidence (11 with a new
+guard test, 4 log-only: 22, 33, 43, 45), and 3 were regression checkpoints
+(10, 20, 30, 40 recorded; 50 is acceptance).
+
+**Defects found and fixed, by kind**
+
+- Keyboard and focus: pointer-pressed tabs drew the keyboard ring (1);
+  dialogs lost focus on close (13), including after the shares dialog (19)
+  and, introduced by my Round 13, a command-bar navigation being undone
+  (29); Encrypt dropped focus while busy and after sealing (26); Stop
+  dropped focus (37).
+- Screen readers: dice and Audio toggles did not expose selection (5, 9);
+  top-bar buttons had no name on a phone (31); disclosure `aria-controls`
+  (28); a failed decrypt left no lasting, linked reason (27).
+- Contrast: text field boundaries at 2.12:1 and 1.37:1, now at least 3:1
+  (35, 39; one documented token change, `--input` to `#5C626C`).
+- Text size: 110 of 128 text elements ignored the reader's browser font
+  size; all now follow it, pixel-identical at the default size (22, 23).
+- Layout: footer wrapping (2), ragged plate edges (3), phone strip scroll
+  (4), pills wrapping (8, 46, the second time at 320 px), dropzone hint
+  truncated (11), Passphrase overflowing at 1024 px (12), dialogs off
+  screen on short viewports (14), receipt names split mid-word (17),
+  "Rolls needed" reading as a fraction (18), slider touch targets (21),
+  spacing under the password actions (42).
+- Motion: reduced motion kept animation delays (16); broad `transition:
+  all` (6); hover fills stuck after a tap (25).
+- Tests: U18 and two of mine raced hydration (7, 16).
+
+**My own mistakes, caught and corrected:** Round 5 caused Round 8; Round 13
+caused Round 29; Round 35 was incomplete until Round 39; my Round 27 log
+wrongly said Enter does not submit (corrected); a leftover server of mine
+caused the Round 50 failure.
+
+**Not verified here:** Firefox and WebKit (not installed; CI runs them);
+real screen readers (axe and accessible-name checks only); real phones
+(emulation only); animation smoothness by eye beyond durations and replay
+counts.
+
+**Open backlog**
+
+- P3: memoise the inspector and workflow list (Round 33 figures).
+- P3: edge cue on the phone view strip (deferred twice; the clipped label
+  already signals more).
+- Owner decisions: the `#5C626C` field-edge token (Round 35); the guide's
+  "Step n of 5" beside a six-step list (Round 45).
