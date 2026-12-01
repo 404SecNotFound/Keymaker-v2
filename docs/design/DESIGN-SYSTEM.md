@@ -19,7 +19,8 @@ and Warp (one glow, on the product object). The rules below are updated to match
 | Inset | #191C20 | Fields and segmented tracks |
 | Raised | #23272E | Hovered inset controls |
 | Line | #2A2E35 | Section dividers and quiet panel edges |
-| Line strong | #454B55 | Active borders and field edges |
+| Line strong | #454B55 | Active borders |
+| Field edge | #5C626C | Text field and text area boundaries (3.03:1 on card, WCAG 1.4.11) |
 | Selection | #111A29 | Active navigation and selected options only |
 | Selection line | #4C8DFF | Selected option borders, never body text |
 

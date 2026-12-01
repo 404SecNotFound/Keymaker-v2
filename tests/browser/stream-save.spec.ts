@@ -189,7 +189,8 @@ test.describe("with a save dialog", () => {
     await expect(sharesSwitch).toHaveAttribute("aria-checked", "true");
     await page.evaluate(() => ((window as unknown as { __picker: PickerRecord }).__picker.mode = "close-rejects"));
     await encryptButton(page).click();
-    await expect(toast(page, /The browser could not finish saving the encrypted file, so nothing was saved\./)).toBeVisible({
+    // Raised inside the operation, so it is the inline alert (ui-refinement round 27).
+    await expect(page.getByTestId("process-error").filter({ hasText: /The browser could not finish saving the encrypted file, so nothing was saved\./ })).toBeVisible({
       timeout: 90_000,
     });
     await expect(page.getByRole("dialog"), "shares were shown for a file that was not saved").toHaveCount(0);

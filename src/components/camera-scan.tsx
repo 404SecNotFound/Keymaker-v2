@@ -148,7 +148,7 @@ export function CameraScanDialog({
           </DialogDescription>
         </DialogHeader>
         {error ? (
-          <p role="alert" className="rounded-md bg-warning/10 px-3 py-2 text-[13px] text-warning">
+          <p role="alert" className="rounded-md bg-warning/10 px-3 py-2 text-[0.8125rem] text-warning">
             {error}
           </p>
         ) : (
@@ -162,7 +162,7 @@ export function CameraScanDialog({
             />
           </div>
         )}
-        <div aria-live="polite" data-testid="camera-progress" className="space-y-1 text-[13px] text-foreground">
+        <div aria-live="polite" data-testid="camera-progress" className="space-y-1 text-[0.8125rem] text-foreground">
           {starting ? <p>Opening the camera…</p> : describeCameraProgress(progress).map((l) => <p key={l}>{l}</p>)}
         </div>
         <div className="flex justify-end gap-2">

@@ -39,9 +39,9 @@ export function RecoveryTab() {
           {receipt ? (
             <>
               <p className="text-sm text-foreground">Container created · {formatBytes(receipt.bytes)}</p>
-              <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">{receipt.cipher} · {atDetail(receipt.kdf, formatDetail)}</p>
+              <p className="mt-2 text-[0.8125rem] leading-relaxed text-muted-foreground">{receipt.cipher} · {atDetail(receipt.kdf, formatDetail)}</p>
               {backupDiffers && (
-                <p data-testid="recovery-stale" className="mt-2 text-[12.5px] leading-snug text-warning">
+                <p data-testid="recovery-stale" className="mt-2 text-[0.78125rem] leading-snug text-warning">
                   The form on the Encrypt tab has changed since this backup was made ({backupDiffers.join(", ")}).
                   Everything here describes the backup that was made.
                 </p>
@@ -76,17 +76,17 @@ export function RecoveryTab() {
             </>
           ) : (
             <>
-              <p className="text-[13px] leading-relaxed text-muted-foreground">No newly created backup in this session. Encrypt content to prepare a paper backup, or test a container you have already saved.</p>
+              <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">No newly created backup in this session. Encrypt content to prepare a paper backup, or test a container you have already saved.</p>
               <Button className="mt-5" onClick={() => handleModeChange("encrypt")}>Go to Encrypt</Button>
             </>
           )}
         </section>
         <section className="km-form-section" aria-labelledby="recovery-test-title">
           <div className="km-section-heading"><span className="km-section-number">02</span><h2 id="recovery-test-title">Test a way back in</h2></div>
-          <p className="text-[13px] leading-relaxed text-muted-foreground">Verification checks whether your backup opens. It does not display or download the decrypted contents.</p>
+          <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">Verification checks whether your backup opens. It does not display or download the decrypted contents.</p>
           <div className="km-recovery-options">
-            <Button variant="outline" onClick={() => returnToBackupTest(false)}><ShieldCheck className="h-4 w-4" />Verify with password</Button>
-            <Button variant="outline" onClick={() => returnToBackupTest(true)}><KeyRound className="h-4 w-4" />Verify with recovery shares</Button>
+            <Button variant="outline" onClick={() => returnToBackupTest(false)} className="h-auto min-h-10 whitespace-normal py-2 text-left"><ShieldCheck className="h-4 w-4" />Verify with password</Button>
+            <Button variant="outline" onClick={() => returnToBackupTest(true)} className="h-auto min-h-10 whitespace-normal py-2 text-left"><KeyRound className="h-4 w-4" />Verify with recovery shares</Button>
           </div>
           <p className="km-help">Test each method you plan to rely on. A successful password test does not prove that your shares work.</p>
           {/*
@@ -96,7 +96,7 @@ export function RecoveryTab() {
             it comes out of the printer.
           */}
           <div className="km-printout-check" data-testid="printout-check">
-            <h3 id="printout-check-title" className="text-[13px] font-medium text-foreground">Check a printout</h3>
+            <h3 id="printout-check-title" className="text-[0.8125rem] font-medium text-foreground">Check a printout</h3>
             <p className="km-help">
               Photograph printed recovery strips or container symbols, one at a time or a whole sheet at once. Keymaker confirms each code reads back intact
               {receipt
@@ -118,7 +118,7 @@ export function RecoveryTab() {
                 void checkPrintout(files);
               }}
             />
-            <Button variant="outline" disabled={printoutBusy} onClick={() => printoutInputRef.current?.click()}>
+            <Button variant="outline" disabled={printoutBusy} onClick={() => printoutInputRef.current?.click()} className="h-auto min-h-10 whitespace-normal py-2 text-left">
               <QrCode className="h-4 w-4" />
               {printoutBusy ? "Reading photos…" : "Choose photos of the printout"}
             </Button>

@@ -259,7 +259,9 @@ test.describe("with a save dialog", () => {
 
   test("a wrong password never opens the save dialog", async ({ page }) => {
     await phaseOne(page, large().container, `${STRONG_PASSWORD} but wrong`);
-    await expect(toast(page, /Decryption failed/)).toBeVisible({ timeout: 60_000 });
+    // A processing failure is the inline alert beside the button (it was a
+    // toast before ui-refinement round 27).
+    await expect(page.getByTestId("process-error").filter({ hasText: /Decryption failed/ })).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(500);
     expect((await picker(page)).calls, "the save dialog was opened for a wrong password").toHaveLength(0);
     await expect(page.getByTestId("pending-save")).toHaveCount(0);
@@ -333,7 +335,8 @@ test.describe("with a save dialog", () => {
     }
     expect(statSync(path).size).toBeGreaterThan(CONTAINER_LIMIT);
     await phaseOne(page, path);
-    const refusal = toast(page, /This is a KEYM v1 backup, which seals the whole file as one block\./);
+    // Raised inside the operation, so it is the inline alert (ui-refinement round 27).
+    const refusal = page.getByTestId("process-error").filter({ hasText: /This is a KEYM v1 backup, which seals the whole file as one block\./ });
     await expect(refusal).toBeVisible();
     await expect(refusal).toContainText("keym2.py decrypt");
     expect(await workerOps(page)).not.toContain("open-stream");

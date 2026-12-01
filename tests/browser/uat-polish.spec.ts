@@ -138,17 +138,25 @@ test.describe("U18 — the dropzone honours its own role", () => {
     await page.goto("/");
 
     const dropzone = visible(page.getByRole("button", { name: /drag|drop|browse/i })).first();
-    await dropzone.focus();
 
     // The file picker cannot be observed from Playwright, but the event it
     // fires can: a native picker opens on click, and `filechooser` is the only
     // signal that the activation actually reached it.
-    const chooser = page.waitForEvent("filechooser", { timeout: 3000 });
-    await page.keyboard.press("Space");
-    await expect(
-      chooser,
-      "Space did not activate a control that declares role=button"
-    ).resolves.toBeTruthy();
+    //
+    // Retried, as inheritance.spec.ts retries its first click: `goto` waits for
+    // `load`, not for React, so a Space pressed on the server-rendered dropzone
+    // lands before its key handler exists. That race failed this test on every
+    // run in a container with a newer Chromium. A handler that ignores Space
+    // still fails every attempt.
+    await expect(async () => {
+      await dropzone.focus();
+      const chooser = page.waitForEvent("filechooser", { timeout: 2000 });
+      await page.keyboard.press("Space");
+      await expect(
+        chooser,
+        "Space did not activate a control that declares role=button"
+      ).resolves.toBeTruthy();
+    }).toPass({ timeout: 20_000 });
   });
 
   test("Space does not also scroll the page", async ({ page }) => {

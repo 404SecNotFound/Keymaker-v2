@@ -13,6 +13,7 @@
  * All state comes from `EncryptorContext` — see `use-encryptor-state.ts` for
  * where it lives and `context.tsx` for how it gets here.
  */
+import { useEffect, useRef } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import {
   Camera,
@@ -112,7 +113,34 @@ export function SecretForm({ mode }: { mode: Mode }) {
     wipeNow, backupDiffers, accessRule, formatDetail, verifyDiffers,
     saveToDisk, workerAvailable, saveProgress, saveCommitting, exportsStarted, createdDigest,
     pendingSave, savedDecrypt, savePendingFile, discardPendingSave,
+    processError,
   } = useEncryptorContext();
+  const failure = processError && processError.mode === mode ? processError.message : null;
+  // The message renders under the button, which is often at the bottom of the
+  // window; bring it into view so a sighted user sees it as well as a screen
+  // reader hearing it. The smallest scroll that shows it, instant under
+  // reduced motion.
+  const failureRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!failure) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    failureRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [failure, processError]);
+
+  // When a seal finishes, Encrypt becomes disabled (its input is cleared),
+  // and a focused disabled button drops focus to the page body. If focus is
+  // on the button or already lost, move it to the receipt that just
+  // appeared. Focus anywhere else (the shares dialog, another field) is left
+  // alone.
+  const processButtonRef = useRef<HTMLButtonElement>(null);
+  const receiptRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!receipt || isLoading) return;
+    const active = document.activeElement;
+    if (active === document.body || active === processButtonRef.current) {
+      receiptRef.current?.focus();
+    }
+  }, [receipt, isLoading]);
 
   // Key-file toggle + picker/generator. Rendered in place on the Decrypt
   // tab and inside the Advanced section on the Encrypt tab.
@@ -147,7 +175,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           />
           <div className="flex items-center gap-3">
             <hr className="grow border-t border-border" />
-            <span className="text-[12px] font-medium uppercase tracking-wider text-muted-foreground">or</span>
+            <span className="text-[0.75rem] font-medium uppercase tracking-wider text-muted-foreground">or</span>
             <hr className="grow border-t border-border" />
           </div>
           <Button
@@ -265,7 +293,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
         ) : (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="text-secret" className="text-[13px] font-medium text-muted-foreground">
+              <Label htmlFor="text-secret" className="text-[0.8125rem] font-medium text-muted-foreground">
                 Secret text
               </Label>
               {/*
@@ -294,7 +322,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   id="text-secret-seed-status"
                   role="status"
                   className={cn(
-                    "flex shrink-0 items-center gap-1 text-[12px] font-medium",
+                    "flex shrink-0 items-center gap-1 text-[0.75rem] font-medium",
                     textSecretSeedStatus === 'valid' ? "text-success" : "text-destructive"
                   )}
                 >
@@ -314,7 +342,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               <p
                 role="status"
                 data-testid="reseal-notice"
-                className="mb-2 rounded-lg bg-inset px-3 py-2 text-[12px] leading-snug text-muted-foreground"
+                className="mb-2 rounded-lg bg-inset px-3 py-2 text-[0.75rem] leading-snug text-muted-foreground"
               >
                 <Info className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" />
                 Re-sealing.{" "}
@@ -359,7 +387,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 }
                 aria-invalid={mode === 'encrypt' && textSecretSeedStatus === 'invalid'}
                 className={cn(
-                  "rounded-xl border-border bg-inset pr-12 transition-[filter] duration-150 focus-visible:border-border-strong focus-visible:ring-0",
+                  "rounded-xl border-input bg-inset pr-12 transition-[filter] duration-150 focus-visible:border-border-strong focus-visible:ring-0",
                   mode === 'encrypt' && !showTextSecret && textSecret && "blur-xs",
                   // Subtle seed-phrase feedback: green border = valid BIP-39
                   // seed, red = seed-shaped but invalid (likely typo). The
@@ -375,7 +403,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   onClick={() => setShowTextSecret(!showTextSecret)}
                   aria-pressed={showTextSecret}
                   aria-label={showTextSecret ? "Hide secret text" : "Show secret text"}
-                  className="absolute right-2 top-2 rounded-lg border border-border bg-inset p-1.5 text-muted-foreground transition-all hover:bg-raised hover:text-foreground"
+                  className="absolute right-2 top-2 rounded-lg border border-border bg-inset p-1.5 text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
                 >
                   {showTextSecret ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                 </button>
@@ -385,7 +413,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               <p
                 id="text-secret-size-error"
                 role="alert"
-                className="animate-in fade-in-50 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] leading-snug text-destructive"
+                className="animate-in fade-in-50 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[0.75rem] leading-snug text-destructive"
               >
                 {textInputRejected}
               </p>
@@ -402,7 +430,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               <div className="space-y-2 pt-1">
                 <div className="flex items-center gap-3">
                   <hr className="grow border-t border-border" />
-                  <span className="text-[12px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <span className="text-[0.75rem] font-medium uppercase tracking-wider text-muted-foreground">
                     or scan a QR image
                   </span>
                   <hr className="grow border-t border-border" />
@@ -443,7 +471,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                     Use the camera
                   </Button>
                 ) : null}
-                <p className="text-[12px] leading-snug text-muted-foreground">
+                <p className="text-[0.75rem] leading-snug text-muted-foreground">
                   Upload a Keymaker QR PNG, or every part of a paper backup at
                   once, and its encrypted text fills the box above. Then type the
                   password. Recovery-share strips can go in the same batch: they
@@ -462,8 +490,10 @@ export function SecretForm({ mode }: { mode: Mode }) {
         </div>
         <TooltipProvider>
           <div>
-            <div className="mb-2 flex items-center gap-1.5">
-              <Label htmlFor="password" className="text-[13px] font-medium text-muted-foreground">
+            {/* Wraps: with a larger text size the two "Use …" links pushed
+                the row past a phone's edge. */}
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <Label htmlFor="password" className="text-[0.8125rem] font-medium text-muted-foreground">
                 Password
               </Label>
               <InfoTip label="Password requirements">
@@ -511,7 +541,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                     });
                   }}
                   aria-pressed={useShares}
-                  className="km-action ml-auto rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-inset"
+                  className="km-action ml-auto rounded-md px-2 py-1 text-[0.75rem] transition-colors hover:bg-inset"
                 >
                   {useShares ? "Use a password instead" : "Use recovery shares"}
                 </button>
@@ -530,7 +560,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   type="button"
                   onClick={() => setUsePasskey((v) => !v)}
                   aria-pressed={usePasskey}
-                  className="km-action rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-inset"
+                  className="km-action rounded-md px-2 py-1 text-[0.75rem] transition-colors hover:bg-inset"
                 >
                   {usePasskey ? "Use a password instead" : "Use a passkey"}
                 </button>
@@ -550,13 +580,13 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   autoCapitalize="off"
                   aria-describedby={shareInputRejected ? "share-input-size-error" : undefined}
                   aria-invalid={shareInputRejected ? true : undefined}
-                  className="min-h-[96px] rounded-xl border-border bg-inset font-mono text-[12px]"
+                  className="min-h-[96px] rounded-xl border-input bg-inset font-mono text-[0.75rem]"
                 />
                 {shareInputRejected && (
                   <p
                     id="share-input-size-error"
                     role="alert"
-                    className="text-[12px] leading-snug text-destructive"
+                    className="text-[0.75rem] leading-snug text-destructive"
                   >
                     {shareInputRejected} Nothing was pasted, so what you already had is
                     still there.
@@ -587,7 +617,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   variant="outline"
                   disabled={qrScanBusy}
                   onClick={() => shareQrInputRef.current?.click()}
-                  className="w-full rounded-xl border-border bg-inset py-2 text-[13px] font-medium text-foreground hover:bg-raised"
+                  className="w-full rounded-xl border-border bg-inset py-2 text-[0.8125rem] font-medium text-foreground hover:bg-raised"
                 >
                   <QrCode className="mr-2 h-4 w-4" />
                   {qrScanBusy ? "Reading QR…" : "Scan share QR images"}
@@ -598,13 +628,13 @@ export function SecretForm({ mode }: { mode: Mode }) {
                     variant="outline"
                     disabled={qrScanBusy}
                     onClick={() => setCameraOpen(true)}
-                    className="w-full rounded-xl border-border bg-inset py-2 text-[13px] font-medium text-foreground hover:bg-raised"
+                    className="w-full rounded-xl border-border bg-inset py-2 text-[0.8125rem] font-medium text-foreground hover:bg-raised"
                   >
                     <Camera className="mr-2 h-4 w-4" />
                     Scan strips with the camera
                   </Button>
                 ) : null}
-                <p className="text-[12px] leading-snug text-muted-foreground" role="status">
+                <p className="text-[0.75rem] leading-snug text-muted-foreground" role="status">
                   {(() => {
                     const n = shareLines.length;
                     if (n === 0) return "Paste the shares, one per line, or scan the QR on each strip. Comment lines starting with # are ignored.";
@@ -648,7 +678,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 autoCapitalize="none"
                 autoComplete={mode === 'encrypt' ? "new-password" : "current-password"}
                 className={cn(
-                  "h-11 rounded-xl border border-border bg-inset pr-[74px] text-[15px] transition-colors focus-visible:border-border-strong focus-visible:ring-0",
+                  "h-11 rounded-xl border border-input bg-inset pr-[74px] text-[0.9375rem] transition-colors focus-visible:border-border-strong focus-visible:ring-0",
                   getPasswordStrengthColor()
                 )}
               />
@@ -669,7 +699,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 onClick={() => setShowPassword(!showPassword)}
                 aria-pressed={revealingPassword}
                 aria-label={revealingPassword ? "Hide password" : "Show password"}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg border border-border bg-inset px-2.5 py-1 text-xs font-medium text-muted-foreground transition-all hover:bg-raised hover:text-foreground"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg border border-border bg-inset px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
               >
                 {revealingPassword ? 'Hide' : 'Show'}
               </button>
@@ -682,14 +712,20 @@ export function SecretForm({ mode }: { mode: Mode }) {
               below their content: the row demanded ~470px and pushed the whole
               document sideways on every phone. min-w-0 lets a label ellipsise
               at the very narrowest widths rather than taking the page with it.
+
+              One row only when the row itself has 32rem. Keyed to the viewport
+              (sm), the row went single at 640px of window while the editor
+              column beside the inspector had about 416px, and at 1024px the
+              Passphrase label ran past its button.
             */}
-            <div className="mt-2.5 grid grid-cols-2 gap-2 sm:flex">
+            <div className="@container mt-2.5">
+            <div className="grid grid-cols-2 gap-2 @lg:flex">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => handleCopy(password)}
                 disabled={!password}
-                className="min-w-0 flex-1 rounded-lg border-border bg-inset text-[13px] font-medium text-muted-foreground hover:bg-raised hover:text-foreground"
+                className="min-w-0 flex-1 rounded-lg border-border bg-inset text-[0.8125rem] font-medium text-muted-foreground hover:bg-raised hover:text-foreground"
               >
                 <Copy className="mr-1.5 h-3.5 w-3.5" />Copy
               </Button>
@@ -698,7 +734,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 size="sm"
                 onClick={() => handlePasswordChange("")}
                 disabled={!password}
-                className="min-w-0 flex-1 rounded-lg border-border bg-inset text-[13px] font-medium text-muted-foreground hover:bg-raised hover:text-foreground"
+                className="min-w-0 flex-1 rounded-lg border-border bg-inset text-[0.8125rem] font-medium text-muted-foreground hover:bg-raised hover:text-foreground"
               >
                 <X className="mr-1.5 h-3.5 w-3.5" />Clear
               </Button>
@@ -709,7 +745,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                     size="sm"
                     onClick={generatePassword}
                     title={`${PASSWORD_LENGTH} random characters — ${PASSWORD_ENTROPY_BITS} bits`}
-                    className="km-action min-w-0 flex-1 rounded-lg border-border bg-inset text-[13px] font-medium hover:bg-raised"
+                    className="km-action min-w-0 flex-1 rounded-lg border-border bg-inset text-[0.8125rem] font-medium hover:bg-raised"
                   >
                     <RefreshCw className="mr-1.5 h-3.5 w-3.5" />Random
                   </Button>
@@ -718,12 +754,13 @@ export function SecretForm({ mode }: { mode: Mode }) {
                     size="sm"
                     onClick={generatePassphrase}
                     title={`${PASSPHRASE_WORDS} words from the EFF long list — ${PASSPHRASE_ENTROPY_BITS} bits`}
-                    className="km-action min-w-0 flex-1 rounded-lg border-border bg-inset text-[13px] font-medium hover:bg-raised"
+                    className="km-action min-w-0 flex-1 rounded-lg border-border bg-inset text-[0.8125rem] font-medium hover:bg-raised"
                   >
                     <Dices className="mr-1.5 h-3.5 w-3.5" />Passphrase
                   </Button>
                 </>
               )}
+            </div>
             </div>
 
             {/*
@@ -739,7 +776,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
             */}
             {mode === 'encrypt' && password && (
               generated ? (
-                <p id="password-feedback" className="text-[12px] leading-snug text-success">
+                <p id="password-feedback" className="mt-2 text-[0.75rem] leading-snug text-success">
                   {generated.kind === 'passphrase' ? (
                     <>
                       Generated · {generated.words} words drawn uniformly from the{' '}
@@ -755,14 +792,14 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   )}
                 </p>
               ) : passwordMeetsPolicy ? (
-                <p id="password-feedback" className="text-[12px] leading-snug text-muted-foreground">
+                <p id="password-feedback" className="mt-2 text-[0.75rem] leading-snug text-muted-foreground">
                   <span className="text-success">Minimum policy met.</span>{" "}
                   This is a floor, not a strength rating — Keymaker
                   cannot tell how you chose this password. Use <strong>Random</strong> or{' '}
                   <strong>Passphrase</strong> for a figure it can stand behind.
                 </p>
               ) : (
-                <p id="password-feedback" className="text-[12px] leading-snug text-destructive">
+                <p id="password-feedback" className="mt-2 text-[0.75rem] leading-snug text-destructive">
                   Below the minimum policy: {PASSWORD_POLICY_HINT}
                 </p>
               )
@@ -784,10 +821,10 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 aria-describedby="verify-only-help"
               />
               <div className="min-w-0 space-y-0.5">
-                <Label htmlFor="verify-only" className="cursor-pointer text-[13px] font-medium">
+                <Label htmlFor="verify-only" className="cursor-pointer text-[0.8125rem] font-medium">
                   Verify only — don&apos;t reveal the contents
                 </Label>
-                <p id="verify-only-help" className="text-[12px] leading-snug text-muted-foreground">
+                <p id="verify-only-help" className="text-[0.75rem] leading-snug text-muted-foreground">
                   Checks that the backup still opens with this password, then discards
                   what it found. Nothing is displayed, downloaded, or copied.
                 </p>
@@ -801,9 +838,10 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 type="button"
                 onClick={() => setIsAdvancedOpen((v) => !v)}
                 aria-expanded={isAdvancedOpen}
+                aria-controls="advanced-panel"
                 className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-inset"
               >
-                <span className="text-[13px] font-medium text-action">
+                <span className="text-[0.8125rem] font-medium text-action">
                   Advanced <span className="font-normal text-muted-foreground">— KDF, cipher, key file</span>
                 </span>
                 <ChevronDown
@@ -835,7 +873,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   keeps it absent rather than `inert="false"`, which browsers
                   treat as *inert*.
                 */}
-                <div className="min-h-0 overflow-hidden" inert={!isAdvancedOpen || undefined}>
+                <div id="advanced-panel" className="min-h-0 overflow-hidden" inert={!isAdvancedOpen || undefined}>
                   <div className="space-y-4 border-t border-border px-4 pb-4 pt-4">
                     {/*
                       Two columns from lg up, because expanded this was one vertical stack of
@@ -855,13 +893,13 @@ export function SecretForm({ mode }: { mode: Mode }) {
                       <section aria-labelledby="adv-derivation" className="space-y-4">
                         <h3
                           id="adv-derivation"
-                          className="text-[12px] font-medium uppercase tracking-[0.08em] text-structural"
+                          className="text-[0.75rem] font-medium uppercase tracking-[0.08em] text-structural"
                         >
                           Key derivation
                         </h3>
                     {/* KDF choice */}
                     <div className="space-y-2">
-                      <Label className="text-[13px] font-medium text-muted-foreground">Key derivation</Label>
+                      <Label className="text-[0.8125rem] font-medium text-muted-foreground">Key derivation</Label>
                       <div className="km-kdf-choices">
                         <button
                           type="button"
@@ -874,8 +912,8 @@ export function SecretForm({ mode }: { mode: Mode }) {
                               : "border-border hover:border-border-strong"
                           )}
                         >
-                          <p className="text-[13px] font-medium">PBKDF2</p>
-                          <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">
+                          <p className="text-[0.8125rem] font-medium">PBKDF2</p>
+                          <p className="mt-0.5 text-[0.75rem] leading-snug text-muted-foreground">
                             Fastest and most compatible. 1M iterations of SHA-256.
                           </p>
                         </button>
@@ -893,13 +931,13 @@ export function SecretForm({ mode }: { mode: Mode }) {
                               "cursor-not-allowed border-border text-subtle-foreground hover:border-border"
                           )}
                         >
-                          <p className="text-[13px] font-medium">
+                          <p className="text-[0.8125rem] font-medium">
                             Argon2id{" "}
                             <span className="km-option-note text-muted-foreground">
                               {argon2Available === false ? "· unavailable" : "· recommended · default"}
                             </span>
                           </p>
-                          <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">
+                          <p className="mt-0.5 text-[0.75rem] leading-snug text-muted-foreground">
                             Memory-hard — resists GPU/ASIC password cracking.
                           </p>
                         </button>
@@ -908,7 +946,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                       {argon2Available === false && (
                         <p
                           role="status"
-                          className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] leading-snug text-warning"
+                          className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning"
                         >
                           <TriangleAlert className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" />
                           WebAssembly is unavailable in this browser, so Argon2id cannot run.
@@ -928,8 +966,8 @@ export function SecretForm({ mode }: { mode: Mode }) {
                           ).map(({ label, value, set, min, max, step, hint }) => (
                             <div key={label}>
                               <div className="mb-1 flex items-center justify-between">
-                                <Label className="text-[12px] text-muted-foreground">{label}</Label>
-                                <span className="text-[12px] font-medium tabular-nums">
+                                <Label className="text-[0.75rem] text-muted-foreground">{label}</Label>
+                                <span className="text-[0.75rem] font-medium tabular-nums">
                                   {value} <span className="text-muted-foreground">{hint}</span>
                                 </span>
                               </div>
@@ -941,7 +979,11 @@ export function SecretForm({ mode }: { mode: Mode }) {
                                 value={value}
                                 onChange={(e) => set(Number(e.target.value))}
                                 aria-label={`Argon2id ${label.toLowerCase()}`}
-                                className="w-full accent-foreground"
+                                // 16px tall by default, a hard strip to grab
+                                // with a finger. 24px everywhere (WCAG 2.5.8's
+                                // minimum), 36px on touch; the track stays
+                                // centred, only the hit area grows.
+                                className="h-6 w-full accent-foreground [@media(pointer:coarse)]:h-9"
                               />
                             </div>
                           ))}
@@ -951,7 +993,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                               onClick={runCalibration}
                               disabled={calibrating || isLoading}
                               className={cn(
-                                "km-action w-full rounded-lg border px-3 py-2 text-[12px] font-medium transition-colors",
+                                "km-action w-full rounded-lg border px-3 py-2 text-[0.75rem] font-medium transition-colors",
                                 "border-border hover:border-border-strong",
                                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                 "disabled:cursor-not-allowed disabled:border-border disabled:text-subtle-foreground"
@@ -959,7 +1001,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                             >
                               {calibrating ? "Measuring this device…" : "Calibrate for this device"}
                             </button>
-                            <p className="text-[12px] text-muted-foreground">
+                            <p className="text-[0.75rem] text-muted-foreground">
                               {deviceFit
                                 ? `Derivation time: ≈${(predictArgon2Ms(deviceFit, argonTimeCost, argonMemoryMiB * 1024) / 1000).toFixed(1)}s per attempt, measured on this device.`
                                 : `Estimated derivation time: ≈${Math.max(1, Math.round((argonTimeCost * argonMemoryMiB) / 64))}s per attempt on a typical laptop (varies by device).`}
@@ -968,7 +1010,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                                 of pressing the button and a sighted user sees
                                 the memory slider jump. */}
                             <p
-                              className="text-[12px] text-muted-foreground"
+                              className="text-[0.75rem] text-muted-foreground"
                               role="status"
                               aria-live="polite"
                               data-testid="calibration-note"
@@ -985,13 +1027,13 @@ export function SecretForm({ mode }: { mode: Mode }) {
                       <section aria-labelledby="adv-container" className="space-y-4">
                         <h3
                           id="adv-container"
-                          className="text-[12px] font-medium uppercase tracking-[0.08em] text-structural"
+                          className="text-[0.75rem] font-medium uppercase tracking-[0.08em] text-structural"
                         >
                           What the container carries
                         </h3>
                     {/* Cipher choice */}
                     <div className="space-y-2">
-                      <Label className="text-[13px] font-medium text-muted-foreground">Cipher</Label>
+                      <Label className="text-[0.8125rem] font-medium text-muted-foreground">Cipher</Label>
                       <div className="space-y-2">
                         {CIPHER_OPTIONS.map(({ id, name, blurb }) => (
                           <button
@@ -1007,8 +1049,8 @@ export function SecretForm({ mode }: { mode: Mode }) {
                             )}
                           >
                             <span className="mt-0.5 flex-1">
-                              <span className="block text-[13px] font-medium">{name}</span>
-                              <span className="mt-0.5 block text-[12px] leading-snug text-muted-foreground">{blurb}</span>
+                              <span className="block text-[0.8125rem] font-medium">{name}</span>
+                              <span className="mt-0.5 block text-[0.75rem] leading-snug text-muted-foreground">{blurb}</span>
                             </span>
                           </button>
                         ))}
@@ -1083,7 +1125,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                           </div>
                         </div>
                         {passkeyEnabled && !(shamirEnabled && sharesNeedPassword) && (
-                          <p className="text-[12px] leading-relaxed text-muted-foreground">
+                          <p className="text-[0.75rem] leading-relaxed text-muted-foreground">
                             You will be asked to tap twice — once to create the
                             passkey, once to use it. Some keys only produce what
                             Keymaker needs on the second tap, so it asks for both
@@ -1120,7 +1162,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                             </InfoTip>
                           </div>
                         </div>
-                        <p className="text-[12px] leading-relaxed text-muted-foreground">
+                        <p className="text-[0.75rem] leading-relaxed text-muted-foreground">
                           Adds up to 248 bytes plus under 7%, so a paper vault may need more
                           symbols, and older readers cannot open it. Off, the backup is the
                           usual v3.
@@ -1178,7 +1220,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                             <div
                               role="group"
                               aria-label="Common share sets"
-                              className="flex gap-0.5 rounded-xl bg-inset p-1"
+                              className="km-choice-track flex gap-0.5 bg-inset p-1"
                             >
                               {SHARE_PRESETS.map(([k, n]) => (
                                 <button
@@ -1197,7 +1239,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                               <div className="space-y-1.5">
-                                <Label htmlFor="shamir-threshold" className="text-[12px] text-muted-foreground">
+                                <Label htmlFor="shamir-threshold" className="text-[0.75rem] text-muted-foreground">
                                   Needed to open
                                 </Label>
                                 <Input
@@ -1213,11 +1255,11 @@ export function SecretForm({ mode }: { mode: Mode }) {
                                     if (!Number.isFinite(n)) return;
                                     setShamirThreshold(Math.min(Math.max(n, 2), shamirCount));
                                   }}
-                                  className="h-10 rounded-lg border-border bg-inset"
+                                  className="h-10 rounded-lg border-input bg-inset"
                                 />
                               </div>
                               <div className="space-y-1.5">
-                                <Label htmlFor="shamir-count" className="text-[12px] text-muted-foreground">
+                                <Label htmlFor="shamir-count" className="text-[0.75rem] text-muted-foreground">
                                   Shares to print
                                 </Label>
                                 <Input
@@ -1236,7 +1278,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                                     // worst possible outcome for a backup feature.
                                     setShamirThreshold((t) => Math.min(t, next));
                                   }}
-                                  className="h-10 rounded-lg border-border bg-inset"
+                                  className="h-10 rounded-lg border-input bg-inset"
                                 />
                               </div>
                             </div>
@@ -1267,7 +1309,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                                 </Label>
                               </div>
                               {sharesNeedPassword ? (
-                                <p className="text-[12px] leading-snug text-muted-foreground" data-testid="shares-need-password-cost">
+                                <p className="text-[0.75rem] leading-snug text-muted-foreground" data-testid="shares-need-password-cost">
                                   Then neither opens it alone: it takes the password and{" "}
                                   {shamirThreshold} strips together. A forgotten password, or fewer than{" "}
                                   {shamirThreshold} strips, loses the backup for good, and nothing else can
@@ -1277,12 +1319,12 @@ export function SecretForm({ mode }: { mode: Mode }) {
                               ) : null}
                             </div>
                             {sharesNeedPassword ? (
-                              <p className="rounded-md bg-warning/10 px-3 py-2 text-[12px] leading-snug text-warning">
+                              <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
                                 Keep the password and the strips in different hands. Anyone holding
                                 the password and {shamirThreshold} strips opens this container.
                               </p>
                             ) : (
-                              <p className="rounded-md bg-warning/10 px-3 py-2 text-[12px] leading-snug text-warning">
+                              <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
                                 Each share is as sensitive as your password. Anyone holding{" "}
                                 {shamirThreshold} of them opens this container without knowing it.
                                 Store them apart, with people who would not combine them casually.
@@ -1297,7 +1339,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                     </div>
 
                     {/* Security summary */}
-                    <p className="rounded-lg border border-border px-3 py-2 text-[12px] text-muted-foreground">
+                    <p className="rounded-lg border border-border px-3 py-2 text-[0.75rem] text-muted-foreground">
                       <span className="font-medium text-foreground">Effective configuration:</span>{" "}
                       {kdfChoice === "argon2id"
                         ? `Argon2id(${argonMemoryMiB} MiB, t=${argonTimeCost}, p=${argonParallelism})`
@@ -1332,7 +1374,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
       {verifyResult && mode === 'decrypt' && verifyDiffers ? (
         <p
           data-testid="verify-stale"
-          className="animate-in fade-in-50 rounded-lg border border-border px-3 py-2 text-[12px] leading-snug text-muted-foreground"
+          className="animate-in fade-in-50 rounded-lg border border-border px-3 py-2 text-[0.75rem] leading-snug text-muted-foreground"
         >
           The last check no longer describes what is entered here. Changed since:{" "}
           <span className="text-foreground">{verifyDiffers.join(", ")}</span>. Verify again to check it.
@@ -1343,7 +1385,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           data-testid="verify-result"
           className="animate-in fade-in-50 rounded-xl border border-success/40 bg-success/10 px-4 py-3"
         >
-          <p className="flex items-center gap-2 text-[13px] font-medium text-success">
+          <p className="flex items-center gap-2 text-[0.8125rem] font-medium text-success">
             <ShieldCheck className="h-4 w-4 shrink-0" />
             The backup opens with {verifyResult.method === "passkey"
               ? "this passkey"
@@ -1353,24 +1395,24 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   ? "this password and these recovery shares"
                   : "this password"}
           </p>
-          <p className="mt-1 text-[12px] leading-snug text-success/90">
+          <p className="mt-1 text-[0.75rem] leading-snug text-success/90">
             {atDetail(verifyResult.detail, formatDetail)} · {formatBytes(verifyResult.bytes)} of contents,
             authenticated and discarded without being shown.
           </p>
           {!verifyResult.inWorker && (
-            <p data-testid="verify-in-page" className="mt-1.5 text-[12px] leading-snug text-muted-foreground">
+            <p data-testid="verify-in-page" className="mt-1.5 text-[0.75rem] leading-snug text-muted-foreground">
               Checked on this page, because the background worker did not start. The
               contents were in this page&apos;s memory until the check finished, then
               cleared.
             </p>
           )}
-          <p className="mt-1.5 text-[12px] leading-snug text-muted-foreground">
+          <p className="mt-1.5 text-[0.75rem] leading-snug text-muted-foreground">
             The size is worth a glance: the right password on the wrong backup still
             verifies.
           </p>
         </div>
       ) : decryptInfo && mode === 'decrypt' ? (
-        <p className="animate-in fade-in-50 rounded-lg bg-inset px-3 py-2 text-[12px] text-muted-foreground">
+        <p className="animate-in fade-in-50 rounded-lg bg-inset px-3 py-2 text-[0.75rem] text-muted-foreground">
           <Info className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" />
           {atDetail(decryptInfo, formatDetail)}
         </p>
@@ -1384,9 +1426,9 @@ export function SecretForm({ mode }: { mode: Mode }) {
         <div
           role="status"
           data-testid="pending-save"
-          className="mt-2 animate-in fade-in-50 rounded-xl border border-border bg-inset p-4 text-[12.5px] leading-snug text-muted-foreground"
+          className="mt-2 animate-in fade-in-50 rounded-xl border border-border bg-inset p-4 text-[0.78125rem] leading-snug text-muted-foreground"
         >
-          <p className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+          <p className="flex items-center gap-2 text-[0.8125rem] font-medium text-foreground">
             <Unlock className="h-4 w-4 shrink-0" aria-hidden="true" />
             {pendingSave.openedBy === "passkey"
               ? "This passkey is right."
@@ -1407,7 +1449,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               onClick={savePendingFile}
               disabled={isLoading}
               data-testid="save-decrypted"
-              className="h-auto py-2 text-[13px]"
+              className="h-auto py-2 text-[0.8125rem]"
             >
               Save decrypted file…
             </Button>
@@ -1416,7 +1458,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               onClick={discardPendingSave}
               disabled={isLoading}
               data-testid="discard-decrypted"
-              className="h-auto py-2 text-[13px] text-muted-foreground hover:text-foreground"
+              className="h-auto py-2 text-[0.8125rem] text-muted-foreground hover:text-foreground"
             >
               Discard
             </Button>
@@ -1432,11 +1474,11 @@ export function SecretForm({ mode }: { mode: Mode }) {
           data-testid="decrypt-saved"
           className="mt-2 animate-in fade-in-50 rounded-xl border border-success/40 bg-success/10 px-4 py-3"
         >
-          <p className="flex items-center gap-2 text-[13px] font-medium text-success">
+          <p className="flex items-center gap-2 text-[0.8125rem] font-medium text-success">
             <ShieldCheck className="h-4 w-4 shrink-0" />
             Decrypted and saved
           </p>
-          <p className="mt-1 text-[12px] leading-snug text-success/90">
+          <p className="mt-1 text-[0.75rem] leading-snug text-success/90">
             Every part of the backup checked out. {formatBytes(savedDecrypt.bytes)} of contents were saved
             as {savedDecrypt.name}.
           </p>
@@ -1458,7 +1500,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           ordinary seal does the rest, with a password the owner types. */}
       {resealOffer && mode === 'decrypt' && (
         <div
-          className="mt-2 animate-in fade-in-50 rounded-xl border border-border bg-inset p-3 text-[12px] leading-snug text-muted-foreground"
+          className="mt-2 animate-in fade-in-50 rounded-xl border border-border bg-inset p-3 text-[0.75rem] leading-snug text-muted-foreground"
           data-testid="reseal-offer"
         >
           <p>
@@ -1504,6 +1546,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
         <section
           role="status"
           aria-labelledby="receipt-title"
+          ref={receiptRef}
           data-testid="seal-receipt"
           // The SHA-256 of the container this receipt describes: ciphertext,
           // not a secret. A verify compares its input with it (Section 06e),
@@ -1511,21 +1554,30 @@ export function SecretForm({ mode }: { mode: Mode }) {
           data-container-sha256={createdDigest ?? undefined}
           data-container-bytes={receipt.bytes}
           data-guide="saved-copy"
+          tabIndex={-1}
           className="animate-in fade-in-0 slide-in-from-bottom-2 space-y-3 rounded-xl border border-border p-4 duration-500"
         >
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
-            <h3 id="receipt-title" className="text-[15px] font-medium text-foreground">
+            <h3 id="receipt-title" className="text-[0.9375rem] font-medium text-foreground">
               Sealed.
             </h3>
           </div>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[12.5px] leading-snug">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[0.78125rem] leading-snug">
             <dt className="text-muted-foreground">Written</dt>
-            <dd data-testid="receipt-written" className="min-w-0 break-all font-mono text-[12px] text-foreground">
-              {receipt.from} → {receipt.to}
+            {/* Input and output each on their own line, wrapping at hyphens and
+                dots before anywhere else. break-all split names mid-word
+                ("quarterly-repor" / "t-final") and lost the arrow between them.
+                break-word, not anywhere: WebKit fills a line with `anywhere`
+                as if every character were a break point and split "with" in
+                CI. break-word only splits a word that cannot fit a line alone.
+                The text content is unchanged: "from → to". */}
+            <dd data-testid="receipt-written" className="min-w-0 font-mono text-[0.75rem] text-foreground [overflow-wrap:break-word]">
+              <span className="block">{receipt.from}</span>{" "}
+              <span className="block">→ {receipt.to}</span>
             </dd>
             <dt className="text-muted-foreground">Protected by</dt>
-            <dd className="min-w-0 font-mono text-[12px] text-foreground">
+            <dd className="min-w-0 font-mono text-[0.75rem] text-foreground">
               <span data-testid="receipt-kdf">{atDetail(receipt.kdf, formatDetail)}</span>
               {" · "}
               <span data-testid="receipt-cipher">{receipt.cipher}</span>
@@ -1545,7 +1597,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           {backupDiffers && (
             <p
               data-testid="receipt-stale"
-              className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] leading-snug text-warning"
+              className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning"
             >
               Changed since this backup was made: {backupDiffers.join(", ")}. This receipt,
               and any download, print or rehearsal of it, describes the backup below, not
@@ -1570,7 +1622,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               </Button>
             </div>
           ) : (
-            <p className="text-[12px] leading-snug text-muted-foreground">
+            <p className="text-[0.75rem] leading-snug text-muted-foreground">
               {exportsStarted.save
                 ? "The file was saved where you chose; nothing else of it is kept here."
                 : "The file was downloaded as it was sealed; nothing else of it is kept here."}
@@ -1583,7 +1635,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
       {outputText && (
         <div className="animate-in fade-in-50 space-y-2" data-guide={mode === "encrypt" ? "saved-copy" : "review"}>
           <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="output-text" className="text-[13px] font-medium text-muted-foreground">
+            <Label htmlFor="output-text" className="text-[0.8125rem] font-medium text-muted-foreground">
               Result
             </Label>
             {/*
@@ -1599,7 +1651,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   id="output-seed-status"
                   role="status"
                   className={cn(
-                    "flex shrink-0 items-center gap-1 text-[12px] font-medium",
+                    "flex shrink-0 items-center gap-1 text-[0.75rem] font-medium",
                     decryptedQrStatus.kind === 'seed' ? "text-success" : "text-destructive"
                   )}
                 >
@@ -1622,7 +1674,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               readOnly
               rows={5}
               className={cn(
-                "rounded-xl border-border bg-inset pr-12 focus-visible:ring-0",
+                "rounded-xl border-input bg-inset pr-12 focus-visible:ring-0",
                 mode === 'decrypt' && inputType === 'text' && !showDecryptedText && "blur-xs",
                 // Same border language as the encrypt-side secret field:
                 // green = decrypted text is a valid BIP-39 seed, red = it is
@@ -1812,7 +1864,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
       */}
       {(clipboardSecondsLeft !== null || clipboardClearPending) && (
         <div
-          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-inset px-3 py-2 text-[12px]"
+          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-inset px-3 py-2 text-[0.75rem]"
         >
           {/* Announced once, not once a second for a minute: the ticking
               count below is for sighted users and is not a live region. */}
@@ -1866,7 +1918,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
         <div
           role="status"
           data-testid="save-progress"
-          className="mt-2 space-y-1.5 rounded-xl border border-border p-3 text-[12.5px] leading-snug text-muted-foreground"
+          className="mt-2 space-y-1.5 rounded-xl border border-border p-3 text-[0.78125rem] leading-snug text-muted-foreground"
         >
           <progress
             value={saveCommitting ? 1 : saveProgress}
@@ -1903,7 +1955,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           that needs two things says "both needed" inside its own wording. */}
       {mode === "encrypt" && guided && guideScreen === "review" && <GuideReview />}
       {mode === 'encrypt' && accessRule && (
-        <p data-testid="access-rule" data-guide="review" className="mt-3 text-[12.5px] leading-snug text-muted-foreground">
+        <p data-testid="access-rule" data-guide="review" className="mt-3 text-[0.78125rem] leading-snug text-muted-foreground">
           Opens with: <span className="text-foreground">{accessRule}</span>
         </p>
       )}
@@ -1913,17 +1965,28 @@ export function SecretForm({ mode }: { mode: Mode }) {
           id="generated-unseen"
           data-testid="generated-unseen"
           data-guide="review"
-          className="mt-3 text-[12.5px] leading-snug text-muted-foreground"
+          className="mt-3 text-[0.78125rem] leading-snug text-muted-foreground"
         >
           Press Show and write the generated password down before you encrypt. It cannot be shown again after the backup is sealed.
         </p>
       )}
+      {/* While working, the button stays focusable (aria-disabled, not
+          disabled): disabling the focused button dropped a keyboard user's
+          focus to the page body at the moment they pressed it, and it stayed
+          there after sealing. processData refuses re-entry on its own, so a
+          second press does nothing. The label says what is happening. */}
       <Button
         onClick={processData}
-        disabled={isProcessButtonDisabled()}
-        aria-describedby={mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : undefined}
+        disabled={!isLoading && isProcessButtonDisabled()}
+        aria-disabled={isLoading || undefined}
+        aria-describedby={[
+          mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : null,
+          failure ? `${mode}-process-error` : null,
+        ].filter(Boolean).join(" ") || undefined}
         data-guide="review"
-        className="mt-2 h-auto w-full py-3.5 text-[15px] font-medium"
+        data-testid="process-button"
+        ref={processButtonRef}
+        className="mt-2 h-auto w-full py-3.5 text-[0.9375rem] font-medium aria-disabled:cursor-progress"
       >
         {isLoading ? (
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1934,12 +1997,27 @@ export function SecretForm({ mode }: { mode: Mode }) {
         ) : (
           <Unlock className="mr-2 h-4 w-4" />
         )}
-        {mode === 'encrypt'
-          ? `Encrypt ${inputType === 'file' ? 'File' : 'Text'}`
-          : verifyOnly
-            ? `Verify ${inputType === 'file' ? 'File' : 'Text'}`
-            : `Decrypt ${inputType === 'file' ? 'File' : 'Text'}`}
+        {isLoading
+          ? mode === 'encrypt' ? 'Encrypting…' : verifyOnly ? 'Verifying…' : 'Decrypting…'
+          : mode === 'encrypt'
+            ? `Encrypt ${inputType === 'file' ? 'File' : 'Text'}`
+            : verifyOnly
+              ? `Verify ${inputType === 'file' ? 'File' : 'Text'}`
+              : `Decrypt ${inputType === 'file' ? 'File' : 'Text'}`}
       </Button>
+
+      {failure && !isLoading && (
+        <div
+          id={`${mode}-process-error`}
+          ref={failureRef}
+          role="alert"
+          data-testid="process-error"
+          className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-[0.8125rem] leading-snug"
+        >
+          <p className="font-medium text-destructive">Processing Error</p>
+          <p className="mt-0.5 text-foreground">{failure}</p>
+        </div>
+      )}
 
       {/* Only while something is running. Terminating the worker is a real
           stop, not a disowning — see cancelOperation. */}
@@ -1949,10 +2027,15 @@ export function SecretForm({ mode }: { mode: Mode }) {
       {isLoading && !saveCommitting && (
         <Button
           variant="ghost"
-          onClick={cancelOperation}
+          onClick={() => {
+            cancelOperation();
+            // Stop removes itself, which would drop focus to the page body.
+            // The main button is usable again once the work has stopped.
+            requestAnimationFrame(() => processButtonRef.current?.focus());
+          }}
           data-testid="cancel-operation"
           data-guide="review"
-          className="mt-1 h-auto w-full py-2 text-[13px] text-muted-foreground hover:text-foreground"
+          className="mt-1 h-auto w-full py-2 text-[0.8125rem] text-muted-foreground hover:text-foreground"
         >
           Stop
         </Button>
@@ -1966,7 +2049,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
       {blockedByPasswordPolicy && (
         <p
           role="status"
-          className="mt-2 text-center text-[12px] leading-snug text-muted-foreground"
+          className="mt-2 text-center text-[0.75rem] leading-snug text-muted-foreground"
         >
           Encrypt stays disabled until the password meets the minimum policy:
           {' '}{PASSWORD_POLICY_HINT}
@@ -1987,11 +2070,11 @@ export function SecretForm({ mode }: { mode: Mode }) {
           data-testid="wipe-ack"
           className="animate-in fade-in-0 slide-in-from-bottom-2 rounded-xl border border-border p-4 duration-500"
         >
-          <p className="flex items-center gap-2 text-[15px] font-medium text-foreground">
+          <p className="flex items-center gap-2 text-[0.9375rem] font-medium text-foreground">
             <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             Wiped
           </p>
-          <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">
+          <p className="mt-1 text-[0.78125rem] leading-snug text-muted-foreground">
             Password, inputs and any decrypted output were cleared. Your settings are
             unchanged.
           </p>
@@ -2002,7 +2085,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
         <button
           type="button"
           onClick={wipeNow}
-          className="mx-auto flex cursor-pointer items-center gap-1.5 text-[12px] text-muted-foreground underline underline-offset-2 transition-colors hover:text-destructive"
+          className="mx-auto flex cursor-pointer items-center gap-1.5 text-[0.75rem] text-muted-foreground underline underline-offset-2 transition-colors hover:text-destructive"
         >
           <Trash2 className="h-3.5 w-3.5" />
           Wipe now
