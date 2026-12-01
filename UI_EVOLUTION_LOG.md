@@ -743,7 +743,18 @@ skipped**. `test:palette` and `test:icons` pass.
   choice label is one line and inside its pill. Negative control reports
   "Encrypt 320px Seed phrase wraps" with the change reverted.
 
+### Round 47, verified (investigation). Final motion acceptance
+
+- Under emulated reduced motion at 390 x 844: opening and closing the
+  recovery kit, command-bar navigation to Docs, view switches, and a full
+  text encryption to the receipt started no animation or transition longer
+  than 1 ms; the phone strip's scroll to Docs was complete within 50 ms
+  (instant). No defect found.
+- The same probe with normal motion records the 150 ms dialog and panel
+  entrances and a strip scroll still moving at 50 ms, so the check can bite.
+- Change: a guard test for the sequence.
+
 ### Next
 
-Round 47. Final motion acceptance: reduced motion across the interactions
-these rounds touched (dialogs, strip scroll, failure scroll, receipt).
+Round 48. Rapid input: switching views faster than the transitions,
+resizing with a dialog open.

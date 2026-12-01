@@ -751,3 +751,26 @@ test("round 46: choice labels stay on one line and inside their pill down to 320
   }
   expect(problems).toEqual([]);
 });
+
+test("round 47: under reduced motion nothing these rounds touched animates longer than 1ms", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => {
+    const w = window as unknown as { __long: string[] };
+    w.__long = [];
+    const note = (e: Event) => {
+      const t = e.target as HTMLElement; const cs = getComputedStyle(t);
+      const d = parseFloat(e.type.startsWith("animation") ? cs.animationDuration : cs.transitionDuration) * 1000;
+      if (d > 1) w.__long.push(`${e.type} ${d}ms on ${t.className.toString().slice(0, 40)}`);
+    };
+    document.addEventListener("animationstart", note, true);
+    document.addEventListener("transitionrun", note, true);
+  });
+  await page.locator("footer").getByRole("button", { name: "Recovery kit" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Decrypt", exact: true }).click();
+  await page.getByRole("tab", { name: "Encrypt", exact: true }).click();
+  await useTextMode(page);
+  await encryptText(page, "public demonstration text", STRONG_PASSWORD);
+  await expect(page.getByTestId("seal-receipt")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __long: string[] }).__long)).toEqual([]);
+});
