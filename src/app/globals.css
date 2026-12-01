@@ -241,6 +241,12 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    /* Delays too. The seal sweep sets per-segment delays inline with
+       fill-mode both, so with only the duration flattened each segment sat
+       invisible at scaleX(0) for up to 500ms and then appeared: a staggered
+       entrance, which is what this preference asks to remove. */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 

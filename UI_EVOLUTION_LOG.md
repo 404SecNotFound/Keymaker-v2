@@ -246,8 +246,47 @@ changes show no horizontal overflow and no console errors.
 Negative controls, Rounds 8 to 14: each round's source change reversed and
 rebuilt; every one of those tests fails, and all pass again once restored.
 
+Full Chromium regression after Rounds 11 to 14: **386 passed, 0 failed, 5
+skipped**.
+
+### Round 15, verified (investigation). Rapid and interrupted dialog use
+
+- Question: do fast repeated open and close leave stale overlays, blocked
+  pointer input or lost focus? Checked with normal and reduced motion.
+- Evidence: nine Ctrl+K presses end with the command bar open (odd count),
+  one Escape closes it and returns focus to Search commands. Eight
+  open-Escape cycles of the recovery kit with no waits leave no dialog, no
+  full-screen fixed layer, `body` pointer-events `auto`, focus on the footer
+  button, and the navigation still takes a click. No defect found.
+- Change: a guard test for the same sequence. Its focus assertions bite when
+  Round 13 is reverted; the overlay assertions have not been shown to bite,
+  because no overlay defect exists to revert to.
+
+### Round 16, verified. P2. Reduced motion kept animation delays
+
+- Problem: the reduced-motion rule flattened durations but not delays. The
+  seal sweep sets per-segment `animation-delay` inline with fill-mode both,
+  so each segment stayed hidden at `scaleX(0)` for up to 500 ms and then
+  appeared, a staggered entrance the preference should remove. The CSS
+  comment claimed the reveal "lands on its final state at once".
+- Change: `animation-delay: 0s` and `transition-delay: 0s` in the global
+  reduced-motion block.
+- Check: under emulated reduced motion an element with the sweep's inline
+  timing computes zero delays and near-zero durations.
+  `container-inspector` and `sealed-status` suites pass.
+
+### Test hardening
+
+- The new spec's `beforeEach` waits for hydration (React's `__reactProps$`
+  stamp on a footer control, then two frames). Rounds 1 and 14 each failed
+  once in a parallel run because an interaction landed before handlers
+  existed, the same race as U18. After the change: 65 of 65 at 4 workers with
+  5 repeats.
+- The Round 16 test first used a Playwright option this version does not
+  type, which failed the build's type check; replaced with `emulateMedia`.
+
 ### Next
 
-Round 15. Candidates: other `[role=dialog]` paths (shares dialog, QR modal,
-camera) under keyboard; reduced-motion behaviour of the dialog animations
-under rapid open/close; the mobile strip edge cue (P3); 200% text zoom.
+Round 17. Candidates: data and status presentation in the container inspector
+and Tools summary (numeric alignment, tabular figures); the mobile strip edge
+cue (P3); keyboard paths through the shares dialog and QR modal.

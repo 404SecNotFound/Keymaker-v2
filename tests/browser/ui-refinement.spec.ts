@@ -5,7 +5,22 @@ import { test, expect, type Page } from "@playwright/test";
  * UI_EVOLUTION_LOG.md. Each test names the round that introduced it.
  */
 
-test.beforeEach(async ({ page }) => { await page.goto("/"); });
+/*
+ * `goto` resolves on `load`, before React has hydrated. A click or key press
+ * in that window meets server-rendered HTML with no handlers, which made these
+ * tests flaky under load (rounds 1 and 14 each failed once in a parallel run).
+ * React stamps `__reactProps$…` on every node it hydrates; wait for it on a
+ * footer control, then two frames so passive effects (the input-modality
+ * listener) have run.
+ */
+test.beforeEach(async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => {
+    const el = document.querySelector("footer button");
+    return !!el && Object.keys(el).some(k => k.startsWith("__reactProps$"));
+  });
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
+});
 
 const ringOf = (page: Page) => page.evaluate(() => {
   const el = document.activeElement as HTMLElement;
@@ -17,11 +32,15 @@ test("round 1: a pointer press on a view leaves no keyboard ring, the keyboard s
   const decrypt = page.getByRole("tab", { name: "Decrypt", exact: true });
   const box = await decrypt.boundingBox();
   if (!box) throw new Error("Decrypt tab has no box");
-  await page.mouse.click(box.x + 20, box.y + box.height / 2);
-  await expect(decrypt).toHaveAttribute("aria-selected", "true");
-  const pointer = await ringOf(page);
-  expect(pointer.text).toBe("Decrypt");
-  expect(pointer.outline, "a clicked view must not carry the keyboard ring").toBe("none");
+  // Retried: a click that lands before hydration meets no input-modality
+  // listener (the same race uat-polish.spec.ts U18 waits out).
+  await expect(async () => {
+    await page.mouse.click(box.x + 20, box.y + box.height / 2);
+    await expect(decrypt).toHaveAttribute("aria-selected", "true", { timeout: 2_000 });
+    const pointer = await ringOf(page);
+    expect(pointer.text).toBe("Decrypt");
+    expect(pointer.outline, "a clicked view must not carry the keyboard ring").toBe("none");
+  }).toPass({ timeout: 20_000 });
 
   // Arrow keys move along the vertical list; the newly focused tab must show the ring.
   await page.keyboard.press("ArrowDown");
@@ -224,4 +243,45 @@ test("round 14: a dialog taller than a short screen scrolls to its last control"
   const last = dialog.locator("a").last();
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
+});
+
+test.describe("round 16: reduced motion", () => {
+  test("removes animation and transition delays, not only durations", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const timing = await page.evaluate(() => {
+      // The seal sweep's segments carry exactly this kind of inline delay.
+      const el = document.createElement("div");
+      el.className = "seal-reveal";
+      el.style.animationDelay = "300ms, 500ms";
+      el.style.animationDuration = "200ms, 1200ms";
+      el.style.transition = "opacity 150ms ease 200ms";
+      document.querySelector(".km-app")!.appendChild(el);
+      const cs = getComputedStyle(el);
+      const out = { animationDelay: cs.animationDelay, transitionDelay: cs.transitionDelay, animationDuration: cs.animationDuration };
+      el.remove();
+      return out;
+    });
+    expect(timing.animationDelay.split(",").map(s => s.trim()).every(d => d === "0s")).toBe(true);
+    expect(timing.transitionDelay).toBe("0s");
+    expect(timing.animationDuration.split(",").map(s => parseFloat(s)).every(d => d <= 0.01)).toBe(true);
+  });
+});
+
+test("round 15: rapid open and close leaves no stuck overlay and focus on the opener", async ({ page }) => {
+  const kit = page.locator("footer").getByRole("button", { name: "Recovery kit" });
+  for (let i = 0; i < 8; i++) {
+    await kit.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).pointerEvents)).toBe("auto");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Recovery kit");
+  // Nine toggles of the command bar end open; one Escape closes it cleanly.
+  for (let i = 0; i < 9; i++) await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "Command menu" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Tools", exact: true }).click({ timeout: 5_000 });
+  await expect(page.getByRole("tab", { name: "Tools", exact: true })).toHaveAttribute("aria-selected", "true");
 });
