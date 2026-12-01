@@ -43,7 +43,14 @@ function restoreOutsideFocus(event: Event, fallback?: () => HTMLElement | null) 
   if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return
   // The opener can be disabled by what the dialog did (Encrypt is, once the
   // backup is sealed); focusing it would silently fail and leave <body>.
-  const el = focusable(lastOutsideFocus) ? lastOutsideFocus : fallback?.() ?? null
+  let el = focusable(lastOutsideFocus) ? lastOutsideFocus : fallback?.() ?? null
+  // A tab activates when it receives focus. If the dialog changed the view
+  // (the command bar's "Go to"), the remembered tab is no longer selected,
+  // and focusing it would select it again and undo the change. Return to the
+  // selected tab of the same list instead.
+  if (el?.getAttribute("role") === "tab" && el.getAttribute("aria-selected") !== "true") {
+    el = el.closest('[role="tablist"]')?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null
+  }
   if (!focusable(el)) return
   event.preventDefault()
   el.focus({ preventScroll: true })

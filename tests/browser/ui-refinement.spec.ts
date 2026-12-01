@@ -499,3 +499,19 @@ test("round 28: disclosures name the panel they control, and never a missing one
   await expect(log).toHaveAttribute("aria-controls", "roll-log-panel");
   expect(await dangling()).toEqual([]);
 });
+
+test("round 29: a command that changes view is not undone by focus returning to the old tab", async ({ page }) => {
+  await page.getByRole("tab", { name: "Docs", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Docs");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "Command menu" })).toBeVisible();
+  await page.keyboard.type("encrypt");
+  await expect(page.getByRole("option").first()).toHaveText(/^Encrypt/);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Long enough for the close animation and the focus return to have run.
+  await page.waitForTimeout(600);
+  await expect(page.getByRole("tab", { name: "Encrypt", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Encrypt");
+  expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Encrypt");
+});

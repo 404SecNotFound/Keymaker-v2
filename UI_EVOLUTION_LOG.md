@@ -476,7 +476,27 @@ skipped**. `test:palette` and `test:icons` pass.
 - Left: "Show what it will write" is a one-way reveal with a fixed
   `aria-expanded="false"`; it disappears when pressed, so not changed.
 
+### Round 29, verified. P1. Regression from Round 13: "Go to" commands undone
+
+- Investigation began with scroll position across view changes and found a
+  worse problem: from Docs (opened by clicking its tab), choosing "Encrypt"
+  in the command bar closed the bar and left Docs showing.
+- Cause, my own Round 13 change: on close, focus returned to the last
+  element focused outside the dialog, here the Docs tab. Radix tabs
+  activate on focus, so focusing the old tab selected it again and undid
+  the navigation the command had just made.
+- Change: when the element to restore is a tab that is no longer selected,
+  focus goes to the selected tab of the same list instead.
+- Check: Docs to Encrypt via the command bar ends on Encrypt with focus on
+  its tab. A sweep of every "Go to" and "Read the docs" command from all
+  seven views (30 combinations, each view opened by clicking its tab) lands
+  on the target every time. Negative control fails with the change
+  reverted. `command-bar` and `docs` suites pass.
+- Scroll position: switching views by tab or command lands at the top of
+  the new view (measured at 1280 x 800 and 390 x 844).
+- Lesson recorded: Round 13's tests used the footer and Search buttons as
+  openers, never a tab, so none exercised activation on focus.
+
 ### Next
 
-Round 29. Candidates: view-change behaviour (scroll position when switching
-views), and the guide mode's Back/Next focus.
+Round 30, regression checkpoint.
