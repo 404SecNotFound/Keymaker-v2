@@ -797,10 +797,11 @@ skipped**. `test:palette` and `test:icons` pass.
 
 ## Final summary
 
-**Completed:** Round 0 and 50 numbered rounds. 33 rounds changed the
-product or its tests, 15 were investigations with evidence (11 with a new
-guard test, 4 log-only: 22, 33, 43, 45), and 3 were regression checkpoints
-(10, 20, 30, 40 recorded; 50 is acceptance).
+**Completed:** Round 0 and 50 numbered rounds: 33 changed the product or
+its tests (1 to 9, 11 to 14, 16 to 19, 21, 23, 25 to 29, 31, 35, 37 to 39,
+41, 42, 44, 46); 12 were investigations with evidence (with a new guard
+test: 15, 24, 32, 34, 36, 47, 48; log only: 22, 33, 43, 45, 49); 5 were
+regression checkpoints or acceptance (10, 20, 30, 40, 50).
 
 **Defects found and fixed, by kind**
 
