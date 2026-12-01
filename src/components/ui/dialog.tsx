@@ -32,19 +32,31 @@ if (typeof document !== "undefined") {
   )
 }
 
-function restoreOutsideFocus(event: Event) {
-  const el = lastOutsideFocus
-  if (!el || !el.isConnected || el.getClientRects().length === 0) return
+const focusable = (el: HTMLElement | null): el is HTMLElement =>
+  !!el &&
+  el.isConnected &&
+  el.getClientRects().length > 0 &&
+  !(el as HTMLButtonElement).disabled &&
+  el.getAttribute("aria-disabled") !== "true"
+
+function restoreOutsideFocus(event: Event, fallback?: () => HTMLElement | null) {
   if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return
+  // The opener can be disabled by what the dialog did (Encrypt is, once the
+  // backup is sealed); focusing it would silently fail and leave <body>.
+  const el = focusable(lastOutsideFocus) ? lastOutsideFocus : fallback?.() ?? null
+  if (!focusable(el)) return
   event.preventDefault()
   el.focus({ preventScroll: true })
 }
 
-/** Compose with a caller's onCloseAutoFocus; the caller can still prevent it. */
-function withFocusReturn(handler?: (event: Event) => void) {
+/**
+ * Compose with a caller's onCloseAutoFocus; the caller can still prevent it.
+ * `fallback` names where focus goes when the opener can no longer take it.
+ */
+function withFocusReturn(handler?: (event: Event) => void, fallback?: () => HTMLElement | null) {
   return (event: Event) => {
     handler?.(event)
-    if (!event.defaultPrevented) restoreOutsideFocus(event)
+    if (!event.defaultPrevented) restoreOutsideFocus(event, fallback)
   }
 }
 

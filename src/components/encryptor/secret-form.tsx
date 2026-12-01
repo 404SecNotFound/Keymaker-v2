@@ -1447,6 +1447,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           aria-labelledby="receipt-title"
           data-testid="seal-receipt"
           data-guide="saved-copy"
+          tabIndex={-1}
           className="animate-in fade-in-0 slide-in-from-bottom-2 space-y-3 rounded-xl border border-border p-4 duration-500"
         >
           <div className="flex items-center gap-2">

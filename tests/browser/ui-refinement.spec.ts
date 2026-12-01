@@ -331,3 +331,22 @@ test("round 18: rolls needed names each target and is never truncated", async ({
     }
   }
 });
+
+test("round 19: closing the shares dialog puts focus on the receipt, not the page", async ({ page }) => {
+  test.setTimeout(180_000);
+  await visible(page.getByRole("button", { name: "Text", exact: true })).click();
+  await visible(page.getByRole("button", { name: /^Advanced/ })).click();
+  const sharesSwitch = visible(page.getByRole("switch", { name: "Recovery shares" }));
+  await sharesSwitch.click();
+  await expect(sharesSwitch).toHaveAttribute("aria-checked", "true");
+  await visible(page.getByPlaceholder("Enter text to encrypt")).fill("public demonstration text");
+  await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+  await visible(page.getByRole("button", { name: /^Encrypt Text$/i })).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/Save these \d+ shares now/)).toBeVisible({ timeout: 90_000 });
+  await page.getByRole("button", { name: "I have saved these shares" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid")),
+    { message: "focus fell to the page instead of the receipt" }).toBe("seal-receipt");
+});

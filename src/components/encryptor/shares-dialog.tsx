@@ -24,6 +24,7 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  withFocusReturn,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -74,6 +75,9 @@ export function SharesDialog() {
           // and centred, so without this its lower half was off-screen with no
           // way to reach it.
           className="max-h-[90dvh] max-w-lg overflow-y-auto"
+          // Encrypt is disabled once the backup is sealed, so focus cannot go
+          // back to it; the receipt that just appeared is where the work is.
+          onCloseAutoFocus={withFocusReturn(undefined, () => document.querySelector<HTMLElement>('[data-testid="seal-receipt"]'))}
           onEscapeKeyDown={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}
         >

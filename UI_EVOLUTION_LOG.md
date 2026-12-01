@@ -309,7 +309,29 @@ skipped**.
 
 Negative controls: both tests fail with their change reverted.
 
+### Round 19, verified. P1 (accessibility). Shares dialog close lost focus
+
+- Investigation: keyboard path through the shares dialog at 390 x 700. Tab
+  cycles inside the dialog (Copy all, Print paper vault, Rehearse now, I have
+  saved these shares, Close, the carry switch), so containment holds. The
+  switch is named by its `<label for>`; an empty name in the probe was the
+  probe's own reading, not a defect.
+- Problem found: after "I have saved these shares", focus fell to `<body>`.
+  Round 13 restores the opener, but the opener (Encrypt Text) is disabled
+  once the backup is sealed, and focusing a disabled button silently fails.
+- Change: focus return skips disabled or `aria-disabled` targets and accepts
+  a fallback. The shares dialog's fallback is the "Sealed." receipt
+  (`tabIndex={-1}`), which has just appeared beside the output.
+- Check: closing with the keyboard leaves focus on the receipt. The
+  `shamir-ui`, `share-lifecycle`, `receipt` and `rehearsal` suites pass.
+  Negative control fails with the change reverted.
+
+### Round 20, regression checkpoint
+
+- `test:palette` and `test:icons` pass on the Round 19 build.
+- Full Chromium suite: result recorded below when it completes.
+
 ### Next
 
-Round 19. Candidates: mobile strip edge cue (P3); keyboard path through the
-shares dialog; Round 20 regression checkpoint.
+Round 21. Emphasis moves to responsive and touch: touch-target sizes on
+phones, 200% text zoom, landscape phone heights.
