@@ -232,7 +232,8 @@ export function SealedStatus({ writes }: { writes: number }) {
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          aria-controls={panelId}
+          // Only while the panel is rendered: an idref to nothing is an ARIA error.
+          aria-controls={open ? panelId : undefined}
           data-testid="sealed-toggle"
           // U8: a standalone control in a 12px mono line is 18px tall, under
           // the 24px floor. py-1.5 takes it past; the negative margin keeps

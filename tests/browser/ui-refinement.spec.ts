@@ -479,3 +479,23 @@ test("round 27: a failed decrypt says why beside the button, and the message sta
   await page.getByRole("tab", { name: "Encrypt", exact: true }).click();
   await expect(page.getByTestId("process-error")).toHaveCount(0);
 });
+
+test("round 28: disclosures name the panel they control, and never a missing one", async ({ page }) => {
+  const dangling = () => page.evaluate(() => [...document.querySelectorAll("[aria-controls]")]
+    .filter(el => el.getClientRects().length > 0)
+    .flatMap(el => el.getAttribute("aria-controls")!.split(/\s+/).filter(id => !document.getElementById(id)).map(id => `${el.textContent?.trim().slice(0, 30)} -> #${id}`)));
+  const advanced = visible(page.getByRole("button", { name: /^Advanced/ }));
+  await expect(advanced).toHaveAttribute("aria-controls", "advanced-panel");
+  await advanced.click();
+  await expect(page.locator("#advanced-panel")).not.toHaveAttribute("inert");
+  expect(await dangling()).toEqual([]);
+  await page.getByTestId("sealed-toggle").click();
+  expect(await dangling()).toEqual([]);
+  await page.getByTestId("sealed-toggle").click();
+  expect(await dangling(), "collapsed sealed status must not point at a removed panel").toEqual([]);
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  const log = page.getByRole("button", { name: /Check a roll log/ });
+  await log.click();
+  await expect(log).toHaveAttribute("aria-controls", "roll-log-panel");
+  expect(await dangling()).toEqual([]);
+});

@@ -839,6 +839,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 type="button"
                 onClick={() => setIsAdvancedOpen((v) => !v)}
                 aria-expanded={isAdvancedOpen}
+                aria-controls="advanced-panel"
                 className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-inset"
               >
                 <span className="text-[0.8125rem] font-medium text-action">
@@ -873,7 +874,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   keeps it absent rather than `inert="false"`, which browsers
                   treat as *inert*.
                 */}
-                <div className="min-h-0 overflow-hidden" inert={!isAdvancedOpen || undefined}>
+                <div id="advanced-panel" className="min-h-0 overflow-hidden" inert={!isAdvancedOpen || undefined}>
                   <div className="space-y-4 border-t border-border px-4 pb-4 pt-4">
                     {/*
                       Two columns from lg up, because expanded this was one vertical stack of

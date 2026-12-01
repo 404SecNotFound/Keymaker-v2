@@ -458,7 +458,25 @@ skipped**. `test:palette` and `test:icons` pass.
   `verify-confinement`, `paper-vault` and `uat-a11y` pass. Negative control
   fails with the change reverted.
 
+### Round 28, verified. P3. Disclosures without, or with a dangling, aria-controls
+
+- Investigation: the command bar's empty state is sound ("No command
+  matches …" in a live region). The Advanced panel collapses by
+  `grid-template-rows` but is `inert` when closed, so its controls take no
+  focus (fixed earlier as U5). Gaps found: Advanced and "Check a roll log"
+  had `aria-expanded` but no `aria-controls`; the sealed-status toggle
+  pointed `aria-controls` at a panel id that does not exist while collapsed.
+- Change: `aria-controls="advanced-panel"` (panel always rendered);
+  `aria-controls` on the roll log and sealed status only while their panel
+  is rendered.
+- Check: every visible `aria-controls` resolves after opening Advanced, after
+  opening and closing the sealed status, and after opening the roll log.
+  Negative control fails at the first assertion; the collapsed-sealed check
+  has not been shown to bite separately.
+- Left: "Show what it will write" is a one-way reveal with a fixed
+  `aria-expanded="false"`; it disappears when pressed, so not changed.
+
 ### Next
 
-Round 28. Candidates: the Advanced disclosure (state, focus, motion); the
-command bar's empty state.
+Round 29. Candidates: view-change behaviour (scroll position when switching
+views), and the guide mode's Back/Next focus.

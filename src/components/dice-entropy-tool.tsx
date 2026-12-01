@@ -348,6 +348,8 @@ export function DiceEntropyTool() {
           type="button"
           onClick={() => setShowValidator((v) => !v)}
           aria-expanded={showValidator}
+          // Only while the panel exists: an idref to nothing is an ARIA error.
+          aria-controls={showValidator ? "roll-log-panel" : undefined}
           className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2.5 text-left text-[0.8125rem] transition-colors hover:border-border-strong"
         >
           <span className="font-medium">
@@ -358,7 +360,7 @@ export function DiceEntropyTool() {
         </button>
 
         {showValidator && (
-          <div className="animate-in fade-in-50 space-y-2 rounded-xl border border-warning/30 bg-warning/5 p-3">
+          <div id="roll-log-panel" className="animate-in fade-in-50 space-y-2 rounded-xl border border-warning/30 bg-warning/5 p-3">
             <p className="text-[0.75rem] leading-snug text-warning">
               <TriangleAlert className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" />
               The sequence you paste here <strong>is</strong> your entropy. It stays on this
