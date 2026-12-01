@@ -663,7 +663,22 @@ skipped**. `test:palette` and `test:icons` pass.
 - Overflow and page-error sweep, seven views at 1920, 1440, 1280, 1024, 768,
   430, 390 and 360 px (56 states): no horizontal overflow, no page errors.
 
+### Round 41, verified. Simplification of code these rounds added
+
+- Reviewed the 622 added lines across 22 files since `fe6096b`.
+- Simplified: the footer made every child `nowrap` with a wildcard
+  (`[&>*]:whitespace-nowrap`) and then overrode one child back with an
+  `!important` utility. Now the three controls that must not break carry
+  `whitespace-nowrap` themselves; no wildcard, no override.
+- Kept, with reasons: the input-modality listener (Round 1) is the only way
+  to tell a Radix pointer focus from keyboard focus; the strip scroll
+  (Round 4) is manual because `scrollIntoView` would also scroll the page
+  when the strip is off screen; focus return (Rounds 13, 19, 29) is one
+  helper with three documented rules.
+- Check: rendering is pixel-identical at 1440, 768 and 390 px on three
+  views; Round 2, Round 23 and `version.spec.ts` pass.
+
 ### Next
 
-Round 41. Emphasis: critical design review and simplification. Review the
-code these rounds added for anything that can be removed or merged.
+Round 42. Design review of the whole Encrypt view at 1440 px for hierarchy:
+is anything competing with the primary action?

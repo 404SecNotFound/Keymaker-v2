@@ -243,16 +243,16 @@ export function EncryptorTool() {
             16px tall is simply too small to hit. `py-1.5` takes both past 24px;
             the negative margin keeps the footer's own spacing where it was.
           */}
-          <div className="-my-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0 [&>*]:whitespace-nowrap">
+          <div className="-my-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0">
             <button
               type="button"
               onClick={() => setIsRecoveryOpen(true)}
-              className="flex cursor-pointer items-center gap-1.5 py-1.5 text-foreground hover:underline"
+              className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap py-1.5 text-foreground hover:underline"
             >
               <LifeBuoy className="h-3.5 w-3.5" />
               Recovery kit
             </button>
-            <a href={KEYMAKER_REPO} target="_blank" rel="noopener noreferrer" className="py-1.5 hover:underline">GitHub</a>
+            <a href={KEYMAKER_REPO} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap py-1.5 hover:underline">GitHub</a>
             {/*
               6.3. The signed manifest and the reproducible build had existed
               for a while and were reachable only from a document in the repo —
@@ -263,7 +263,7 @@ export function EncryptorTool() {
               beside a verify/ directory of router payloads, so the
               extensionless path resolves to a directory with no index and 404s.
             */}
-            <a href={`${BASE_PATH}/verify.html`} className="py-1.5 hover:underline">
+            <a href={`${BASE_PATH}/verify.html`} className="whitespace-nowrap py-1.5 hover:underline">
               Verify this build
             </a>
             {/*
@@ -281,7 +281,7 @@ export function EncryptorTool() {
             {/* May wrap before "· writes", so a larger text size does not push
                 the footer past a phone's edge. The text is unchanged, and stays
                 a direct child (version.spec.ts finds the line by it). */}
-            <span className="whitespace-normal!">
+            <span>
               Keymaker v{APP_VERSION}
               {/*
                 Only on a rolling build. A release says nothing extra, because
