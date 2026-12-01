@@ -716,7 +716,21 @@ skipped**. `test:palette` and `test:icons` pass.
 - Check: `test:screenshots` (18 shots, all 2360 px wide) and
   `walkthrough.spec.ts` (every embedded image exists) pass.
 
+### Round 45, verified (investigation). Guide mode, the default for a new visitor
+
+- Gap in my own method: every earlier probe set `keymaker.guided` to off,
+  but the guide is on for a new visitor. Walked it at 1440 x 1000 and
+  390 x 844 from a fresh context: "Choose what to protect", "Set the
+  password" (Next disabled with "Set a password that meets the policy
+  first." until the password meets policy), "Check it, then encrypt" (the
+  summary, "Opens with", one filled Encrypt button, Back). At every step: no
+  horizontal overflow, no page errors, no axe WCAG 2.2 AA violations. No
+  defect found.
+- Observation for the owner, not changed: the guide counts five screens
+  ("Step 3 of 5") while the workflow list beside it has six steps, because
+  "Create" is the action rather than a screen.
+
 ### Next
 
-Round 45. Subtle-defect pass: run the full overflow and clipping probes once
-more on dialogs and the guide mode (not covered so far).
+Round 46. Final responsive acceptance: the eight widths with the guide on
+and off, and 320 px.
