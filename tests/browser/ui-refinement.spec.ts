@@ -360,8 +360,12 @@ test("round 21: the Argon2id sliders are at least 24px to grab, with a visible k
     expect(box!.height, `${name} height`).toBeGreaterThanOrEqual(24);
   }
   const first = visible(page.getByRole("slider", { name: "Argon2id time cost" }));
+  // Reached by the keyboard, as a user would: script focus plus an arrow key
+  // is not keyboard focus to every engine (Firefox did not match it).
   await first.focus();
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
   const ring = await first.evaluate(el => ({ visible: el.matches(":focus-visible"), outline: getComputedStyle(el).outlineStyle }));
   expect(ring.visible).toBe(true);
   expect(ring.outline, "a keyboard-focused slider must show a ring").not.toBe("none");
@@ -411,7 +415,11 @@ test("round 25: hover fills apply where a pointer hovers, not after a tap", asyn
   const task = page.locator(".km-task").first();
   const rest = await task.evaluate(el => getComputedStyle(el).backgroundColor);
   await task.hover();
-  await expect.poll(() => task.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(rest);
+  // The fill follows what the engine reports, exactly as Tailwind's hover:
+  // does. Headless Firefox reports (hover: none), so there it must not fill.
+  const canHover = await page.evaluate(() => matchMedia("(hover: hover)").matches);
+  if (canHover) await expect.poll(() => task.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(rest);
+  else expect(await task.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(rest);
 
   // A touch screen: hover:none, so the same rule must not match at all.
   const touch = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,

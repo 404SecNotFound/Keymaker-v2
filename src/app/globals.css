@@ -500,6 +500,9 @@
    slightly lighter border and nothing else. This rule is outside any layer,
    so it wins over the utility. */
 :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), textarea, select):focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+/* Sliders were left to each browser's own focus style, which Firefox does not
+   draw for every keyboard focus. The design system's ring, explicitly. */
+input[type="range"]:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
 @media (max-width: 480px) {
   .km-input-choice svg { display: none; }
 }
