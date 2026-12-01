@@ -285,8 +285,31 @@ skipped**.
 - The Round 16 test first used a Playwright option this version does not
   type, which failed the build's type check; replaced with `emulateMedia`.
 
+### Round 17, verified. P3. Receipt split file names mid-word
+
+- Problem: the "Sealed." receipt's Written row used `break-all`, so long
+  names broke anywhere ("quarterly-repor" / "t-final") and the arrow between
+  input and output was buried mid-line. Seen at 1440 and 390 px with a long
+  file name.
+- Change: input and output on their own lines, `overflow-wrap: anywhere`
+  (breaks at hyphens and dots first). Text content still reads "from → to",
+  so `receipt.spec.ts` is unaffected.
+- Check: at 390 px the output line starts below the input, and every visual
+  break in either name falls after `-`, `.` or `_`.
+
+### Round 18, verified. P2. "Rolls needed" read as a fraction and could truncate
+
+- Problem: the Tools summary showed "50 /128 · 100 /256", which reads as
+  "50 of 128", and the value was `truncate` inside a phone's two-column
+  grid, so the second figure could be cut off.
+- Change: one line per target, named: "50 for 128-bit", "100 for 256-bit";
+  no truncation.
+- Check: exact text at 1440, 390 and 320 px; neither line clipped or
+  ellipsised. Screenshot at 390 px confirms. `dice.spec.ts` passes.
+
+Negative controls: both tests fail with their change reverted.
+
 ### Next
 
-Round 17. Candidates: data and status presentation in the container inspector
-and Tools summary (numeric alignment, tabular figures); the mobile strip edge
-cue (P3); keyboard paths through the shares dialog and QR modal.
+Round 19. Candidates: mobile strip edge cue (P3); keyboard path through the
+shares dialog; Round 20 regression checkpoint.

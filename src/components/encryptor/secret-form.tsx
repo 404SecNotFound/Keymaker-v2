@@ -1457,8 +1457,13 @@ export function SecretForm({ mode }: { mode: Mode }) {
           </div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[12.5px] leading-snug">
             <dt className="text-muted-foreground">Written</dt>
-            <dd data-testid="receipt-written" className="min-w-0 break-all font-mono text-[12px] text-foreground">
-              {receipt.from} → {receipt.to}
+            {/* Input and output each on their own line, wrapping at hyphens and
+                dots before anywhere else. break-all split names mid-word
+                ("quarterly-repor" / "t-final") and lost the arrow between them.
+                The text content is unchanged: "from → to". */}
+            <dd data-testid="receipt-written" className="min-w-0 font-mono text-[12px] text-foreground [overflow-wrap:anywhere]">
+              <span className="block">{receipt.from}</span>{" "}
+              <span className="block">→ {receipt.to}</span>
             </dd>
             <dt className="text-muted-foreground">Protected by</dt>
             <dd className="min-w-0 font-mono text-[12px] text-foreground">

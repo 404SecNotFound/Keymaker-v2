@@ -419,10 +419,14 @@ export function DiceEntropyTool() {
           </div>
           <div className="min-w-0">
             <p className="text-[12px] uppercase tracking-wide text-muted-foreground">Rolls needed</p>
-            <p className="truncate font-medium tabular-nums">
-              {calc.rollsFor128 ?? "n/a"} <span className="text-muted-foreground">/128</span>
-              {" · "}
-              {calc.rollsFor256 ?? "n/a"} <span className="text-muted-foreground">/256</span>
+            {/* One target per line, named. "50 /128" read as the fraction 50 of
+                128, and `truncate` in a phone's two-column grid could cut the
+                second figure off entirely. */}
+            <p className="font-medium tabular-nums" data-testid="rolls-needed-128">
+              {calc.rollsFor128 ?? "n/a"} <span className="font-normal text-muted-foreground">for 128-bit</span>
+            </p>
+            <p className="font-medium tabular-nums" data-testid="rolls-needed-256">
+              {calc.rollsFor256 ?? "n/a"} <span className="font-normal text-muted-foreground">for 256-bit</span>
             </p>
           </div>
         </div>

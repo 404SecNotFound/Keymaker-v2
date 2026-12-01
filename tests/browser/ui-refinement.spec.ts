@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { STRONG_PASSWORD, visible } from "./helpers";
 
 /*
  * Regression checks for the UI refinement rounds recorded in
@@ -284,4 +285,49 @@ test("round 15: rapid open and close leaves no stuck overlay and focus on the op
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("tab", { name: "Tools", exact: true }).click({ timeout: 5_000 });
   await expect(page.getByRole("tab", { name: "Tools", exact: true })).toHaveAttribute("aria-selected", "true");
+});
+
+test("round 17: the receipt puts input and output on their own lines and breaks names at punctuation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const name = "quarterly-report-final-v3-with-a-very-long-file-name.pdf";
+  await page.locator("#encrypt-file").setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.alloc(2048, 7) });
+  await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+  const download = page.waitForEvent("download");
+  await visible(page.getByRole("button", { name: "Encrypt File" })).click();
+  await download;
+  const written = page.getByTestId("receipt-written");
+  await expect(written).toContainText(`${name} → ${name}.keym`);
+  const layout = await written.evaluate(dd => {
+    const spans = [...dd.querySelectorAll("span")] as HTMLElement[];
+    const from = spans[0]!, to = spans[1]!;
+    // Every visual line break inside a name must fall after a hyphen, dot or underscore.
+    const badBreaks: string[] = [];
+    for (const span of [from, to]) {
+      const text = span.firstChild as Text;
+      let lastTop: number | null = null;
+      for (let i = 0; i < text.length; i++) {
+        const r = document.createRange();
+        r.setStart(text, i); r.setEnd(text, i + 1);
+        const top = r.getBoundingClientRect().top;
+        if (lastTop !== null && top > lastTop + 2 && !"-._ →".includes(text.data[i - 1] ?? "")) badBreaks.push(text.data.slice(Math.max(0, i - 6), i + 6));
+        lastTop = top;
+      }
+    }
+    return { toStartsNewLine: to.getBoundingClientRect().top > from.getBoundingClientRect().top, badBreaks };
+  });
+  expect(layout.toStartsNewLine).toBe(true);
+  expect(layout.badBreaks, "names broke mid-word").toEqual([]);
+});
+
+test("round 18: rolls needed names each target and is never truncated", async ({ page }) => {
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [id, text] of [["rolls-needed-128", "50 for 128-bit"], ["rolls-needed-256", "100 for 256-bit"]] as const) {
+      const cell = page.getByTestId(id);
+      await expect(cell).toHaveText(text);
+      const state = await cell.evaluate(el => ({ clipped: el.scrollWidth > el.clientWidth + 1, ellipsis: getComputedStyle(el).textOverflow === "ellipsis" }));
+      expect(state, `${width}px ${id}`).toEqual({ clipped: false, ellipsis: false });
+    }
+  }
 });
