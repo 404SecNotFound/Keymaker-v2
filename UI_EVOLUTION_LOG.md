@@ -765,8 +765,21 @@ skipped**. `test:palette` and `test:icons` pass.
   defect found.
 - Change: a guard test for the rapid switching.
 
+### Round 49, verified. Broad regression of the non-browser suites
+
+- Pass: `test:crypto`, `test:keymaker`, `test:wordlist`,
+  `test:release-notes`, `test:readme`, `test:password-policy`,
+  `test:worker-protocol`, `test:seal-verdict`, `test:csp-egress`,
+  `test:sw-precache`.
+- The four Python suites first failed with `ModuleNotFoundError: argon2`,
+  an environment fact: the container had not installed the reference
+  implementation's pinned requirements. After `pip install -r
+  reference/requirements.txt` and `reference/conformance-requirements.txt`
+  (no project file changed): `test:conformance` (KEYM v1 agrees),
+  `test:keym2` (802 checks), `test:conformance2` (v2, v3 and v4 agree byte
+  for byte) and `test:recovery` (RECOVERY.md and WALKTHROUGH.md work as
+  written) pass.
+
 ### Next
 
-Round 49. Broad regression of the non-browser suites (crypto, KEYM,
-conformance, recovery docs, wordlist, release notes), since these rounds
-touched shared components.
+Round 50. Final acceptance: full Chromium suite, gates, and the final report.
