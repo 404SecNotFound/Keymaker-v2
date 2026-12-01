@@ -590,3 +590,18 @@ test("round 34: typing starts no animations; idle starts nothing at all", async 
   await page.waitForTimeout(3_000);
   expect(await page.evaluate(() => (window as unknown as { __anims: string[] }).__anims), "an animation ran on a routine re-render").toEqual([]);
 });
+
+test("round 35: text field boundaries reach 3:1 against the card (WCAG 1.4.11)", async ({ page }) => {
+  const ratio = await page.locator("#password").locator("visible=true").first().evaluate(el => {
+    const rgb = (c: string) => c.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!);
+    };
+    let ground = el.parentElement!;
+    while (ground && rgb(getComputedStyle(ground).backgroundColor).length && getComputedStyle(ground).backgroundColor.includes("0, 0, 0, 0")) ground = ground.parentElement!;
+    const [a, b] = [lum(rgb(getComputedStyle(el).borderTopColor)), lum(rgb(getComputedStyle(ground).backgroundColor))].sort((x, y) => y - x);
+    return (a! + 0.05) / (b! + 0.05);
+  });
+  expect(ratio).toBeGreaterThanOrEqual(3);
+});

@@ -175,7 +175,11 @@
     --warning-foreground: 216.00 12.82% 7.65%; /* #111316 */
     --border: 218.18 11.58% 18.63%; /* #2A2E35 */
     --border-strong: 217.50 10.39% 30.20%; /* #454B55 */
-    --input: 217.50 10.39% 30.20%; /* #454B55 */
+    /* Field edges: #5C626C, not line strong. At #454B55 a text field's
+       boundary was 2.12:1 against the card, under WCAG 1.4.11's 3:1 for the
+       boundary of a control; this is 3.03:1 on card, 3.22:1 on canvas.
+       DESIGN-SYSTEM.md: accessibility floors override the visual reference. */
+    --input: 217.50 8.00% 39.22%; /* #5C626C */
     --ring: var(--action);
     --destructive: 8 74% 60%;
     --success: 154.211 61.290% 63.529%; /* #69DBAA — mint feedback */

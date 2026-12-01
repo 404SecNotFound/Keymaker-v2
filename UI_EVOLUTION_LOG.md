@@ -577,7 +577,27 @@ skipped**. `test:palette` and `test:icons` pass.
   listener is shown to catch a real one by the toast's entrance in the
   probe).
 
+### Round 35, verified. P2 (accessibility). Text field boundaries under 3:1
+
+- Measured against WCAG 1.4.11 (3:1 for the visual boundary of a control,
+  and for state indicators), from rendered colours and token values: switch
+  off thumb on track 6.18:1, switch on track 5.81:1, white thumb on Signal
+  3.2:1, selected choice border 5.34:1, focus ring 9.18:1 on card. The one
+  failure: text field and text area edges, `#454B55` on the card `#111316`,
+  **2.12:1**.
+- Change: only the `--input` token (field edges) moves to `#5C626C`,
+  3.03:1 on card and 3.22:1 on canvas; "Line strong" stays `#454B55` for its
+  other uses. DESIGN-SYSTEM.md gets a "Field edge" row (its own rule:
+  accessibility floors override the visual reference), and the palette
+  gate's transcribed list gets the same value.
+- Check: the password field's edge computes to at least 3:1 against its
+  ground. Palette gate passes (19,037 colours, 15 views). Negative
+  controls: with the token reverted the test reports 2.12:1; with the gate
+  entry removed the gate names `#5c626c` as not a Graphite value.
+- For the owner: this changes an approved token value, by the smallest
+  step that clears 3:1.
+
 ### Next
 
-Round 35. Non-text contrast (WCAG 1.4.11), which axe does not measure:
-field edges, switch states, choice borders, focus ring.
+Round 36. Emphasis moves to complete workflows and interruption: a whole
+encrypt-then-verify-then-decrypt journey by keyboard only.

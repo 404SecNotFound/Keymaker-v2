@@ -40,6 +40,8 @@ const ALLOWED = new Set(
   [
     // Surfaces
     '#090a0c', '#111316', '#191c20', '#23272e', '#2a2e35', '#454b55',
+    // Field edge (text field and text area boundary, WCAG 1.4.11)
+    '#5c626c',
     // Text
     '#f0f2f5', '#b1b7c1', '#949ca9', '#f7f9fc', '#9ec5ff',
     // Text actions (links, prompts) and their hover
