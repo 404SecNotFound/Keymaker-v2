@@ -509,7 +509,7 @@ export function AudioStegoTool() {
                 autoComplete="off"
                 data-1p-ignore
                 data-lpignore="true"
-                className="rounded-xl border-border bg-inset focus-visible:border-border-strong focus-visible:ring-0"
+                className="rounded-xl border-input bg-inset focus-visible:border-border-strong focus-visible:ring-0"
               />
             ) : (
               <>
@@ -600,7 +600,7 @@ export function AudioStegoTool() {
                   value={revealedText}
                   rows={5}
                   className={cn(
-                    "rounded-xl border-border bg-inset focus-visible:ring-0",
+                    "rounded-xl border-input bg-inset focus-visible:ring-0",
                     !showRevealed && "blur-sm"
                   )}
                 />
@@ -691,7 +691,7 @@ function PasswordField({
           autoComplete="off"
           data-1p-ignore
           data-lpignore="true"
-          className="rounded-xl border-border bg-inset pr-12 focus-visible:border-border-strong focus-visible:ring-0"
+          className="rounded-xl border-input bg-inset pr-12 focus-visible:border-border-strong focus-visible:ring-0"
         />
         <button
           type="button"

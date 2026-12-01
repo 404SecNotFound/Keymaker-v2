@@ -441,8 +441,10 @@ skipped**. `test:palette` and `test:icons` pass.
 - Investigation: wrong password on Decrypt (Text). Focus stays on the button
   (Round 26). The reason appeared only in a toast, which disappears after a
   few seconds; nothing remained beside the form, and nothing linked the
-  button to the error. (Enter in the password field does not submit; noted,
-  not changed, since that is existing behaviour outside this round.)
+  button to the error. (Correction, Round 39: an earlier version of this
+  entry said Enter in the password field does not submit. It does; that was
+  fixed long ago as U23. My probe pressed the button again while the
+  Enter-started operation was still running.)
 - Change: the failure is kept in state, tagged with its mode, and rendered
   under the button as `role="alert"` ("Processing Error" and the same
   sentence the toast used); the button's `aria-describedby` points at it. It
@@ -638,7 +640,21 @@ skipped**. `test:palette` and `test:icons` pass.
   scan of the decrypt failure state still passes, so text contrast on the
   new fill holds. Negative control reports 0.3 with the change reverted.
 
+### Round 39, verified. P2 (accessibility). Round 35 was incomplete
+
+- While checking Enter-to-submit (it works; see the correction under Round
+  27), the password field's markup showed fields overriding the base field
+  border. Measured every visible text field on Encrypt and Decrypt (Text
+  mode), Audio and Tools: only the two password fields drew the field-edge
+  token (3.03:1). Twelve others (secret text areas, the Audio fields, the
+  dice fields, the share fields) used the divider colour `#2A2E35` at
+  **1.37:1**. Round 35's test measured one field and so missed them.
+- Change: the standalone `border-border` class on those 14 field elements
+  becomes `border-input` (`focus-visible:border-border-strong` untouched).
+- Check: every visible field on the four views is at least 3:1. Palette
+  gate, `dice`, `audio-stego`, `shamir-ui` and `a11y` pass. Negative control
+  reports the fields at 1.37:1 with the change reverted.
+
 ### Next
 
-Round 39. Consistency of empty and placeholder copy across views (what an
-empty state says it is waiting for).
+Round 40, regression checkpoint.

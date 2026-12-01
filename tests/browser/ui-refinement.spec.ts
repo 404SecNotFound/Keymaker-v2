@@ -695,3 +695,26 @@ test("round 38: status notices share one border and fill strength", async ({ pag
   expect(log!.fill).toBeCloseTo(0.1, 2);
   for (const x of tools) expect(x.border, `${x.id} border strength`).toBeCloseTo(0.4, 2);
 });
+
+test("round 39: every text field's boundary reaches 3:1, on every view", async ({ page }) => {
+  const measure = () => page.evaluate(() => {
+    const rgba = (c: string) => { const m = c.match(/[\d.]+/g)!.map(Number); return [m[0]!, m[1]!, m[2]!, m[3] ?? 1]; };
+    const lum = ([r, g, b]: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!); };
+    const ground = (el: Element) => { let e = el.parentElement; while (e) { const c = rgba(getComputedStyle(e).backgroundColor); if (c[3]! > 0.5) return c; e = e.parentElement; } return [9, 10, 12, 1]; };
+    return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=file]), textarea")]
+      .filter(e => e.getClientRects().length > 0)
+      .map(e => {
+        const [x, y] = [lum(rgba(getComputedStyle(e).borderTopColor)), lum(ground(e))].sort((a, b) => b - a);
+        return { name: e.placeholder || e.id, ratio: (x! + 0.05) / (y! + 0.05) };
+      });
+  });
+  const low: string[] = [];
+  for (const view of ["Encrypt", "Decrypt", "Audio", "Tools"]) {
+    await page.getByRole("tab", { name: view, exact: true }).click();
+    if (view === "Encrypt" || view === "Decrypt") await useTextMode(page);
+    const fields = await measure();
+    expect(fields.length, `${view}: no fields measured`).toBeGreaterThan(0);
+    for (const f of fields) if (f.ratio < 3) low.push(`${view} ${f.name}: ${f.ratio.toFixed(2)}:1`);
+  }
+  expect(low).toEqual([]);
+});

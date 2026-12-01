@@ -256,7 +256,7 @@ export function DiceEntropyTool() {
             className={cn(
               "h-11 rounded-xl bg-inset text-[0.9375rem] focus-visible:ring-0",
               calc.sidesValid
-                ? "border-border focus-visible:border-border-strong"
+                ? "border-input focus-visible:border-border-strong"
                 : "border-destructive/60 focus-visible:border-destructive"
             )}
           />
@@ -319,7 +319,7 @@ export function DiceEntropyTool() {
             "h-11 rounded-xl bg-inset text-[0.9375rem] focus-visible:ring-0 disabled:opacity-40",
             calc.manualRejected
               ? "border-destructive/60 focus-visible:border-destructive"
-              : "border-border focus-visible:border-border-strong"
+              : "border-input focus-visible:border-border-strong"
           )}
         />
         {calc.manualRejected ? (
@@ -378,7 +378,7 @@ export function DiceEntropyTool() {
               autoCorrect="off"
               autoCapitalize="none"
               autoComplete="off"
-              className="rounded-xl border-border bg-inset focus-visible:border-border-strong focus-visible:ring-0"
+              className="rounded-xl border-input bg-inset focus-visible:border-border-strong focus-visible:ring-0"
             />
             {rollLog.trim().length > 0 && (
               <button

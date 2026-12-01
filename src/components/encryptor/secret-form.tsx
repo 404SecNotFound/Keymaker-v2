@@ -388,7 +388,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 }
                 aria-invalid={mode === 'encrypt' && textSecretSeedStatus === 'invalid'}
                 className={cn(
-                  "rounded-xl border-border bg-inset pr-12 transition-[filter] duration-150 focus-visible:border-border-strong focus-visible:ring-0",
+                  "rounded-xl border-input bg-inset pr-12 transition-[filter] duration-150 focus-visible:border-border-strong focus-visible:ring-0",
                   mode === 'encrypt' && !showTextSecret && textSecret && "blur-xs",
                   // Subtle seed-phrase feedback: green border = valid BIP-39
                   // seed, red = seed-shaped but invalid (likely typo). The
@@ -581,7 +581,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   autoCapitalize="off"
                   aria-describedby={shareInputRejected ? "share-input-size-error" : undefined}
                   aria-invalid={shareInputRejected ? true : undefined}
-                  className="min-h-[96px] rounded-xl border-border bg-inset font-mono text-[0.75rem]"
+                  className="min-h-[96px] rounded-xl border-input bg-inset font-mono text-[0.75rem]"
                 />
                 {shareInputRejected && (
                   <p
@@ -679,7 +679,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                 autoCapitalize="none"
                 autoComplete={mode === 'encrypt' ? "new-password" : "current-password"}
                 className={cn(
-                  "h-11 rounded-xl border border-border bg-inset pr-[74px] text-[0.9375rem] transition-colors focus-visible:border-border-strong focus-visible:ring-0",
+                  "h-11 rounded-xl border border-input bg-inset pr-[74px] text-[0.9375rem] transition-colors focus-visible:border-border-strong focus-visible:ring-0",
                   getPasswordStrengthColor()
                 )}
               />
@@ -1256,7 +1256,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                                     if (!Number.isFinite(n)) return;
                                     setShamirThreshold(Math.min(Math.max(n, 2), shamirCount));
                                   }}
-                                  className="h-10 rounded-lg border-border bg-inset"
+                                  className="h-10 rounded-lg border-input bg-inset"
                                 />
                               </div>
                               <div className="space-y-1.5">
@@ -1279,7 +1279,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                                     // worst possible outcome for a backup feature.
                                     setShamirThreshold((t) => Math.min(t, next));
                                   }}
-                                  className="h-10 rounded-lg border-border bg-inset"
+                                  className="h-10 rounded-lg border-input bg-inset"
                                 />
                               </div>
                             </div>
@@ -1598,7 +1598,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               readOnly
               rows={5}
               className={cn(
-                "rounded-xl border-border bg-inset pr-12 focus-visible:ring-0",
+                "rounded-xl border-input bg-inset pr-12 focus-visible:ring-0",
                 mode === 'decrypt' && inputType === 'text' && !showDecryptedText && "blur-xs",
                 // Same border language as the encrypt-side secret field:
                 // green = decrypted text is a valid BIP-39 seed, red = it is

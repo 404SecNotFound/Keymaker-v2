@@ -313,7 +313,7 @@ export function SharesDialog() {
                   onChange={(e) => setRehearsalPassword(e.target.value)}
                   placeholder="The password, typed again"
                   aria-label="Password to rehearse with"
-                  className="h-10 rounded-xl border-border bg-inset"
+                  className="h-10 rounded-xl border-input bg-inset"
                 />
               ) : null}
               <Textarea
@@ -335,7 +335,7 @@ export function SharesDialog() {
                     .join(" ")
                 }
                 aria-invalid={rehearsalInputRejected ? true : undefined}
-                className="min-h-[72px] rounded-xl border-border bg-inset font-mono text-[0.75rem]"
+                className="min-h-[72px] rounded-xl border-input bg-inset font-mono text-[0.75rem]"
               />
               {rehearsalInputRejected && (
                 <p
