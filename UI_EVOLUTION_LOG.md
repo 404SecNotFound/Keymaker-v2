@@ -754,7 +754,19 @@ skipped**. `test:palette` and `test:icons` pass.
   entrances and a strip scroll still moving at 50 ms, so the check can bite.
 - Change: a guard test for the sequence.
 
+### Round 48, verified (investigation). Rapid input
+
+- 22 view clicks with no waits (three cycles through all seven, then Tools)
+  end on Tools: one visible panel at opacity 1, no finite animation still
+  running, no page errors.
+- Resizing to 390 x 700, 1440 x 900, 320 x 568 and 844 x 390 with the
+  recovery kit open keeps the dialog inside the viewport each time; Escape
+  then leaves no dialog, `pointer-events: auto` and focus on the opener. No
+  defect found.
+- Change: a guard test for the rapid switching.
+
 ### Next
 
-Round 48. Rapid input: switching views faster than the transitions,
-resizing with a dialog open.
+Round 49. Broad regression of the non-browser suites (crypto, KEYM,
+conformance, recovery docs, wordlist, release notes), since these rounds
+touched shared components.

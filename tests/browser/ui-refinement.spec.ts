@@ -774,3 +774,15 @@ test("round 47: under reduced motion nothing these rounds touched animates longe
   await expect(page.getByTestId("seal-receipt")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __long: string[] }).__long)).toEqual([]);
 });
+
+test("round 48: switching views faster than the transitions ends on the last one, settled", async ({ page }) => {
+  const views = ["Decrypt", "Recovery", "Audio", "Tools", "Docs", "Workspace", "Encrypt"];
+  const boxes = new Map<string, { x: number; y: number; height: number }>();
+  for (const v of views) boxes.set(v, (await page.getByRole("tab", { name: v, exact: true }).boundingBox())!);
+  for (let round = 0; round < 3; round++) for (const v of views) { const b = boxes.get(v)!; await page.mouse.click(b.x + 20, b.y + b.height / 2); }
+  const tools = boxes.get("Tools")!;
+  await page.mouse.click(tools.x + 20, tools.y + tools.height / 2);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tools");
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll("[role=tabpanel]")]
+    .filter(e => e.getClientRects().length > 0).map(e => getComputedStyle(e).opacity))).toEqual(["1"]);
+});
