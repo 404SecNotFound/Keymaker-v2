@@ -1,0 +1,316 @@
+# Post-quantum release signature (design note)
+
+Status. Draft, not implemented. Nothing in this note changes the container
+format, so `FORMAT-V2-DESIGN.md` and the fixture corpus are untouched.
+
+This note covers two items.
+
+1. **Option 1.** Add a SLH-DSA (FIPS 205) signature over each release's
+   `SHA256SUMS`, next to the existing Sigstore bundle.
+2. **Option 2.** Name the NIST PQC standards in the README's quantum section,
+   so a reader arriving from NIST guidance finds the mapping in one place.
+
+Statements marked **[Unverified]** have not been checked in this repository
+yet. Each one has a step in the execution plan that turns it into a tested fact
+or removes it.
+
+---
+
+## 1. Problem
+
+The container path has no public-key cryptography, and
+`tests/browser/no-asymmetric-crypto.spec.ts` enforces that. The README's
+quantum section already argues that only Grover applies to it, and that
+AES-256 and ChaCha20-Poly1305 survive it.
+
+One part of the project is quantum-exposed. Releases are authenticated by a
+Sigstore bundle over `SHA256SUMS`, and Sigstore signs with ECDSA. A large enough
+quantum computer could forge a signature over a **future** manifest. It cannot
+change what an already-verified signature covered, so there is no
+harvest-now-decrypt-later risk. This is hardening, not an emergency.
+
+## 2. Goal and non-goals
+
+**Goal.** A user who distrusts ECDSA can check a release using a signature
+whose security rests only on SHA-256, with a verifier that is not this
+project's code.
+
+**Non-goals.**
+
+- Replacing Sigstore. The Sigstore bundle and the GitHub build attestation stay
+  exactly as they are. The PQ signature is a third, independent statement.
+- Signing the deployed site. Only tagged releases get the PQ signature (see 6.4).
+- Any change to the container format, the app, or `connect-src 'none'`.
+- ML-KEM, HQC or any recipient mode. ROADMAP.md already defers those.
+
+## 3. Algorithm choice
+
+**SLH-DSA-SHA2-256s**, pure mode (no pre-hash), empty context string.
+
+| Property | Reason |
+|---|---|
+| Hash-based (FIPS 205) | Security reduces to SHA-256. No lattice assumption. This matches the README's "symmetric only" position. |
+| SHA2 rather than SHAKE | SHA-256 is already the project's hash. One fewer primitive to trust. |
+| 256 (category 5) | Matches the AES-256 posture the README defends against Grover. |
+| `s` (small) rather than `f` (fast) | Signing is slow (seconds) but happens once per release, offline. Verification stays fast. A smaller signature is the better trade. |
+
+Sizes, from the FIPS 205 parameter table **[Unverified against the
+implementation]**.
+
+| Parameter set | Public key | Signature |
+|---|---|---|
+| SLH-DSA-SHA2-256s | 64 bytes | 29,792 bytes |
+| SLH-DSA-SHA2-128s (fallback) | 32 bytes | 7,856 bytes |
+
+The fallback is only relevant if a chosen verifier lacks 256s. A 30 KB file
+next to a multi-megabyte tarball does not matter.
+
+**Why not ML-DSA (FIPS 204).** It is smaller and faster, and it is the CNSA 2.0
+choice. It also adds a lattice assumption the project does not otherwise need.
+A once-per-release signature does not need ML-DSA's speed. If a future
+requirement names CNSA 2.0 explicitly, ML-DSA-87 can be added beside SLH-DSA
+without changing anything in this design.
+
+## 4. Key custody
+
+This is the main cost and the main decision.
+
+Sigstore is keyless. The trust anchor is the workflow identity
+`release.yml@refs/tags/vX.Y.Z`. SLH-DSA has no keyless equivalent, so a
+long-lived private key has to exist somewhere.
+
+| Option | Verdict |
+|---|---|
+| A. Key held offline by the owner. Signed by hand after CI publishes. | **Chosen.** The key never touches CI, a runner or a GitHub secret. |
+| B. Key stored as a GitHub Actions secret. | Rejected. Anyone who can change a workflow on `main` could sign or read the key. That is weaker than the keyless identity it sits beside. |
+| C. Hardware token. | Not available. No common HSM or token supports SLH-DSA today **[Unverified]**. Revisit later. |
+
+### 4.1 Generation and storage
+
+- Generated once, on an offline machine, with the verifier in 5.1.
+- The private key is stored as a **Keymaker container** (Argon2id, AES+ChaCha
+  chained) on two offline media in two locations. The project's own threat
+  model already covers that storage, so it adds nothing new to trust.
+- The public key is committed as `keys/release-slhdsa-sha2-256s.pub.pem`.
+
+### 4.2 Distribution of the public key
+
+A key committed to the repository proves nothing on its own, because anyone who
+controls the repository can replace it. The anchor is the key's
+**fingerprint**, defined as the SHA-256 of the DER `SubjectPublicKeyInfo`. It
+is published in several places that would all need to be changed at once.
+
+1. `docs/VERIFYING.md` and the README.
+2. Every release's notes, through `scripts/release-notes.mjs`.
+3. The commit that introduces the key. Git history makes a later swap visible.
+4. One place outside GitHub that the owner controls (to be chosen in step P0.3).
+
+### 4.3 Rotation and compromise
+
+- **Rotation** means a new key whose introducing commit is signed by the old
+  key, with a statement covering both fingerprints.
+- **Compromise** means a statement in `SECURITY.md`, the old fingerprint marked
+  revoked in `docs/VERIFYING.md`, and the next release signed by a new key.
+  There is no automatic revocation. This is the same limit any offline key has,
+  and the document must say so plainly.
+
+## 5. Verification
+
+### 5.1 Primary verifier (not this project's code)
+
+OpenSSL 3.5 or later **[Unverified: SLH-DSA support, exact algorithm name
+and CLI flags]**. Draft command, to be confirmed in step P1.1.
+
+```text
+openssl pkeyutl -verify -rawin \
+  -pubin -inkey release-slhdsa-sha2-256s.pub.pem \
+  -in SHA256SUMS \
+  -sigfile SHA256SUMS.slhdsa
+```
+
+Until P1.1 passes, this block is `text`, not `bash`, so no gate runs it and no
+generator copies it.
+
+Known gap. Ubuntu 24.04 ships OpenSSL 3.0 (this container reports 3.0.13).
+Many users will not have 3.5. The document must say which distributions do,
+and give a container one-liner for everyone else.
+
+### 5.2 Second verifier (cross-check)
+
+`@noble/post-quantum`, from the same author as the `@noble/ciphers` the project
+already depends on **[Unverified: SLH-DSA-SHA2-256s support and the version to
+pin]**. It runs in `scripts/verify-pq-signature.mjs`.
+
+Two independent implementations must agree on accept **and** reject. This is
+the same reasoning as the Python and TypeScript parity gate. Two
+implementations that disagree about rejection is a real defect, even when both
+accept the good case.
+
+### 5.3 What the signature asserts
+
+"The holder of this key approved these exact bytes of `SHA256SUMS`." It does
+**not** assert who built the site or from which commit. Sigstore and the build
+attestation still answer that. `docs/VERIFYING.md` must say this as clearly as
+its existing section on what the Sigstore signature asserts.
+
+## 6. Release flow
+
+### 6.1 Order of events
+
+1. CI cuts the release exactly as today (`release.yml`, unchanged in behaviour).
+2. The owner downloads `SHA256SUMS` from the published release and checks its
+   Sigstore bundle with the documented `cosign` command. **The owner signs only
+   what verified.**
+3. The owner signs offline, producing `SHA256SUMS.slhdsa`.
+4. The owner uploads it with `gh release upload vX.Y.Z SHA256SUMS.slhdsa`.
+   This is additive. The existing publish step's "identical bytes or refuse"
+   rule is not touched, because the asset name is new.
+5. `verify-pq.yml` (new) runs on `release: edited`, on a schedule and on
+   demand. It downloads the assets and runs both verifiers against the pinned
+   fingerprint. It holds `contents: read` only.
+
+### 6.2 Gap window
+
+Between steps 1 and 4, a release has no PQ signature. The release notes say so
+in one line, and `verify-pq.yml` reports "unsigned" as a distinct state from
+"bad signature". An unsigned release older than 7 days fails the scheduled run,
+so it gets noticed.
+
+### 6.3 Back-signing
+
+Existing releases are **not** back-signed by default. Signing an old manifest
+today asserts something about bytes the owner approved long ago, which is only
+honest if the owner re-verifies each one first. Decision deferred to P0.4.
+
+### 6.4 Why not the deployed site
+
+The site redeploys on every merge to `main`. Signing by hand after each deploy
+is not sustainable, and a key in CI was rejected in section 4. Users who want PQ
+assurance verify a tagged release and compare it to the site, which
+`docs/VERIFYING.md` already teaches.
+
+## 7. Gates and negative controls
+
+Every check below must be shown to fail when the thing it tests is removed.
+
+| Gate | Negative control that must fail it |
+|---|---|
+| Both verifiers accept a known-good test vector | Flip one byte of `SHA256SUMS` |
+| Both verifiers reject a wrong key | Sign with a second throwaway key |
+| Both verifiers reject a truncated signature | Drop the last byte |
+| Both verifiers reject a different parameter set | A 128s signature presented as 256s |
+| Fingerprint printed in README, VERIFYING.md and notes is identical | Edit one copy |
+| `release-notes-test.mjs` binds the notes' OpenSSL block to VERIFYING.md | Change one flag on one side |
+| The documented OpenSSL block executes and accepts | Run it against a tampered manifest and require a non-zero exit |
+| `verify-pq.yml` distinguishes unsigned from bad | Upload a corrupt signature to a test release |
+
+Test vectors use a throwaway key committed under `scripts/fixtures/pq/`, never
+the release key. They are append-only, like the KEYM fixtures, with their own
+`SHA256SUMS` line.
+
+## 8. Option 2. README wording
+
+Proposed addition to the README's quantum section, placed after "What would
+change this".
+
+> **How this maps to the NIST post-quantum standards.** ML-KEM (FIPS 203) and
+> HQC are key-encapsulation mechanisms. There is no key exchange in a
+> container, so neither applies, and the recipient-mode condition above is
+> where ML-KEM would enter. ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are
+> signature schemes. There are no signatures in a container either. The one
+> signature this project produces is over each release's `SHA256SUMS`, and
+> that is where SLH-DSA is used (see [docs/VERIFYING.md](docs/VERIFYING.md)).
+> FN-DSA is not used.
+
+The final paragraph of the section ("noted here rather than acted on") changes
+in the same pull request that ships option 1, not before. Until then, option 2
+ships alone with the SLH-DSA sentence reading "is the planned use".
+
+---
+
+## 9. Execution plan
+
+Each phase is one pull request, stacked on the one below, as the house rules
+require for items that touch the same files.
+
+### P0. Decisions (owner, no code)
+
+| # | Decision | Default if not decided |
+|---|---|---|
+| P0.1 | Approve SLH-DSA-SHA2-256s | Approved as written |
+| P0.2 | Approve offline custody (4, option A) | Approved as written |
+| P0.3 | Name the out-of-GitHub fingerprint location | Blocks P4 |
+| P0.4 | Back-sign existing releases or not | Not back-signed |
+
+### P1. Prove the verifiers (removes every [Unverified])
+
+1. Run OpenSSL 3.5+ in a container and confirm the algorithm name, the
+   key-generation command and the exact sign and verify flags. Record the
+   container image digest used.
+2. Pin `@noble/post-quantum` and confirm SLH-DSA-SHA2-256s support.
+3. Generate a throwaway key. Sign with OpenSSL and verify with noble, then the
+   reverse. Both directions must pass.
+4. Confirm the sizes in section 3 against real output.
+5. Update this note. Anything that fails changes the design here first.
+
+Exit criterion. Both directions pass, and all four rejection controls in
+section 7 fail correctly in both verifiers.
+
+### P2. Option 2 (README only)
+
+1. Add the section 8 paragraph using the "planned use" wording.
+2. Run `npm run test:recovery` and `npm run test:release-notes` to confirm
+   nothing that parses the README broke.
+
+Can merge before P1 finishes. It makes no claim P1 could falsify except the
+SLH-DSA sentence, and that sentence says "planned".
+
+### P3. Tooling and tests
+
+1. `scripts/verify-pq-signature.mjs` (noble), taking a manifest, a signature
+   and a public key, and returning a non-zero exit on any failure.
+2. Throwaway-key fixtures under `scripts/fixtures/pq/` with `SHA256SUMS` lines.
+3. `scripts/verify-pq-signature-test.mjs` covering every row of section 7.
+4. A CI job that runs the documented OpenSSL command inside the pinned
+   container against the fixtures, so the command in the documentation is
+   executed, not just copied.
+5. Show every negative control failing, and record the output in the PR body.
+
+### P4. Documentation and release notes
+
+1. New section in `docs/VERIFYING.md` with the OpenSSL block (now `bash`),
+   the fingerprint, what the signature asserts, and the OpenSSL 3.5
+   availability gap.
+2. Extend `scripts/verifying-doc.cjs` and `scripts/release-notes.mjs` to carry
+   the block and the fingerprint. Extend `release-notes-test.mjs` to bind them.
+3. Check the in-app verify page still builds. `verifying-doc.cjs` requires
+   exactly one block per needle, so the new needle must be distinct.
+4. Commit the real public key. This is the introducing commit referred to in
+   section 4.2.
+
+### P5. Release workflow
+
+1. `.github/workflows/verify-pq.yml` with `contents: read` only, triggered on
+   release edits, a schedule and manual dispatch.
+2. One line in the release notes about the gap window.
+3. No change to `release.yml`'s publish step.
+
+### P6. First signed release
+
+1. Owner generates the real key offline and stores it as a Keymaker container.
+2. Cut the next release normally.
+3. Verify with cosign, sign, upload.
+4. Confirm `verify-pq.yml` goes green against the live release.
+5. Update the README's final paragraph and ROADMAP.md.
+
+### Effort and risk
+
+[Inference] P1 to P5 are roughly 3 to 5 working sessions. P6 is under an hour
+of owner time per release after the first.
+
+| Risk | Mitigation |
+|---|---|
+| OpenSSL CLI does not support SLH-DSA as assumed | P1 finds out before any doc changes. Fallback is a different independent verifier, chosen in this note first. |
+| Owner loses the key | Two offline copies. A lost key means rotation, not a broken release, because Sigstore still verifies. |
+| Users never check it | Accepted. It is an additional assurance, not the primary path. |
+| The gap window is forgotten | Scheduled run fails after 7 days unsigned. |
