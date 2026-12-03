@@ -239,6 +239,14 @@ jobs:
       - name: The SLH-DSA cross-check verifier accepts and rejects what it should
         run: npm run test:pq-signature
 
+      # scripts/verify-manifest.mjs checks the manifest signature in the sign
+      # jobs of deploy.yml and release.yml, which no pull request reaches. This
+      # drives its Sigstore policy with verify() stubbed and the pinned
+      # package's own policy code: an exact identity, an exact issuer, and no
+      # DSSE attestation in place of a message signature. No network.
+      - name: The manifest signature check refuses look-alike signers and attestations
+        run: npm run test:verify-manifest-sigstore
+
       # The release notes are generated from docs/VERIFYING.md so that one copy
       # of the verification commands exists rather than two. This is what keeps
       # them from drifting, and it runs on every PR rather than only at release

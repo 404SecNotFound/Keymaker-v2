@@ -689,6 +689,7 @@ npm run test:release-gate         # deploy and release wait for every suite befo
 npm run test:reproduced-manifest  # the sign job refuses a manifest no other runner reproduced
 npm run test:screenshots          # every README and walkthrough screenshot is one width
 npm run test:pq-signature         # the SLH-DSA cross-check verifier accepts and rejects what it should
+npm run test:verify-manifest-sigstore  # the manifest signature check refuses look-alike identities and attestation bundles
 npm run test:pq-statement         # the Python reference for the release statement builds and refuses what it should
 npm run test:pq-parity            # Python and JavaScript emit the same statement bytes and reject the same inputs
 npm run test:readme               # this list covers package.json, and the audit scope below is current
