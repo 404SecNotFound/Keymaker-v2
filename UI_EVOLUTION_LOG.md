@@ -839,8 +839,26 @@ counts.
 
 **Open backlog**
 
-- P3: memoise the inspector and workflow list (Round 33 figures).
 - P3: edge cue on the phone view strip (deferred twice; the clipped label
-  already signals more).
-- Owner decisions: the `#5C626C` field-edge token (Round 35); the guide's
-  "Step n of 5" beside a six-step list (Round 45).
+  already signals more). The owner chose not to take it up.
+
+**Closed after the rounds**
+
+- Owner decisions (2026-12-01): keep the `#5C626C` field-edge token
+  (Round 35); leave the guide's "Step n of 5" beside the six-step list as it
+  is (Round 45).
+- P3 memoisation (Round 33 backlog). Method: re-renders counted through
+  React's DevTools hook on the production build, 1440 x 900, guide off, a
+  fiber with a new props object counted as one re-render. Typing 24
+  characters into the password field: inspector 24 and workflow list 24
+  before; 0 and 1 after (the one is the password step's sentence changing).
+  Five seconds idle: 0 before and after. `ContainerInspector` takes plain
+  `memo`, since its props are already memoised. `WorkflowSteps` compares
+  the steps field by field, because `workflowSteps` returns a new array on
+  every keystroke and plain `memo` would not skip anything. Guard test
+  "round 33 backlog" in `ui-refinement.spec.ts`. Negative controls: without
+  `memo` the inspector re-rendered 35 times for the 35-character password;
+  with plain `memo` on the list it re-rendered 35 times where its markup
+  changed 3 times. Both fail the test. Note on scope: Round 33's long
+  tasks were on view switches under 4x throttling, which are mounts. `memo`
+  does not change mount cost, so those figures are not expected to move.
