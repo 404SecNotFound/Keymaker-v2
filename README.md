@@ -652,6 +652,7 @@ npm run test:browser      # the built export, in a real browser (needs build)
 npm run test:conformance  # cross-test vs the independent Python reference
 npm run test:conformance2 # ...and the same for v2/v3, byte for byte
 npm run test:properties   # both readers on generated inputs, from a printed seed
+npm run test:containers   # both readers on generated and damaged containers, from a printed seed
 npm run test:stress       # the fuzzers and property tests for a set time, from one printed seed
 npm run test:vectors      # both readers against the published vector pack in docs/vectors
 npm run test:keym2        # the Python reference against itself
@@ -691,6 +692,7 @@ npm run test:release-gate         # deploy and release wait for every suite befo
 npm run test:reproduced-manifest  # the sign job refuses a manifest no other runner reproduced
 npm run test:screenshots          # every README and walkthrough screenshot is one width
 npm run test:pq-signature         # the SLH-DSA cross-check verifier accepts and rejects what it should
+npm run test:verify-manifest-sigstore  # the manifest signature check refuses look-alike identities and attestation bundles
 npm run test:pq-statement         # the Python reference for the release statement builds and refuses what it should
 npm run test:pq-parity            # Python and JavaScript emit the same statement bytes and reject the same inputs
 npm run test:readme               # this list covers package.json, and the audit scope below is current
@@ -759,7 +761,7 @@ npm run test:stress -- --seed 12345 --duration 30m   # a seed and a time you cho
 
 It needs Node.js 22.22.2 or newer and Python 3.10 or newer.
 
-The run first prints its seed. It then runs the three fuzzers (`npm run test:fuzz`, `npm run test:fuzz2` and `npm run test:fuzz3`) and the property tests (`npm run test:properties`) once in full, the same checks CI runs, and spends the rest of the time on fresh rounds of generated inputs drawn from that seed. Before any of that it checks that the same seed gives the same inputs and that a different seed gives different ones. The fuzzers hand damaged containers, armor, shares and paper parts to the app's own code and check that each one is refused cleanly and quickly, or opens to exactly what was sealed. The property tests give the same generated text to the app's code and to the separate Python reference in `reference/keym2.py`, and check that the two give the same answer, and the answer the format document requires.
+The run first prints its seed. It then runs the three fuzzers (`npm run test:fuzz`, `npm run test:fuzz2` and `npm run test:fuzz3`), the property tests (`npm run test:properties`) and the container differential (`npm run test:containers`) once in full, the same checks CI runs, and spends the rest of the time on fresh rounds of generated inputs drawn from that seed. Before any of that it checks that the same seed gives the same inputs and that a different seed gives different ones. The fuzzers hand damaged containers, armor, shares and paper parts to the app's own code and check that each one is refused cleanly and quickly, or opens to exactly what was sealed. The property tests give the same generated text to the app's code and to the separate Python reference in `reference/keym2.py`, and check that the two give the same answer, and the answer the format document requires. The container differential does the same with whole containers. It writes real ones, damages them, and gives each to both readers.
 
 A run ends with one line that says PASS or FAIL, and exits with status 0 on a pass and 1 on a failure. If anything fails, it prints a command that replays exactly the inputs that failed, with the seed in it. Please send that command, the commit you tested and the output. If it could be a security problem, report it privately as described in [SECURITY.md](SECURITY.md). Otherwise open an issue.
 

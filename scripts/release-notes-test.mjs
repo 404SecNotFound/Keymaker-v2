@@ -20,7 +20,9 @@
  * Runs with no dependencies installed and no network, like the wordlist check,
  * so it can sit in the cheap CI job.
  */
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { composeNotes, readSources, writtenFormatVersion } from './release-notes.mjs';
@@ -315,6 +317,33 @@ check(
   extractorRefused,
   'it returned a version from a source that does not declare one'
 );
+
+// Node reports import.meta.url by the real path and process.argv[1] by the
+// path given. release.yml runs the generator once with its output discarded,
+// as a check that it does not refuse: a generator that exits 0 having done
+// nothing would pass that check. Started through a symlink it must still run.
+{
+  const work = mkdtempSync(join(tmpdir(), 'release-notes-test-'));
+  try {
+    const cli = join(ROOT, 'scripts', 'release-notes.mjs');
+    const link = join(work, 'linked-release-notes.mjs');
+    symlinkSync(cli, link);
+    const direct = spawnSync(process.execPath, [cli], { encoding: 'utf8' });
+    const viaLink = spawnSync(process.execPath, [link], { encoding: 'utf8' });
+    check(
+      'started directly with no arguments, the generator prints its usage and exits 2',
+      direct.status === 2 && direct.stderr.startsWith('usage: release-notes.mjs'),
+      `exit ${direct.status}, stderr ${JSON.stringify(direct.stderr.slice(0, 80))}`
+    );
+    check(
+      'started through a symlink, the generator still runs rather than exiting 0 having done nothing',
+      viaLink.status === 2 && viaLink.stderr.startsWith('usage: release-notes.mjs') && viaLink.stdout === '',
+      `exit ${viaLink.status}, stdout ${JSON.stringify(viaLink.stdout.slice(0, 80))}, stderr ${JSON.stringify(viaLink.stderr.slice(0, 80))}`
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
 
 console.log();
 if (failures > 0) {

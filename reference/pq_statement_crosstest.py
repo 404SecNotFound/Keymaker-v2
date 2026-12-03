@@ -873,6 +873,23 @@ try:
             return ("B", r[1]) if r[0] == 0 else ("F", f"exit {r[0]}: {r[2][0][:80]}")
         rows.append((f"CLI repository {repo!r}", repr(repo), to_outcome2(py), to_outcome2(js), ("B", want)))
     judge("writer bytes: both CLIs accept a valid repository that begins with a hyphen", rows)
+
+    # Node reports the main module by its real path and argv[1] by the path it
+    # was given. A script that compares the two without resolving links exits 0
+    # with no output when started through a symlink, and an empty statement
+    # with exit 0 looks like a statement. Started that way it must still build
+    # the same bytes and still refuse.
+    link = tmp / "linked-pq-statement.mjs"
+    link.symlink_to(JS_PATH)
+    mpath, tpath, msha, tsha = file_pairs[0]
+    flags = ["--repository", REPO, "--tag", TAG, "--commit", COMMIT, "--manifest", str(mpath), "--tarball", str(tpath)]
+    built = run_cli([NODE, str(link), "build"] + flags)
+    want = template((REPO, TAG, COMMIT, msha, tsha))
+    report("JS CLI through a symlink: builds the same statement bytes",
+           built[0] == 0 and built[1] == want, [f"exit {built[0]}, {len(built[1])} bytes on stdout, stderr {built[2][0][:80]!r}"])
+    bare = run_cli([NODE, str(link)])
+    report("JS CLI through a symlink: no subcommand is still a usage error (exit 2, empty stdout)",
+           bare[0] == 2 and bare[1] == b"" and "usage" in bare[2][0], [f"exit {bare[0]}, {len(bare[1])} bytes on stdout, stderr {bare[2][0][:80]!r}"])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
