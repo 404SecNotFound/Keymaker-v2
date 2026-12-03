@@ -37,7 +37,8 @@ import ts from "typescript";
  *     Falcon, X-Wing, hybrids), the WebCrypto and Node key-pair entry points
  *     and key formats, and the libraries that provide them.
  *  4. The built output (`out/` JS chunks, the workers and the shipped Python
- *     decryptor) is scanned for markers that survive minification.
+ *     decryptor) is scanned for markers that survive minification. The Python
+ *     files are scanned for asymmetric imports and calls.
  *  5. `@noble/curves` and `@noble/post-quantum` stay out of the production
  *     dependency closure, computed by walking package-lock.json from the
  *     production dependencies. `@noble/post-quantum` is a devDependency on
@@ -68,6 +69,11 @@ import ts from "typescript";
  *    the RSC payload; JS chunks are scanned).
  *  - A stale `out/`: the bundle check reads whatever `npm run build` last
  *    produced. Run it after a build of the tree under test, as CI does.
+ *  - Hand-written JavaScript under `public/` and any WebAssembly file. Neither
+ *    is in the import graph. The bundle scan reads `.js` files in `out/` and
+ *    does not read `.wasm`.
+ *  - A module under src/ that nothing imports is not scanned. It fails the
+ *    graph test instead, so it cannot sit there unnoticed.
  */
 
 const ROOT = process.cwd();
@@ -265,10 +271,45 @@ function buildGraph(): Graph {
     const sf = parse(file);
     g.modules.set(file, sf);
 
-    // preProcessFile sees static imports, `export ... from`, `import()` and
-    // `require()`, and ignores anything inside comments or string literals.
-    const { importedFiles } = ts.preProcessFile(sf.text, true, true);
-    for (const { fileName: spec } of importedFiles) {
+    // Specifiers come from the AST, not ts.preProcessFile. That scanner does
+    // not report `export * as ns from "..."`, and a backtick inside a regex
+    // literal (`= /`/g`) desynchronises it until the next backtick, so an
+    // `import()` in between is silently dropped.
+    const specs: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+        specs.push(node.moduleSpecifier.text);
+      } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteralLike(node.moduleReference.expression)) {
+        specs.push(node.moduleReference.expression.text);
+      } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+        specs.push(node.argument.literal.text);
+      }
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression;
+        const isImport = callee.kind === ts.SyntaxKind.ImportKeyword;
+        const isRequire = ts.isIdentifier(callee) && callee.text === "require";
+        if (isImport || isRequire) {
+          const arg = node.arguments[0];
+          if (arg && ts.isStringLiteralLike(arg)) specs.push(arg.text);
+          else g.nonLiteral.push(`${rel(file)}: ${node.getText(sf).slice(0, 80)}`);
+        }
+        if (ts.isIdentifier(callee) && callee.text === "importScripts") {
+          g.workers.push(`${rel(file)}: ${node.getText(sf).slice(0, 80)}`);
+        }
+      }
+      // `new Worker`, and `new globalThis.Worker` / `new window.Worker`.
+      const ctor = ts.isNewExpression(node) ? node.expression : undefined;
+      const ctorName = ctor && (ts.isIdentifier(ctor) ? ctor.text : ts.isPropertyAccessExpression(ctor) ? ctor.name.text : "");
+      if (ctor && ctorName && /^(Shared)?Worker$/.test(ctorName)) {
+        const script = ((node as ts.NewExpression).arguments?.[0]?.getText(sf) ?? "").match(WORKER_SCRIPT)?.[1];
+        const entry = script ? join(LIB, `${script}.ts`) : null;
+        if (entry && existsSync(entry)) queue.push(entry);
+        else g.workers.push(`${rel(file)}: ${node.getText(sf).slice(0, 80)}`);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    for (const spec of specs) {
       if (spec.startsWith(".") || spec.startsWith("@/")) {
         const target = resolveRelative(file, spec);
         if (target && CODE_FILE.test(target)) queue.push(target);
@@ -277,30 +318,6 @@ function buildGraph(): Graph {
         g.bare.push({ from: rel(file), spec });
       }
     }
-
-    // An import or worker the resolver cannot follow is a hole in the graph,
-    // so it fails rather than being skipped.
-    const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node)) {
-        const callee = node.expression;
-        const isImport = callee.kind === ts.SyntaxKind.ImportKeyword;
-        const isRequire = ts.isIdentifier(callee) && callee.text === "require";
-        if ((isImport || isRequire) && !(node.arguments[0] && ts.isStringLiteralLike(node.arguments[0]))) {
-          g.nonLiteral.push(`${rel(file)}: ${node.getText(sf).slice(0, 80)}`);
-        }
-        if (ts.isIdentifier(callee) && callee.text === "importScripts") {
-          g.workers.push(`${rel(file)}: ${node.getText(sf).slice(0, 80)}`);
-        }
-      }
-      if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && /^(Shared)?Worker$/.test(node.expression.text)) {
-        const script = (node.arguments?.[0]?.getText(sf) ?? "").match(WORKER_SCRIPT)?.[1];
-        const entry = script ? join(LIB, `${script}.ts`) : null;
-        if (entry && existsSync(entry)) queue.push(entry);
-        else g.workers.push(`${rel(file)}: ${node.getText(sf).slice(0, 80)}`);
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
   }
   return g;
 }
@@ -345,6 +362,12 @@ test("the scanned module set is derived from the app's import graph and is resol
   expect(g.roots.length, "no Next.js route files found under src/app; the graph has no entry point").toBeGreaterThan(0);
   const floorMissing = MUST_REACH.filter((f) => !g.modules.has(join(LIB, f)));
   expect(floorMissing, "the derived graph lost a container-path module; the resolver or an entry point is broken").toEqual([]);
+
+  // Every module under src/ must be reached. A file the walk misses (an entry
+  // point outside src/app such as instrumentation-client.ts, a worker built by
+  // a script, or an import form the walk cannot see) is a hole, not dead code.
+  const orphans = walk(SRC, (p) => CODE_FILE.test(p) && !p.endsWith(".d.ts")).filter((p) => !g.modules.has(p)).map(rel);
+  expect(orphans, "a module under src/ is not reached by the import graph, so it is not scanned; add its entry point").toEqual([]);
 
   expect(g.unresolved, "an import in the app graph does not resolve to a file, so it would go unscanned").toEqual([]);
   expect(g.nonLiteral, "a dynamic import or require with a non-literal specifier cannot be followed; use a string literal").toEqual([]);
@@ -454,7 +477,11 @@ const NOBLE_MARKERS: { pkg: string; file: string; marker: string }[] = [
 
 /** Imports a shipped Python decryptor must never make. */
 const PY_ASYMMETRIC_IMPORT =
-  /^\s*(from|import)\s+[^\n]*(asymmetric|\bnacl\b|\becdsa\b|PublicKey|x25519|ed25519|x448|ed448|\brsa\b|\bpqcrypto\b|\boqs\b|kyber|load_pem_public_key|load_der_public_key)/im;
+  /^\s*(from|import)\s+[^\n]*(asymmetric|\bnacl\b|\becdsa\b|PublicKey|x25519|ed25519|x448|ed448|\brsa\b|\bpqcrypto\b|\boqs\b|kyber|load_pem_public_key|load_der_public_key|\bserialization\b|load_(pem|der|ssh)_private_key)/im;
+
+/** Asymmetric calls anywhere in a shipped Python decryptor. `priv.exchange(pub)` needs no asymmetric import. */
+const PY_ASYMMETRIC_CALL =
+  /\.exchange\(|\bload_(pem|der|ssh)_(private|public)_key\b|\.(generate_private_key|from_private_bytes|from_public_bytes)\(|\bpadding\.OAEP\b|\bec\.ECDH\(/;
 
 test("no public-key cryptography markers in the built output", () => {
   // Same directory playwright.config.ts serves (`static-server.mjs out ...`),
@@ -462,7 +489,7 @@ test("no public-key cryptography markers in the built output", () => {
   const outDir = resolve(ROOT, "out");
   const chunksDir = join(outDir, "_next", "static", "chunks");
   const workerSrc = resolve(ROOT, "public", "crypto-worker.js");
-  expect(existsSync(chunksDir), `${rel(chunksDir)} is missing: run \`npm run build\` (no base path) before this suite`).toBe(true);
+  expect(existsSync(chunksDir), `${rel(chunksDir)} is missing: run \`npm run build\` before this suite`).toBe(true);
   expect(existsSync(workerSrc), `${rel(workerSrc)} is missing: run \`npm run build\` before this suite`).toBe(true);
 
   for (const m of NOBLE_MARKERS) {
@@ -493,8 +520,11 @@ test("no public-key cryptography markers in the built output", () => {
   const pyFiles = walk(outDir, (p) => p.endsWith(".py"));
   expect(pyFiles.length, "out/ ships no Python decryptor; the recovery kit step did not run").toBeGreaterThan(0);
   for (const file of pyFiles) {
-    const m = readFileSync(file, "utf8").match(PY_ASYMMETRIC_IMPORT);
+    const py = readFileSync(file, "utf8");
+    const m = py.match(PY_ASYMMETRIC_IMPORT);
     if (m) hits.push(`${rel(file)}: python import "${m[0].trim()}"`);
+    const c = py.match(PY_ASYMMETRIC_CALL);
+    if (c) hits.push(`${rel(file)}: python call "${c[0]}"`);
   }
 
   expect(hits, "public-key cryptography reached the built output").toEqual([]);
@@ -505,6 +535,7 @@ test("no public-key cryptography markers in the built output", () => {
 // ---------------------------------------------------------------------------
 
 type LockEntry = {
+  name?: string; // set for an `npm:` alias: the real package name
   dev?: boolean;
   devOptional?: boolean;
   link?: boolean;
@@ -576,7 +607,9 @@ test("@noble/curves and @noble/post-quantum stay out of the production dependenc
   expect(closure.size, "the production closure is empty, so this check would pass by walking nothing").toBeGreaterThan(10);
 
   // Both sources are asked: the walk, and npm's own flag on the entry.
-  const isForbidden = (path: string) => FORBIDDEN_PACKAGES.some((name) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`));
+  // By the entry's real name: an `npm:` alias installs at node_modules/<alias>.
+  const realName = (path: string) => packages[path]?.name ?? path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+  const isForbidden = (path: string) => FORBIDDEN_PACKAGES.includes(realName(path));
   for (const path of closure) {
     if (isForbidden(path)) problems.push(`package-lock.json ${path}: in the production closure`);
   }
