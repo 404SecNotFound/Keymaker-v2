@@ -55,6 +55,24 @@ Use the password, or the recovery shares. Keymaker refuses to write a container
 that a passkey is the only way into, precisely so that this paragraph always has
 something to point you at.
 
+**If you are choosing a passkey for a backup that has to last,** treat its slot
+as a convenience and never as the way back in. What the slot stores comes from a
+secret the authenticator returns. How that secret is protected between the
+browser and the authenticator, and inside Apple, Google or Microsoft passkey
+sync, depends on the platform. This project has not verified those channels, and
+to our knowledge they use classical key agreement. That is not a claim that they
+are exposed and not a claim that they are fine. It is unchecked. For a backup you
+want to open in many years, prefer a roaming hardware security key over USB or
+NFC, whose secret does not pass through a sync service, and keep a passphrase
+slot or recovery shares beside it. Not every key supports the WebAuthn PRF
+extension Keymaker needs. Enrolment fails with a message if yours does not.
+
+The refusal above matters here too. It guarantees a way in that does not depend
+on the passkey, so you can lose the key, or stop trusting it, without losing the
+backup. It does not make the passkey slot harder to open for someone who holds
+both the file and the key's secret. That rule is in
+[FORMAT-V2-DESIGN.md](FORMAT-V2-DESIGN.md), section 4.7.
+
 ---
 
 ## Step 1 — Install the two libraries
@@ -337,6 +355,57 @@ vanished, the specification is enough to write a third.
 This is the property that matters for a backup you may not open for a decade:
 your data depends on a **documented format**, not on a particular program
 continuing to exist.
+
+## Check a download against a hash you wrote down
+
+Your backup does not need this section. It is for the day you fetch `keym2.py`
+or a Keymaker release from somewhere and want to know it is the one that was
+published.
+
+Releases are signed with Sigstore ([VERIFYING.md](VERIFYING.md)), and those
+signatures use elliptic-curve cryptography that a large enough quantum computer
+could one day forge, including over altered files presented as an old release.
+Someone verifying that release for the first time, years from now, could be
+shown a forgery that passes. A hash you wrote down earlier is not a signature,
+so no break in signatures can change it.
+
+**Do this once, now.** Verify a release as VERIFYING.md describes. Then, in the
+folder that holds the `SHA256SUMS` you verified, run:
+
+```bash
+sha256sum SHA256SUMS
+```
+
+It prints one line. That line is 64 hex digits, two spaces, then `SHA256SUMS`. Copy that line
+exactly onto your printed copy of this page, or onto a card kept with the recovery
+kit.
+
+**Later, before you trust a `SHA256SUMS`.** Type the line you recorded into a file
+called `anchor.txt` beside the downloaded one, and run:
+
+```bash
+sha256sum -c anchor.txt
+```
+
+`SHA256SUMS: OK` means it is the file you verified. Anything else, a `FAILED`
+line, a warning or an error, means stop. Do not use anything checked against it.
+A mistyped record fails the same way, so check your typing before you suspect
+the file. Only after `OK` is `sha256sum -c SHA256SUMS` over the downloaded files
+worth running. On macOS, which has no `sha256sum`, use `shasum -a 256` in both
+commands.
+
+What this does not do:
+
+- It only helps for a release you verified yourself before you wrote the hash
+  down. A hash of a file you never verified records only what you happened to
+  have.
+- It protects nothing if the record itself can be replaced. Keep it on paper, in
+  more than one place, where someone who can alter your downloads cannot also
+  reach it.
+- It says this is the file you verified, not that the release is good. It names
+  one release, so a newer one needs its own verification and its own line. The
+  check rests on SHA-256 preimage resistance, which quantum search reduces but
+  does not break.
 
 ---
 

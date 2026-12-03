@@ -38,9 +38,11 @@ of v2, none of which any other suite could have noticed:
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
 import os
 import shlex
+import shutil
 import stat
 import struct
 import subprocess
@@ -792,10 +794,18 @@ def recovery_commands() -> None:
     ]
 
     identify, decrypt, shares, joins, audio, unknown = [], [], [], [], [], []
+    anchor_record, anchor_check = [], []
     for c in commands:
         argv = shlex.split(c, comments=True)
         if argv[:1] == ["pip"]:
             print(f"  skip {c}  (needs a package index; the libraries are a prerequisite, not a step)")
+        # The hash anchor. Run by hash_anchor() against a manifest built there,
+        # not here, because it needs a SHA256SUMS in the directory and a
+        # tampered one to fail on.
+        elif argv[:1] == ["sha256sum"] and "-c" in argv:
+            anchor_check.append(c)
+        elif argv[:1] == ["sha256sum"]:
+            anchor_record.append(c)
         # First, because an audio line is also an `inspect` or a `decrypt`, and
         # it is for a carrier rather than for a version.
         elif argv[:1] == ["python3"] and CARRIER in argv:
@@ -827,6 +837,7 @@ def recovery_commands() -> None:
         check(any(verb in shlex.split(c, comments=True) for c in audio),
               f"the page carries a sound-file `{verb}` line")
     check(len(joins) >= 1, "the page carries a join command for strips that carry the backup")
+    hash_anchor(anchor_record, anchor_check, doc)
 
     # "Add `--key-file mykey.bin` if step 3 reported one was required."
     m = re.search(r"Add `(--key-file [^`]+)`", doc)
@@ -1052,6 +1063,148 @@ def recovery_commands() -> None:
             check(re.search(r"KMSHARE2:[0-9A-Z]{4}-[0-9A-Z]{4}-`", doc) is not None
                   and "`set code`" in doc,
                   "the page shows a set code and names inspect's `set code` line")
+
+
+# ----------------------------------------------------------------------------
+# docs/RECOVERY.md: the hash anchor, executed
+# ----------------------------------------------------------------------------
+
+# The ways a SHA256SUMS can be wrong, as bytes in and bytes out. Module level so
+# a negative control can empty it and watch the checks that depend on it fail.
+# The last one is the dangerous one and the reason the anchor exists: it is
+# applied *and* its files are altered to match, so it is internally consistent.
+ANCHOR_TAMPERS = [
+    ("one hex digit of one hash changed",
+     lambda b: (b"1" if b[:1] == b"0" else b"0") + b[1:]),
+    ("a line appended", lambda b: b + b"0" * 64 + b"  recovery/extra.py\n"),
+    ("a line removed", lambda b: b.split(b"\n", 1)[1]),
+]
+
+
+def hash_anchor(record: list[str], check_cmds: list[str], doc: str) -> None:
+    """
+    The page's hash anchor: write down `sha256sum SHA256SUMS`, later put that
+    line in anchor.txt and run `sha256sum -c anchor.txt`.
+
+    The page's own two lines are what run here, against a SHA256SUMS shaped like
+    the real one (a path per line, two spaces, 64 hex digits) over the real
+    recovery scripts. Three things are asserted, none of them an exit code alone:
+
+      - the recorded line is exactly the SHA-256 of the file, computed here
+        independently with hashlib rather than by the tool being tested;
+      - the check says `SHA256SUMS: OK` on the file that was recorded;
+      - the check *fails loudly* on a tampered file: non-zero, a `FAILED` line on
+        stdout, and no `OK`. A compare that exited non-zero but said nothing, or
+        said `OK` first, would be a poor thing to hand someone under stress.
+
+    The last tamper is a manifest rebuilt to agree with altered files. `sha256sum
+    -c SHA256SUMS` passes on it, which is the point of the whole section: that
+    check cannot see a forged manifest, and only a hash written down earlier can.
+    """
+    print("\ndocs/RECOVERY.md: the hash anchor, executed:")
+    check(len(record) == 1, "the page carries exactly one command that records the hash",
+          f"{len(record)} found: {record}")
+    check(len(check_cmds) == 1, "the page carries exactly one command that checks the hash",
+          f"{len(check_cmds)} found: {check_cmds}")
+    if len(record) != 1 or len(check_cmds) != 1:
+        return
+    record_cmd, check_cmd = record[0], check_cmds[0]
+    if shutil.which("sha256sum") is None:
+        check(False, "sha256sum is installed, which the page's commands need",
+              "install coreutils; the page names no other tool")
+        return
+
+    def manifest_for(root: Path) -> bytes:
+        names = sorted(f"recovery/{n}" for n in ("keym.py", "keym2.py"))
+        return "".join(f"{hashlib.sha256((root / n).read_bytes()).hexdigest()}  {n}\n"
+                       for n in names).encode()
+
+    def verdict(r: subprocess.CompletedProcess) -> bool:
+        """Failed, said so on stdout, and did not also say OK."""
+        return r.returncode != 0 and "FAILED" in r.stdout and "OK" not in r.stdout
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        (tmp / "recovery").mkdir()
+        for name in ("keym.py", "keym2.py"):
+            (tmp / "recovery" / name).write_bytes((ROOT / "reference" / name).read_bytes())
+        sums, anchor = tmp / "SHA256SUMS", tmp / "anchor.txt"
+        genuine = manifest_for(tmp)
+        sums.write_bytes(genuine)
+
+        want = f"{hashlib.sha256(genuine).hexdigest()}  SHA256SUMS\n"
+        r = run_doc_command(record_cmd, tmp, stdin="")
+        check(r.returncode == 0 and r.stdout == want,
+              f"`{record_cmd}` prints the SHA-256 of the file, in the form the check reads",
+              f"got {r.stdout!r}, want {want!r}; {r.stderr.strip()[:120]}")
+        # What the person writes on paper and types back later.
+        anchor.write_text(r.stdout)
+
+        r = run_doc_command(check_cmd, tmp, stdin="")
+        check(r.returncode == 0 and r.stdout.strip() == "SHA256SUMS: OK",
+              f"`{check_cmd}` says SHA256SUMS: OK on the file that was recorded",
+              (r.stdout + r.stderr).strip()[:160])
+        check("SHA256SUMS: OK" in doc and "FAILED" in doc,
+              "the page quotes the words the check prints for a match and for a mismatch")
+        r = run_doc_command("sha256sum -c SHA256SUMS", tmp, stdin="")
+        check(r.returncode == 0, "and then the manifest's own check over the files passes",
+              (r.stdout + r.stderr).strip()[:160])
+
+        for what, mutate in ANCHOR_TAMPERS:
+            sums.write_bytes(mutate(genuine))
+            r = run_doc_command(check_cmd, tmp, stdin="")
+            check(verdict(r), f"tampered SHA256SUMS ({what}) fails loudly",
+                  f"exit {r.returncode}; stdout {r.stdout.strip()[:100]!r}")
+        check(len(ANCHOR_TAMPERS) >= 3, "the tamper list has not been emptied")
+
+        # A forger who rewrites a script *and* the manifest that vouches for it.
+        (tmp / "recovery" / "keym2.py").write_bytes(b"# altered\n")
+        forged = manifest_for(tmp)
+        sums.write_bytes(forged)
+        r = run_doc_command("sha256sum -c SHA256SUMS", tmp, stdin="")
+        check(r.returncode == 0,
+              "a self-consistent forged manifest passes the manifest's own check",
+              "this is what makes the anchor necessary; if it fails, the control is wrong")
+        r = run_doc_command(check_cmd, tmp, stdin="")
+        check(verdict(r), "but the recorded hash rejects it, loudly",
+              f"exit {r.returncode}; stdout {r.stdout.strip()[:100]!r}")
+
+        # Mistakes in the record itself: a typo, and a digit dropped while
+        # copying. Both must fail rather than pass. (A single space where the
+        # page shows two was tried here and does pass, because GNU sha256sum
+        # reads either. That is harmless: it still compares the same hash.)
+        sums.write_bytes(genuine)
+        line = anchor.read_text()
+        flipped = ("1" if line[0] == "0" else "0") + line[1:]
+        for what, text in (("a mistyped digit", flipped),
+                           ("a digit missing", line[1:])):
+            anchor.write_text(text)
+            r = run_doc_command(check_cmd, tmp, stdin="")
+            check(r.returncode != 0 and "OK" not in r.stdout,
+                  f"a record with {what} does not pass", f"exit {r.returncode}; {r.stdout.strip()[:100]!r}")
+        anchor.write_text(line)
+        sums.unlink()
+        r = run_doc_command(check_cmd, tmp, stdin="")
+        check(r.returncode != 0 and "OK" not in r.stdout,
+              "a missing SHA256SUMS does not pass", f"exit {r.returncode}; {r.stdout.strip()[:100]!r}")
+        sums.write_bytes(genuine)
+
+        # "On macOS ... use shasum -a 256 in both commands." Only if it is here.
+        if shutil.which("shasum"):
+            sha = lambda *a: subprocess.run(["shasum", "-a", "256", *a], capture_output=True,
+                                            text=True, cwd=tmp)
+            r = sha("SHA256SUMS")
+            check(r.returncode == 0 and r.stdout == want, "shasum -a 256 records the same line",
+                  r.stdout.strip()[:120])
+            r = sha("-c", "anchor.txt")
+            check(r.returncode == 0 and "SHA256SUMS: OK" in r.stdout, "shasum -a 256 -c accepts it",
+                  (r.stdout + r.stderr).strip()[:120])
+            sums.write_bytes(forged)
+            r = sha("-c", "anchor.txt")
+            check(verdict(r), "and shasum -a 256 -c rejects the forged manifest loudly",
+                  f"exit {r.returncode}; {r.stdout.strip()[:100]!r}")
+        else:
+            print("  skip shasum check  (no shasum here; the macOS sentence on the page is untested)")
 
 
 # ----------------------------------------------------------------------------
