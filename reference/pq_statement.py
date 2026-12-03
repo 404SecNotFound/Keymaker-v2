@@ -25,23 +25,30 @@ Command line:
     pq_statement.py build --repository R --tag T --commit C --manifest PATH --tarball PATH
     pq_statement.py check STATEMENT [--tag T] [--repository R] [--manifest PATH] [--tarball PATH]
 
+Flags are read exactly as scripts/pq-statement.mjs reads them: each flag is
+followed by its value as the next argument, and that argument is the value
+whatever it looks like, so a repository such as `-owner/name` (valid under
+11.1) works. The `--flag=value` form, abbreviations and a flag given twice are
+usage errors. For `check`, STATEMENT comes first.
+
 THIS TOOL VERIFIES NO SIGNATURE. `check` reads a statement and compares its
 fields with what it is given. A statement that nobody has verified a signature
 over proves nothing: anyone can write a file that parses. Verify the signature
 first (docs/PQ-RELEASE-SIGNATURE.md section 11.4), then use this to read what
-the signature covers.
+the signature covers. `check` says so on stderr every time it runs.
 
 Exit status: 0 success, 1 a given comparison failed (check only), 2 malformed
-statement, invalid input, or an unreadable file.
+statement, invalid input, a usage error, or a file that cannot be read or
+written.
 """
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import re
 import sys
-from typing import Dict, List, Optional
+from types import SimpleNamespace
+from typing import Dict, List, Optional, Tuple
 
 LABEL = "keymaker release statement v1"
 
@@ -111,7 +118,9 @@ def _validate_hex(name: str, value: str) -> None:
 
 
 def _validate_field(name: str, value: object) -> None:
-    if not isinstance(value, str):
+    # Exactly str: a subclass could validate as one value and format as
+    # another, and the writer would then emit bytes it never checked.
+    if type(value) is not str:
         raise StatementError(f"type rule: {name} must be a string")
     if value == "":
         raise StatementError(f"empty value rule: {name} is empty")
@@ -254,7 +263,12 @@ def _sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
-def _cmd_build(args: argparse.Namespace) -> int:
+NO_SIGNATURE_WARNING = (
+    "warning: no signature verified; these fields are only what the file says"
+)
+
+
+def _cmd_build(args: SimpleNamespace) -> int:
     statement = build_statement(
         args.repository,
         args.tag,
@@ -262,12 +276,21 @@ def _cmd_build(args: argparse.Namespace) -> int:
         _sha256_file(args.manifest),
         _sha256_file(args.tarball),
     )
-    sys.stdout.buffer.write(statement)
-    sys.stdout.buffer.flush()
+    try:
+        sys.stdout.buffer.write(statement)
+        sys.stdout.buffer.flush()
+    except (OSError, AttributeError) as e:
+        # AttributeError: stdout is closed (sys.stdout is None). Dropping
+        # sys.stdout stops the interpreter retrying the flush at exit, which
+        # would turn exit status 2 into 120.
+        sys.stdout = None  # type: ignore[assignment]
+        raise StatementError(
+            f"cannot write the statement to stdout: {e}"
+        ) from None
     return 0
 
 
-def _cmd_check(args: argparse.Namespace) -> int:
+def _cmd_check(args: SimpleNamespace) -> int:
     try:
         with open(args.statement, "rb") as f:
             data = f.read()
@@ -276,9 +299,12 @@ def _cmd_check(args: argparse.Namespace) -> int:
             f"cannot read {args.statement}: {e.strerror or e}"
         ) from None
     fields = parse_statement(data)
-    for name, key in FIELDS:
-        print(f"{name}: {fields[key]}")
+    # Said on every run, before anything else, where a person reading the
+    # terminal sees it: nothing here checked a signature.
+    print(NO_SIGNATURE_WARNING, file=sys.stderr)
 
+    # Every file is hashed before any field is printed, so a run that fails
+    # on an unreadable file leaves nothing on stdout.
     wanted: List[tuple] = []
     if args.repository is not None:
         wanted.append(("repository", "repository", args.repository))
@@ -292,6 +318,9 @@ def _cmd_check(args: argparse.Namespace) -> int:
         wanted.append(
             ("tarball-sha256", "tarball_sha256", _sha256_file(args.tarball))
         )
+
+    for name, key in FIELDS:
+        print(f"{name}: {fields[key]}")
     status = 0
     for name, key, given in wanted:
         if fields[key] != given:
@@ -303,56 +332,143 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return status
 
 
-def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="pq_statement.py",
-        description=(
-            "Build and read the release statement of "
-            "docs/PQ-RELEASE-SIGNATURE.md section 11.1. "
-            "This tool verifies NO signature: it reads a statement, and a "
-            "statement nobody has verified a signature over proves nothing."
-        ),
-    )
-    sub = p.add_subparsers(dest="command", required=True)
+# The flags of each command, read the way scripts/pq-statement.mjs reads them:
+# `--flag VALUE`, the value taken verbatim from the next argument.
+_FLAGS = {
+    "build": ("--repository", "--tag", "--commit", "--manifest", "--tarball"),
+    "check": ("--tag", "--repository", "--manifest", "--tarball"),
+}
+_HELP_FLAGS = ("-h", "--help")
 
-    b = sub.add_parser(
-        "build",
-        help="write the statement bytes to stdout",
-        description="Hash the manifest and the tarball and write the statement.",
-    )
-    b.add_argument("--repository", required=True, metavar="OWNER/NAME")
-    b.add_argument("--tag", required=True)
-    b.add_argument("--commit", required=True, help="40 lowercase hex digits")
-    b.add_argument("--manifest", required=True, metavar="PATH",
-                   help="the release's SHA256SUMS file")
-    b.add_argument("--tarball", required=True, metavar="PATH",
-                   help="keymaker-<tag>.tar.gz")
-    b.set_defaults(func=_cmd_build)
+_NO_SIGNATURE_HELP = (
+    "This tool verifies NO signature: it reads a statement, and a statement\n"
+    "nobody has verified a signature over proves nothing.\n"
+)
+_FLAG_RULES = (
+    "Each flag is followed by its value as the next argument, taken verbatim,\n"
+    "so a value may begin with a hyphen. The --flag=VALUE form and abbreviated\n"
+    "flags are refused, and each flag may be given at most once.\n"
+)
+_EXIT_STATUS = (
+    "Exit status: 0 success, 1 a given comparison failed (check only), 2 a\n"
+    "malformed statement, invalid input, a usage error, or a file that cannot\n"
+    "be read or written.\n"
+)
+_USAGE = {
+    None: "usage: pq_statement.py {build,check} ...\n",
+    "build": (
+        "usage: pq_statement.py build --repository OWNER/NAME --tag TAG\n"
+        "                             --commit COMMIT --manifest PATH --tarball PATH\n"
+    ),
+    "check": (
+        "usage: pq_statement.py check STATEMENT_PATH [--tag TAG]\n"
+        "                             [--repository OWNER/NAME] [--manifest PATH]\n"
+        "                             [--tarball PATH]\n"
+    ),
+}
+_HELP = {
+    None: (
+        _USAGE[None] + "\n"
+        "Build and read the release statement of docs/PQ-RELEASE-SIGNATURE.md\n"
+        "section 11.1.\n\n" + _NO_SIGNATURE_HELP + "\n"
+        "commands:\n"
+        "  build   hash the manifest and the tarball and write the statement\n"
+        "          bytes to stdout\n"
+        "  check   parse a statement strictly, print its five fields, and\n"
+        "          compare any field given on the command line\n\n"
+        + _FLAG_RULES + "\n" + _EXIT_STATUS
+    ),
+    "build": (
+        _USAGE["build"] + "\n"
+        "Hash the manifest and the tarball and write the statement to stdout.\n\n"
+        + _NO_SIGNATURE_HELP + "\n"
+        "  --repository OWNER/NAME  the repository\n"
+        "  --tag TAG                the release tag, vMAJOR.MINOR.PATCH\n"
+        "  --commit COMMIT          40 lowercase hex digits\n"
+        "  --manifest PATH          the release's SHA256SUMS file\n"
+        "  --tarball PATH           keymaker-<tag>.tar.gz\n\n"
+        + _FLAG_RULES + "\n" + _EXIT_STATUS
+    ),
+    "check": (
+        _USAGE["check"] + "\n"
+        "Parse a statement strictly, print its five fields, and compare any\n"
+        "field given on the command line. It says on stderr, every time it\n"
+        "runs, that no signature was verified.\n\n"
+        + _NO_SIGNATURE_HELP + "\n"
+        "  STATEMENT_PATH           the statement; it comes before any flag\n"
+        "  --tag TAG                expected tag\n"
+        "  --repository OWNER/NAME  expected repository, compared byte for byte\n"
+        "  --manifest PATH          SHA256SUMS file to hash and compare\n"
+        "  --tarball PATH           tarball to hash and compare\n\n"
+        + _FLAG_RULES + "\n" + _EXIT_STATUS
+    ),
+}
 
-    c = sub.add_parser(
-        "check",
-        help="parse a statement strictly and compare fields",
-        description=(
-            "Parse a statement strictly, print its five fields, and compare "
-            "any field given on the command line. Verifies NO signature: a "
-            "statement nobody has verified a signature over proves nothing."
-        ),
+
+class _UsageError(Exception):
+    def __init__(self, command: Optional[str], message: str) -> None:
+        super().__init__(message)
+        self.command = command
+        self.message = message
+
+
+def _parse_argv(argv: List[str]) -> Tuple[Optional[str], Optional[SimpleNamespace]]:
+    """(command, arguments), or (command, None) when help was asked for."""
+    if not argv:
+        raise _UsageError(None, "a command is required: build or check")
+    command = argv[0]
+    if command in _HELP_FLAGS:
+        return None, None
+    if command not in _FLAGS:
+        raise _UsageError(None, f"unknown command {command!r}")
+    allowed = _FLAGS[command]
+    rest = argv[1:]
+    statement = None
+    if command == "check":
+        if not rest:
+            raise _UsageError(command, "STATEMENT_PATH is required")
+        if rest[0] in _HELP_FLAGS:
+            return command, None
+        if rest[0] in allowed:
+            raise _UsageError(command, "STATEMENT_PATH comes first, before any flag")
+        statement, rest = rest[0], rest[1:]
+    values: Dict[str, Optional[str]] = {flag: None for flag in allowed}
+    i = 0
+    while i < len(rest):
+        flag = rest[i]
+        if flag in _HELP_FLAGS:
+            return command, None
+        if flag not in values:
+            raise _UsageError(command, f"unknown argument {flag!r}")
+        if values[flag] is not None:
+            raise _UsageError(command, f"{flag} given more than once")
+        if i + 1 >= len(rest):
+            raise _UsageError(command, f"{flag} needs a value")
+        values[flag] = rest[i + 1]
+        i += 2
+    if command == "build":
+        for flag in allowed:
+            if values[flag] is None:
+                raise _UsageError(command, f"{flag} is required")
+    args = SimpleNamespace(
+        statement=statement, **{flag[2:]: value for flag, value in values.items()}
     )
-    c.add_argument("statement", metavar="STATEMENT_PATH")
-    c.add_argument("--tag")
-    c.add_argument("--repository", metavar="OWNER/NAME")
-    c.add_argument("--manifest", metavar="PATH",
-                   help="SHA256SUMS file to hash and compare")
-    c.add_argument("--tarball", metavar="PATH",
-                   help="tarball to hash and compare")
-    c.set_defaults(func=_cmd_check)
-    return p
+    return command, args
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    args = _parser().parse_args(argv)
     try:
-        return args.func(args)
+        command, args = _parse_argv(list(sys.argv[1:] if argv is None else argv))
+    except _UsageError as e:
+        prog = "pq_statement.py" + (f" {e.command}" if e.command else "")
+        sys.stderr.write(_USAGE[e.command])
+        print(f"{prog}: error: {e.message}", file=sys.stderr)
+        return 2
+    if args is None:
+        print(_HELP[command], end="")
+        return 0
+    try:
+        return (_cmd_build if command == "build" else _cmd_check)(args)
     except StatementError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

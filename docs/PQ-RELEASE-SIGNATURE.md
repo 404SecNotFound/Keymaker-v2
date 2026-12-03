@@ -503,6 +503,11 @@ normative.
 - **File names.** A tool that hashes the manifest or the tarball hashes the
   bytes of the path it is given. The name of that path is not checked. What
   binds the tarball to the tag is that the statement carries both.
+- **Command lines.** A tool that builds a statement takes each value as a
+  separate argument after its flag. It accepts a value that begins with a
+  hyphen, because `-owner/name` is a valid repository. It refuses a flag
+  given twice, an abbreviated flag and the `--flag=value` form, so that two
+  tools given the same command line never build from different values.
 - **Empty input.** A statement of zero bytes is malformed.
 - **Which rule is reported.** When a statement breaks more than one rule, the
   rule a reader names is not specified. Two readers MUST agree on accept or

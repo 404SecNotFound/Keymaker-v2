@@ -328,6 +328,75 @@ try:
 except pq.StatementError:
     check("parse rejects a str", True)
 
+# "Not bytes" above is malformed anyway, so it cannot tell a type check from
+# the line rules. A str holding a valid statement can.
+try:
+    pq.parse_statement(EXPECTED.decode("ascii"))  # type: ignore[arg-type]
+    check("parse rejects a str holding a valid statement [type rule]", False)
+except pq.StatementError as e:
+    check("parse rejects a str holding a valid statement [type rule]",
+          "type rule" in str(e))
+for view in (memoryview(EXPECTED),):
+    try:
+        pq.parse_statement(view)  # type: ignore[arg-type]
+        check("parse rejects a memoryview [type rule]", False)
+    except pq.StatementError as e:
+        check("parse rejects a memoryview [type rule]", "type rule" in str(e))
+
+# ---------------------------------------------------------------------------
+# Rules the checks above did not pin down, each shown by a negative control
+# ---------------------------------------------------------------------------
+
+# The writer must not repair surrounding white space at either end.
+build_rejects("a tag with a leading space", "tag rule", tag=" v1.2.3")
+build_rejects("a repository with a leading space", "repository rule",
+              repository=" owner/name")
+build_rejects("a commit with a leading space", "hex length", commit=" " + COMMIT)
+build_rejects("a sha256sums hash with a leading LF", "hex length",
+              sha256sums_sha256="\n" + SUMS)
+build_rejects("a tarball hash with a leading tab", "hex length",
+              tarball_sha256="\t" + TARBALL)
+
+# A lone non-ASCII digit is refused by [1-9] whatever the digit class is; one
+# after an ASCII digit is what tells [0-9] from \d.
+build_rejects("a tag with an Arabic-Indic digit after an ASCII one", "tag rule",
+              tag="v1.2.1\u0663")
+build_rejects("a tag with a fullwidth digit after an ASCII one", "tag rule",
+              tag="v1.1\uff10.0")
+
+# The repository character set is exactly [A-Za-z0-9._-].
+for ch in "~!#$&'()*,;<=>?[]^`{|}\"":
+    parse_rejects(f"repository with {ch!r}",
+                  with_line(1, "repository: own" + ch + "er/name"), "repository rule")
+
+# Every control byte, not only NUL, CR and tab, is refused by the byte rule.
+for byte in (0x01, 0x08, 0x0B, 0x0C, 0x1B, 0x1F):
+    parse_rejects(f"control byte 0x{byte:02x}",
+                  EXPECTED.replace(b"v1.2.3", b"v1.2" + bytes([byte]) + b"3"), "ASCII")
+
+# The writer runs its own reader on what it emits. Make the writer emit the
+# fields out of order (the reader keeps its own order) and the reader must stop it.
+_saved_names = pq.FIELD_NAMES
+pq.FIELD_NAMES = ("repository", "commit", "tag", "sha256sums-sha256", "tarball-sha256")
+try:
+    build_rejects("the writer runs its own reader on what it emits", "field order")
+finally:
+    pq.FIELD_NAMES = _saved_names
+
+
+# A str subclass could validate as one value and format as another.
+class _Shifty(str):
+    def __format__(self, spec: str) -> str:
+        return "v9.9.9"
+
+    def __str__(self) -> str:
+        return "v9.9.9"
+
+
+build_rejects("a str subclass for a tag", "type rule", tag=_Shifty(TAG))
+build_rejects("a str subclass for a repository", "type rule",
+              repository=type("_Sub", (str,), {})(REPO))
+
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
@@ -389,7 +458,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("cli check exits 0 when every comparison matches", r.returncode == 0)
     r = run(["check", str(stmt), "--tag", "v1.2.4"])
     check("cli check exits 1 on a mismatched tag", r.returncode == 1)
-    check("cli check names the mismatched field", b"tag" in r.stderr)
+    check("cli check names the mismatched field", b"mismatch: tag:" in r.stderr)
     r = run(["check", str(stmt), "--repository", "other/name"])
     check("cli check exits 1 on a mismatched repository", r.returncode == 1)
     r = run(["check", str(stmt), "--repository", REPO.lower()])
@@ -406,7 +475,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check("cli check exits 1 if any one comparison fails", r.returncode == 1)
     r = run(["check", str(stmt), "--tag", "v1.2.4", "--tarball", str(other_tarball)])
     check("cli check reports every mismatch",
-          r.returncode == 1 and b"tag" in r.stderr and b"tarball-sha256" in r.stderr)
+          r.returncode == 1 and b"mismatch: tag:" in r.stderr
+          and b"mismatch: tarball-sha256:" in r.stderr)
     r = run(["check", str(stmt), "--tag", "v01.2.3"])
     check("cli check treats an invalid --tag as a mismatch (1)", r.returncode == 1)
     r = run(["check", str(stmt), "--manifest", str(d / "missing")])
@@ -434,6 +504,127 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run(["check", str(bad), "--tag", "v9.9.9"])
     check("cli check exits 2, not 1, when the statement is malformed and a "
           "comparison would fail", r.returncode == 2)
+
+    # check says on every run, on stderr, that no signature was verified.
+    warning = pq.NO_SIGNATURE_WARNING.encode("ascii")
+    check("the run-time warning says no signature was verified",
+          b"no signature verified" in warning)
+    r = run(["check", str(stmt), "--tag", TAG])
+    check("cli check warns on stderr when every comparison matches",
+          r.returncode == 0 and warning in r.stderr and warning not in r.stdout)
+    r = run(["check", str(stmt)])
+    check("cli check warns on stderr with no comparisons, and still exits 0",
+          r.returncode == 0 and warning in r.stderr)
+    r = run(["check", str(stmt), "--tag", "v1.2.4"])
+    check("cli check warns on stderr when a comparison fails",
+          r.returncode == 1 and warning in r.stderr)
+    check("cli check gives the warning before any mismatch line",
+          r.stderr.find(warning) < r.stderr.find(b"mismatch:"))
+    # Files are hashed before any field is printed.
+    r = run(["check", str(stmt), "--tag", TAG, "--manifest", str(d / "missing")])
+    check("cli check prints no field when a file to hash is unreadable",
+          r.returncode == 2 and r.stdout == b"")
+    r = run(["check", str(stmt), "--tarball", str(d)])
+    check("cli check prints no field when the tarball is a directory",
+          r.returncode == 2 and r.stdout == b"")
+
+    # Each flag at most once, in both commands.
+    r = run(build_args() + ["--tag", "v9.9.9"])
+    check("cli build exits 2 on a flag given twice, with nothing on stdout",
+          r.returncode == 2 and r.stdout == b"" and b"more than once" in r.stderr)
+    r = run(build_args() + ["--manifest", str(manifest)])
+    check("cli build exits 2 on a flag given twice with the same value",
+          r.returncode == 2 and r.stdout == b"")
+    r = run(["check", str(stmt), "--tag", "v9.9.9", "--tag", TAG])
+    check("cli check exits 2 on a flag given twice, not the last one winning",
+          r.returncode == 2 and r.stdout == b"" and b"more than once" in r.stderr)
+
+    # No abbreviations: a flag is matched whole or not at all.
+    for short, full in (("--rep", "--repository"), ("--tar", "--tarball"),
+                        ("--man", "--manifest"), ("--c", "--commit")):
+        a = build_args()
+        a[a.index(full)] = short
+        r = run(a)
+        check(f"cli build refuses the abbreviation {short} (exit 2)",
+              r.returncode == 2 and r.stdout == b"" and b"unknown argument" in r.stderr)
+    r = run(["check", str(stmt), "--tar", str(tarball)])
+    check("cli check refuses the abbreviation --tar (exit 2)",
+          r.returncode == 2 and r.stdout == b"")
+
+    # --flag=value is refused, as the JS CLI refuses it.
+    a = build_args()
+    i = a.index("--tag")
+    r = run(a[:i] + ["--tag=" + TAG] + a[i + 2:])
+    check("cli build refuses --tag=VALUE (exit 2)",
+          r.returncode == 2 and r.stdout == b"" and b"unknown argument" in r.stderr)
+    a = build_args()
+    i = a.index("--repository")
+    r = run(a[:i] + ["--repository=" + REPO] + a[i + 2:])
+    check("cli build refuses --repository=VALUE (exit 2)",
+          r.returncode == 2 and r.stdout == b"")
+    r = run(["check", str(stmt), "--tag=" + TAG])
+    check("cli check refuses --tag=VALUE (exit 2)",
+          r.returncode == 2 and r.stdout == b"")
+
+    # A value is the next argument whatever it looks like: 11.1 allows a
+    # repository that begins with a hyphen.
+    for repo in ("-owner/name", "owner/-name", "-/-", "--/--", "-x/y"):
+        r = run(build_args(**{"--repository": repo}))
+        check(f"cli build accepts the repository {repo} as --repository {repo}",
+              r.returncode == 0
+              and r.stdout == pq.build_statement(repo, TAG, COMMIT, m_hash, t_hash))
+    hstmt = d / "hyphen-statement.txt"
+    hstmt.write_bytes(pq.build_statement("-owner/name", TAG, COMMIT, m_hash, t_hash))
+    r = run(["check", str(hstmt), "--repository", "-owner/name"])
+    check("cli check compares a repository that begins with a hyphen",
+          r.returncode == 0)
+    r = run(build_args(**{"--repository": "--tag"}))
+    check("cli build takes a flag name in a value position as the value",
+          r.returncode == 2 and r.stdout == b"" and b"repository rule" in r.stderr)
+    r = run(build_args(**{"--repository": "-h"}))
+    check("cli build takes -h in a value position as the value, not as help",
+          r.returncode == 2 and r.stdout == b"" and b"repository rule" in r.stderr)
+
+    # Other usage errors.
+    r = run(build_args()[:-1])
+    check("cli build exits 2 on a flag with no value", r.returncode == 2 and r.stdout == b"")
+    r = run(build_args() + ["extra"])
+    check("cli build exits 2 on a stray argument", r.returncode == 2 and r.stdout == b"")
+    r = run([])
+    check("cli exits 2 with no command", r.returncode == 2 and r.stdout == b"")
+    r = run(["sign"])
+    check("cli exits 2 on an unknown command", r.returncode == 2 and r.stdout == b"")
+    r = run(["check"])
+    check("cli check exits 2 with no statement", r.returncode == 2)
+    r = run(["check", "--tag", TAG, str(stmt)])
+    check("cli check exits 2 when a flag comes before the statement",
+          r.returncode == 2 and r.stdout == b"")
+
+    # A statement that cannot be written is exit 2, never a traceback.
+    if os.name == "posix":
+        r = subprocess.run(CLI + build_args(), capture_output=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                           preexec_fn=lambda: os.close(1))
+        check("cli build exits 2 when stdout is closed",
+              r.returncode == 2 and b"Traceback" not in r.stderr)
+        if os.path.exists("/dev/full"):
+            # Buffered and unbuffered stdout fail at different moments: a
+            # buffered one is flushed again at exit, which would turn exit 2
+            # into 120. -I ignores PYTHONUNBUFFERED in the environment, so
+            # the first run is buffered whatever the caller has set.
+            for flag, mode in (("-I", "buffered"), ("-u", "unbuffered")):
+                with open("/dev/full", "wb") as full:
+                    r = subprocess.run([sys.executable, flag] + CLI[1:] + build_args(),
+                                       stdout=full, stderr=subprocess.PIPE)
+                check(f"cli build exits 2 when {mode} stdout is full",
+                      r.returncode == 2 and b"cannot write" in r.stderr)
+
+    for args in (["--help"], ["-h"], ["build", "--help"], ["check", "--help"],
+                 ["check", "-h"], build_args() + ["--help"]):
+        r = run(args)
+        check(f"cli {' '.join(args[:2])}... help exits 0 with the no-signature text",
+              r.returncode == 0 and b"verifies NO signature" in r.stdout
+              and b"proves nothing" in r.stdout)
 
     h = run(["--help"])
     ch = run(["check", "--help"])
