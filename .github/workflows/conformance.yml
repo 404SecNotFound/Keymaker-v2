@@ -89,6 +89,12 @@ jobs:
       - name: Property tests (both readers, generated inputs)
         run: npm run test:properties
 
+      # The stress driver at a fixed seed: its replay check (one seed must
+      # give the same cases twice, another seed different ones) and one seeded
+      # round of each suite. --quick, because the suites themselves run above.
+      - name: Stress run (fixed seed, replay check and one round of each suite)
+        run: npm run test:stress -- --seed 20261203 --quick --rounds 1
+
       # docs/vectors/: the language-neutral pack a third reader is checked
       # against. keym2.py must regenerate it byte for byte (and the hex printed
       # in v3 §8 and v4 §8 must match it), and the app must reproduce every

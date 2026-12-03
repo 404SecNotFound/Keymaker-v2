@@ -60,6 +60,7 @@ import {
 } from "../src/lib/keym-v2-paper.ts";
 import { looksLikeSelfExtract } from "../src/lib/keym-v2-selfextract.ts";
 import { CipherId, KdfId } from "../src/lib/keymaker-crypto.ts";
+import { announce, count, finish, RANDOM_ONLY, record, seedFor } from "./fuzz-seed.mts";
 
 const PASSWORD = "fuzz-harness-password-not-a-secret-0000";
 const PRF_OUTPUT = new Uint8Array(32).fill(0x5a);
@@ -237,6 +238,7 @@ async function probeText(
 }
 
 async function main() {
+  announce("test:fuzz2");
   console.log("\nKEYM v2 fuzzing\n");
 
   // A real container with one slot of each type. Built once: this is the
@@ -304,63 +306,67 @@ async function main() {
     "baseline: the unmutated three-slot container opens"
   );
 
-  // ---- 1. slot_count, the one field in no AAD (§5.3) ----
-  // Editable by anyone who can write the file, with no key. Every value must
-  // either lay the table out correctly or be refused; none may hang or crash.
-  console.log("\nslot_count sweep (0..255 — deliberately outside every AAD):");
-  for (let n = 0; n <= 255; n++) {
-    const m = threeSlot.slice(0);
-    m[SLOT_COUNT_OFFSET] = n;
-    await probeContainer(m, `slot_count=${n}`);
-  }
-  console.log("  256 slot_count values probed");
-
-  // ---- 2. Slot-table mutation ----
-  // Every byte of every slot, flipped three ways. §4.4's skip rule is what is
-  // really under test: breaking slot 0 must leave slots 1 and 2 reachable.
-  console.log("\nSlot-table mutation sweep (every byte, 3 values):");
-  let tableMutations = 0;
-  for (let i = SLOT_TABLE_OFFSET; i < tableEnd; i++) {
-    for (const value of [0x00, 0x7f, 0xff]) {
+  // Deterministic sweeps: a seed does not change them, so a seeded stress
+  // round (KEYMAKER_FUZZ_RANDOM_ONLY) leaves them to pass 1.
+  if (!RANDOM_ONLY) {
+    // ---- 1. slot_count, the one field in no AAD (§5.3) ----
+    // Editable by anyone who can write the file, with no key. Every value must
+    // either lay the table out correctly or be refused; none may hang or crash.
+    console.log("\nslot_count sweep (0..255 — deliberately outside every AAD):");
+    for (let n = 0; n <= 255; n++) {
       const m = threeSlot.slice(0);
-      if (m[i] === value) continue;
-      m[i] = value;
-      await probeContainer(m, `slot-table@${i}=0x${value.toString(16)}`);
-      tableMutations++;
+      m[SLOT_COUNT_OFFSET] = n;
+      await probeContainer(m, `slot_count=${n}`);
     }
-  }
-  console.log(`  ${tableMutations} slot-table mutations probed`);
+    console.log("  256 slot_count values probed");
 
-  // ---- 3. §4.4's skip rule, stated as a property ----
-  // Corrupting the *passphrase* slot must not cost the container: the Shamir
-  // and passkey slots beside it still hold the same master key. This is the
-  // data-loss invariant, and it is the one a fuzzer can assert positively
-  // rather than by absence.
-  console.log("\nSkip rule (§4.4): breaking one slot must not strand the others:");
-  for (const offset of [0, 1, 8, 40, 47, width - 1]) {
-    const m = threeSlot.slice(0);
-    const at = SLOT_TABLE_OFFSET + offset;
-    m[at] = (m[at]! ^ 0xff) & 0xff;
-    // The passkey slot must still open it. If this throws, one damaged slot
-    // took the whole container with it.
-    try {
-      const r = await decryptKeym2(m, "", null, undefined, PRF_OUTPUT);
-      check(
-        new TextDecoder().decode(r.data) === PLAINTEXT,
-        `skip-rule: passkey unlock returned the wrong plaintext after damaging slot-0 byte ${offset}`
-      );
-    } catch (e) {
-      check(false, `skip-rule: damaging slot-0 byte ${offset} stranded the container (${(e as Error).message})`);
+    // ---- 2. Slot-table mutation ----
+    // Every byte of every slot, flipped three ways. §4.4's skip rule is what is
+    // really under test: breaking slot 0 must leave slots 1 and 2 reachable.
+    console.log("\nSlot-table mutation sweep (every byte, 3 values):");
+    let tableMutations = 0;
+    for (let i = SLOT_TABLE_OFFSET; i < tableEnd; i++) {
+      for (const value of [0x00, 0x7f, 0xff]) {
+        const m = threeSlot.slice(0);
+        if (m[i] === value) continue;
+        m[i] = value;
+        await probeContainer(m, `slot-table@${i}=0x${value.toString(16)}`);
+        tableMutations++;
+      }
     }
-  }
-  console.log("  6 slot-0 corruption points probed via the passkey slot");
+    console.log(`  ${tableMutations} slot-table mutations probed`);
 
-  // ---- 4. Truncation ----
-  console.log("\nTruncation sweep (the real container cut at every length):");
-  for (let cut = 0; cut < threeSlot.length; cut++) {
-    await probeContainer(threeSlot.slice(0, cut), `truncated@${cut}`);
+    // ---- 3. §4.4's skip rule, stated as a property ----
+    // Corrupting the *passphrase* slot must not cost the container: the Shamir
+    // and passkey slots beside it still hold the same master key. This is the
+    // data-loss invariant, and it is the one a fuzzer can assert positively
+    // rather than by absence.
+    console.log("\nSkip rule (§4.4): breaking one slot must not strand the others:");
+    for (const offset of [0, 1, 8, 40, 47, width - 1]) {
+      const m = threeSlot.slice(0);
+      const at = SLOT_TABLE_OFFSET + offset;
+      m[at] = (m[at]! ^ 0xff) & 0xff;
+      // The passkey slot must still open it. If this throws, one damaged slot
+      // took the whole container with it.
+      try {
+        const r = await decryptKeym2(m, "", null, undefined, PRF_OUTPUT);
+        check(
+          new TextDecoder().decode(r.data) === PLAINTEXT,
+          `skip-rule: passkey unlock returned the wrong plaintext after damaging slot-0 byte ${offset}`
+        );
+      } catch (e) {
+        check(false, `skip-rule: damaging slot-0 byte ${offset} stranded the container (${(e as Error).message})`);
+      }
+    }
+    console.log("  6 slot-0 corruption points probed via the passkey slot");
+
+    // ---- 4. Truncation ----
+    console.log("\nTruncation sweep (the real container cut at every length):");
+    for (let cut = 0; cut < threeSlot.length; cut++) {
+      await probeContainer(threeSlot.slice(0, cut), `truncated@${cut}`);
+    }
+    console.log(`  ${threeSlot.length} truncation points probed`);
   }
-  console.log(`  ${threeSlot.length} truncation points probed`);
 
   // ---- 5. Armor ----
   // A string, pasted by a user. dearmorKeym2 must reject anything that is not
@@ -370,56 +376,59 @@ async function main() {
   const realArmor = armorKeym2(threeSlot);
   check(dearmorKeym2(realArmor).length === threeSlot.length, "armor: the real thing round-trips");
 
-  const rng = makeRng(0xa12f0e);
+  const rng = makeRng(seedFor(0xa12f0e));
   let armorProbes = 0;
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < count(300); i++) {
     const len = rng() % 400;
     let body = "";
     for (let j = 0; j < len; j++) body += String.fromCharCode(32 + (rng() % 95));
     const text = i % 3 === 0 ? KEYM2_ARMOR_PREFIX + body : body;
+    record(text);
     await probeText(() => dearmorKeym2(text), `armor-random#${i}`);
     armorProbes++;
   }
-  // Targeted: characters outside the alphabet injected into a real armor
-  // string. These must be *rejected*, not merely survived. A decoder that
-  // discards unknown characters instead of refusing them turns a corrupted
-  // backup into a different container, which then fails authentication and
-  // reports the wrong problem to the person least able to diagnose it.
-  //
-  // Four junk characters, not one, so a lax decoder is left with a
-  // legal-length body and actually returns. A single character would break on
-  // length instead and be rejected for the wrong reason — the trap that made
-  // an earlier probe in reference/keym2.py's selftest vacuous.
-  //
-  // Whitespace is excluded deliberately: §7 strips it before decoding.
-  for (const junk of ["!!!!", "****", "????", "€€€€"]) {
-    for (const at of [8, 40, realArmor.length - 4]) {
-      const text = realArmor.slice(0, at) + junk + realArmor.slice(at);
-      let rejected = false;
-      try {
-        dearmorKeym2(text);
-      } catch {
-        rejected = true;
+  if (!RANDOM_ONLY) {
+    // Targeted: characters outside the alphabet injected into a real armor
+    // string. These must be *rejected*, not merely survived. A decoder that
+    // discards unknown characters instead of refusing them turns a corrupted
+    // backup into a different container, which then fails authentication and
+    // reports the wrong problem to the person least able to diagnose it.
+    //
+    // Four junk characters, not one, so a lax decoder is left with a
+    // legal-length body and actually returns. A single character would break on
+    // length instead and be rejected for the wrong reason — the trap that made
+    // an earlier probe in reference/keym2.py's selftest vacuous.
+    //
+    // Whitespace is excluded deliberately: §7 strips it before decoding.
+    for (const junk of ["!!!!", "****", "????", "€€€€"]) {
+      for (const at of [8, 40, realArmor.length - 4]) {
+        const text = realArmor.slice(0, at) + junk + realArmor.slice(at);
+        let rejected = false;
+        try {
+          dearmorKeym2(text);
+        } catch {
+          rejected = true;
+        }
+        check(rejected, `armor-inject: ${junk}@${at} was accepted; the decoder is discarding junk`);
+        armorProbes++;
       }
-      check(rejected, `armor-inject: ${junk}@${at} was accepted; the decoder is discarding junk`);
+    }
+    // ...and the whitespace it must keep accepting, so the check above cannot be
+    // satisfied by a decoder that simply rejects everything.
+    for (const ws of ["\n", "\r\n", " ", "\t"]) {
+      const text = realArmor.slice(0, 40) + ws + realArmor.slice(40);
+      let bytes: Uint8Array | null = null;
+      try {
+        bytes = dearmorKeym2(text);
+      } catch {
+        bytes = null;
+      }
+      check(
+        bytes !== null && bytes.length === threeSlot.length,
+        `armor-whitespace: ${JSON.stringify(ws)} was refused; RECOVERY.md promises line breaks are fine`
+      );
       armorProbes++;
     }
-  }
-  // ...and the whitespace it must keep accepting, so the check above cannot be
-  // satisfied by a decoder that simply rejects everything.
-  for (const ws of ["\n", "\r\n", " ", "\t"]) {
-    const text = realArmor.slice(0, 40) + ws + realArmor.slice(40);
-    let bytes: Uint8Array | null = null;
-    try {
-      bytes = dearmorKeym2(text);
-    } catch {
-      bytes = null;
-    }
-    check(
-      bytes !== null && bytes.length === threeSlot.length,
-      `armor-whitespace: ${JSON.stringify(ws)} was refused; RECOVERY.md promises line breaks are fine`
-    );
-    armorProbes++;
   }
   console.log(`  ${armorProbes} armor inputs probed`);
 
@@ -432,40 +441,44 @@ async function main() {
   const realShares = shareSet.shares;
   check(realShares.length === 3, "shamir: the fixture issued three shares");
 
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < count(200); i++) {
     const len = rng() % 80;
     let body = "";
     for (let j = 0; j < len; j++) body += String.fromCharCode(32 + (rng() % 95));
+    record(body);
     await probeText(() => combineShares([`KMSHARE1:${body}`]), `share-random#${i}`, 2_000);
     shareProbes++;
   }
-  // Duplicates must not satisfy a 2-of-3 threshold: the same point twice is
-  // one point, and treating it as two would reconstruct garbage from a single
-  // share.
-  await probeText(
-    () => combineShares([realShares[0]!, realShares[0]!]),
-    "share-duplicate: the same share twice",
-    2_000
-  );
-  // Single-character corruption of a real share — the realistic transcription
-  // error, and the reason shares carry a checksum.
-  for (const at of [10, 20, 30]) {
-    const s = realShares[0]!;
-    const bad = s.slice(0, at) + (s[at] === "A" ? "B" : "A") + s.slice(at + 1);
-    await probeText(() => combineShares([bad, realShares[1]!]), `share-typo@${at}`, 2_000);
-    shareProbes++;
+  if (!RANDOM_ONLY) {
+    // Duplicates must not satisfy a 2-of-3 threshold: the same point twice is
+    // one point, and treating it as two would reconstruct garbage from a single
+    // share.
+    await probeText(
+      () => combineShares([realShares[0]!, realShares[0]!]),
+      "share-duplicate: the same share twice",
+      2_000
+    );
+    // Single-character corruption of a real share — the realistic transcription
+    // error, and the reason shares carry a checksum.
+    for (const at of [10, 20, 30]) {
+      const s = realShares[0]!;
+      const bad = s.slice(0, at) + (s[at] === "A" ? "B" : "A") + s.slice(at + 1);
+      await probeText(() => combineShares([bad, realShares[1]!]), `share-typo@${at}`, 2_000);
+      shareProbes++;
+    }
   }
-  console.log(`  ${shareProbes + 1} share inputs probed`);
+  console.log(`  ${shareProbes + (RANDOM_ONLY ? 0 : 1)} share inputs probed`);
 
   // ---- 7. Self-extracting page ----
   // looksLikeSelfExtract drives a branch in the decrypt path, so it is called
   // on arbitrary pasted text and must be total.
   console.log("\nSelf-extract detection — arbitrary pasted text:");
   let seProbes = 0;
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < count(200); i++) {
     const len = rng() % 500;
     let text = "";
     for (let j = 0; j < len; j++) text += String.fromCharCode(rng() % 0x2000);
+    record(text);
     await probeText(() => {
       const v = looksLikeSelfExtract(text);
       check(typeof v === "boolean", `self-extract#${i}: returned ${typeof v}, not a boolean`);
@@ -509,108 +522,111 @@ async function main() {
       : "different";
   };
 
-  // Single-character damage, everywhere a scanner could put it, split by what
-  // the substituted character *is* — because the two classes have genuinely
-  // different best answers and running them together hid that.
-  //
-  //   Outside the alphabet ("!", "/", ":"): MUST be refused. This is the
-  //   discards-junk trap the armor probes already guard. A decoder that skips
-  //   characters it does not recognise turns a damaged scan into a *different
-  //   container*, which then fails AEAD — and the person is told their password
-  //   is wrong. They retype a password they know is right while the real
-  //   problem is a page still in the tray.
-  //
-  //   Inside the alphabet ("0"), or whitespace: cannot be refused, and this
-  //   sweep is where that became clear. A base64url character standing in for
-  //   another base64url character encodes different data and nothing in §7.1
-  //   can tell — paper parts carry no checksum, unlike Shamir shares (§4.6).
-  //   Whitespace is worse: §7.1 strips it so a printed part can wrap, so a
-  //   space landing on a character *deletes* it. Three quarters of those change
-  //   the body's length mod 4 in a way `atob` still catches; the rest do not.
-  //
-  // The residual is real and is the AEAD's job, which is the correct place for
-  // it: the container authenticates every byte. What the format cannot do is
-  // tell the *reader* that a scan is the likelier cause than a password. Adding
-  // a checksum would mean changing §7.1 and invalidating every page already
-  // printed, which is a worse trade than the wrong error message.
-  const OUTSIDE_ALPHABET = ["!", "/", ":", "="];
-  const INSIDE_OR_STRIPPED = ["0", " "];
-  let undetectable = 0;
-  for (let i = 0; i < parts.length; i++) {
-    const original = parts[i] as string;
-    for (const at of [0, 3, 8, 10, 12, Math.floor(original.length / 2), original.length - 1]) {
-      if (at >= original.length) continue;
+  if (!RANDOM_ONLY) {
+    // Single-character damage, everywhere a scanner could put it, split by what
+    // the substituted character *is* — because the two classes have genuinely
+    // different best answers and running them together hid that.
+    //
+    //   Outside the alphabet ("!", "/", ":"): MUST be refused. This is the
+    //   discards-junk trap the armor probes already guard. A decoder that skips
+    //   characters it does not recognise turns a damaged scan into a *different
+    //   container*, which then fails AEAD — and the person is told their password
+    //   is wrong. They retype a password they know is right while the real
+    //   problem is a page still in the tray.
+    //
+    //   Inside the alphabet ("0"), or whitespace: cannot be refused, and this
+    //   sweep is where that became clear. A base64url character standing in for
+    //   another base64url character encodes different data and nothing in §7.1
+    //   can tell — paper parts carry no checksum, unlike Shamir shares (§4.6).
+    //   Whitespace is worse: §7.1 strips it so a printed part can wrap, so a
+    //   space landing on a character *deletes* it. Three quarters of those change
+    //   the body's length mod 4 in a way `atob` still catches; the rest do not.
+    //
+    // The residual is real and is the AEAD's job, which is the correct place for
+    // it: the container authenticates every byte. What the format cannot do is
+    // tell the *reader* that a scan is the likelier cause than a password. Adding
+    // a checksum would mean changing §7.1 and invalidating every page already
+    // printed, which is a worse trade than the wrong error message.
+    const OUTSIDE_ALPHABET = ["!", "/", ":", "="];
+    const INSIDE_OR_STRIPPED = ["0", " "];
+    let undetectable = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const original = parts[i] as string;
+      for (const at of [0, 3, 8, 10, 12, Math.floor(original.length / 2), original.length - 1]) {
+        if (at >= original.length) continue;
 
-      for (const junk of OUTSIDE_ALPHABET) {
-        const set = parts.slice();
-        set[i] = original.slice(0, at) + junk + original.slice(at + 1);
-        check(
-          decodesToSame(set) === "rejected",
-          `paper-damage: part ${i + 1} char ${at} -> ${JSON.stringify(junk)} was not refused, ` +
-            `and ${JSON.stringify(junk)} is not in the part alphabet — the decoder is ` +
-            `discarding what it does not recognise`
-        );
-        paperProbes++;
-      }
+        for (const junk of OUTSIDE_ALPHABET) {
+          const set = parts.slice();
+          set[i] = original.slice(0, at) + junk + original.slice(at + 1);
+          check(
+            decodesToSame(set) === "rejected",
+            `paper-damage: part ${i + 1} char ${at} -> ${JSON.stringify(junk)} was not refused, ` +
+              `and ${JSON.stringify(junk)} is not in the part alphabet — the decoder is ` +
+              `discarding what it does not recognise`
+          );
+          paperProbes++;
+        }
 
-      for (const junk of INSIDE_OR_STRIPPED) {
-        const set = parts.slice();
-        set[i] = original.slice(0, at) + junk + original.slice(at + 1);
-        const verdict = decodesToSame(set);
-        // Never a *longer* result: that would mean the decoder invented bytes,
-        // which no substitution can justify and which would be a real defect
-        // rather than the acknowledged residual.
-        if (verdict === "different") undetectable++;
-        check(
-          verdict !== "different" || decodePaperParts(set).length <= threeSlot.length,
-          `paper-damage: part ${i + 1} char ${at} -> ${JSON.stringify(junk)} produced *more* ` +
-            `bytes than were printed`
-        );
-        paperProbes++;
+        for (const junk of INSIDE_OR_STRIPPED) {
+          const set = parts.slice();
+          set[i] = original.slice(0, at) + junk + original.slice(at + 1);
+          const verdict = decodesToSame(set);
+          // Never a *longer* result: that would mean the decoder invented bytes,
+          // which no substitution can justify and which would be a real defect
+          // rather than the acknowledged residual.
+          if (verdict === "different") undetectable++;
+          check(
+            verdict !== "different" || decodePaperParts(set).length <= threeSlot.length,
+            `paper-damage: part ${i + 1} char ${at} -> ${JSON.stringify(junk)} produced *more* ` +
+              `bytes than were printed`
+          );
+          paperProbes++;
+        }
       }
     }
-  }
-  // Recorded rather than asserted away. A number that silently went to zero
-  // would mean a checksum had appeared; a number that grew would mean the
-  // alphabet had widened. Either is worth noticing.
-  console.log(
-    `  ${undetectable} same-alphabet substitutions changed the bytes undetectably ` +
-      `(no checksum in §7.1 — the AEAD catches these)`
-  );
+    // Recorded rather than asserted away. A number that silently went to zero
+    // would mean a checksum had appeared; a number that grew would mean the
+    // alphabet had widened. Either is worth noticing.
+    console.log(
+      `  ${undetectable} same-alphabet substitutions changed the bytes undetectably ` +
+        `(no checksum in §7.1 — the AEAD catches these)`
+    );
 
-  // Reassembly failures, each of which the decoder promises to name as a
-  // reassembly failure rather than let through to the AEAD.
-  for (const [label, set] of [
-    ["a missing part", parts.slice(0, -1)],
-    ["a duplicated part", [...parts, parts[0] as string]],
-    ["nothing at all", [] as string[]],
-    ["parts from two different backups",
-      [parts[0] as string, (parts[0] as string).replace(/\/\d+:/, "/99:")]],
-  ] as const) {
+    // Reassembly failures, each of which the decoder promises to name as a
+    // reassembly failure rather than let through to the AEAD.
+    for (const [label, set] of [
+      ["a missing part", parts.slice(0, -1)],
+      ["a duplicated part", [...parts, parts[0] as string]],
+      ["nothing at all", [] as string[]],
+      ["parts from two different backups",
+        [parts[0] as string, (parts[0] as string).replace(/\/\d+:/, "/99:")]],
+    ] as const) {
+      check(
+        decodesToSame(set as string[]) === "rejected",
+        `paper-reassembly: ${label} was accepted`
+      );
+      paperProbes++;
+    }
+
+    // Whitespace must keep being accepted: a scanned page wraps, and §7.1 says so.
+    // Without this the checks above could be satisfied by refusing everything.
     check(
-      decodesToSame(set as string[]) === "rejected",
-      `paper-reassembly: ${label} was accepted`
+      decodesToSame(parts.map((p) => `  ${p}\n`)) === "same",
+      "paper-whitespace: padded and newline-terminated parts were refused, but that is how they scan"
     );
     paperProbes++;
   }
 
-  // Whitespace must keep being accepted: a scanned page wraps, and §7.1 says so.
-  // Without this the checks above could be satisfied by refusing everything.
-  check(
-    decodesToSame(parts.map((p) => `  ${p}\n`)) === "same",
-    "paper-whitespace: padded and newline-terminated parts were refused, but that is how they scan"
-  );
-  paperProbes++;
-
   // Random text, and the two total functions that see it. Both drive UI
   // branches on whatever was pasted, so a throw from either reaches the page as
   // an unhandled rejection.
-  const rngPaper = makeRng(0x9a71e2);
-  for (let i = 0; i < 300; i++) {
+  const rngPaper = makeRng(seedFor(0x9a71e2));
+  for (let i = 0; i < count(300); i++) {
     const len = rngPaper() % 200;
     let body = "";
     for (let j = 0; j < len; j++) body += String.fromCharCode(32 + (rngPaper() % 95));
     const text = i % 3 === 0 ? `KMPART1:${rngPaper() % 99999}/${rngPaper() % 99999}:${body}` : body;
+    record(text);
     await probeText(() => {
       check(
         typeof looksLikePaperPart(text) === "boolean",
@@ -625,46 +641,50 @@ async function main() {
     await probeText(() => decodePaperParts([text]), `paper-random#${i}`);
     paperProbes += 2;
   }
-  // The one paste shape that actually reaches this code: the file
-  // `keym2.py split` wrote. It leads with `# part 1 of n`, which used to make
-  // looksLikePaperPart false — so the paste fell through to the container
-  // reader and an heir was told their paper backup was not a container. True,
-  // unhelpful, and not what had gone wrong.
-  {
-    const cliStyle = parts.map((p, i) => `# part ${i + 1} of ${parts.length}\n${p}`).join("\n") + "\n";
-    check(
-      looksLikePaperPart(cliStyle),
-      "paper: the CLI's own split output is recognised as paper parts"
-    );
-    const rejoined = decodePaperParts(splitPaperParts(cliStyle));
-    check(
-      Buffer.from(rejoined).equals(Buffer.from(threeSlot)),
-      "paper: and it reassembles to the container it came from"
-    );
-    // The splitter must drop comments without dropping anything else: a part
-    // is never blank and never starts with '#'.
-    check(
-      splitPaperParts(cliStyle).length === parts.length,
-      `paper: splitPaperParts kept ${splitPaperParts(cliStyle).length} lines, expected ${parts.length}`
-    );
-    paperProbes += 3;
+  if (!RANDOM_ONLY) {
+    // The one paste shape that actually reaches this code: the file
+    // `keym2.py split` wrote. It leads with `# part 1 of n`, which used to make
+    // looksLikePaperPart false — so the paste fell through to the container
+    // reader and an heir was told their paper backup was not a container. True,
+    // unhelpful, and not what had gone wrong.
+    {
+      const cliStyle = parts.map((p, i) => `# part ${i + 1} of ${parts.length}\n${p}`).join("\n") + "\n";
+      check(
+        looksLikePaperPart(cliStyle),
+        "paper: the CLI's own split output is recognised as paper parts"
+      );
+      const rejoined = decodePaperParts(splitPaperParts(cliStyle));
+      check(
+        Buffer.from(rejoined).equals(Buffer.from(threeSlot)),
+        "paper: and it reassembles to the container it came from"
+      );
+      // The splitter must drop comments without dropping anything else: a part
+      // is never blank and never starts with '#'.
+      check(
+        splitPaperParts(cliStyle).length === parts.length,
+        `paper: splitPaperParts kept ${splitPaperParts(cliStyle).length} lines, expected ${parts.length}`
+      );
+      paperProbes += 3;
+    }
   }
 
   console.log(`  ${paperProbes} paper inputs probed across ${parts.length} real parts`);
 
   // ---- 8. Determinism ----
   console.log("\nDeterminism (same bytes, three runs, identical verdict):");
-  const rng2 = makeRng(0x5eed2);
+  const rng2 = makeRng(seedFor(0x5eed2));
   for (let i = 0; i < 20; i++) {
     const m = threeSlot.slice(0);
     const at = SLOT_TABLE_OFFSET + (rng2() % (3 * width));
     m[at] = rng2() & 0xff;
+    record(m);
     const a = await probeContainer(m, `determinism#${i}a`);
     const b = await probeContainer(m, `determinism#${i}b`);
     const c = await probeContainer(m, `determinism#${i}c`);
     check(a === b && b === c, `determinism#${i}: verdicts differed (${a}/${b}/${c})`);
   }
 
+  finish();
   console.log(`\n${passed} assertions passed, ${failures} failed`);
   if (failures > 0) {
     console.error("KEYM v2 fuzzing FAILED.");

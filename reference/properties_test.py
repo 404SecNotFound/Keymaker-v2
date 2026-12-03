@@ -432,7 +432,7 @@ def main() -> int:
         return 1
     seed = int(os.environ.get("KEYMAKER_PROPERTY_SEED") or secrets.randbits(32))
     print(f"Property tests, seed {seed}, {CASES} cases a property "
-          f"(replay with KEYMAKER_PROPERTY_SEED={seed})")
+          f"(replay with KEYMAKER_PROPERTY_SEED={seed})", flush=True)
     cases = build(random.Random(seed))
 
     by_prop: dict[str, list[str]] = {}
