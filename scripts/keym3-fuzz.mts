@@ -504,6 +504,95 @@ async function main() {
   }
   console.log(`  ${count(400)} structured random containers probed`);
 
+  // ---- 8b. Random 1–3 byte mutations of the real container's slot table ----
+  //
+  // Section 8's garbage almost never lays out a table whose slots parse, so it
+  // stops at the structural refusal. This starts from the real three-slot
+  // container instead and changes 1 to 3 distinct bytes inside
+  // [SLOT_TABLE_OFFSET, tableEnd) — combinations the single-byte sweep in 3
+  // cannot reach, and drawn fresh under a stress seed.
+  //
+  // The password opens slot 0 only: slot 1 (Shamir) and slot 2 (passkey) ask
+  // for secrets this probe does not offer and are passed over. So the outcome
+  // is decided by which slots were touched, and both directions are asserted:
+  //
+  //   - slot 0 untouched: MUST open (§4.4, a damaged slot disqualifies only
+  //     itself) and MUST report authentic=false (§5.2). The first half is also
+  //     what keeps the second from being vacuous — if nothing ever opened, a
+  //     MAC that ignored the table would pass this loop.
+  //   - slot 0 touched: MUST be refused, cleanly (`probe`'s thrown Error and
+  //     time budget). Its 48-byte prefix is in its own wrap's AAD and the rest
+  //     is the wrapped key and tag, so no change to it can still unwrap.
+  //
+  // Each byte is XORed with a non-zero delta at a position not already used,
+  // so every probe differs from the original in exactly k table bytes; that is
+  // checked rather than assumed.
+  console.log("\nRandom slot-table mutations (1–3 bytes of the real container's table):");
+  const tableRng = makeRng(seedFor(0x51a7e3));
+  const tableLen = tableEnd - SLOT_TABLE_OFFSET;
+  // Capped: unlike section 8's garbage, about half of these reach a real key
+  // derivation, so a stress round's scale (thousands) cannot apply to them.
+  const randomTableProbes = Math.min(count(100), 150);
+  let randomTableOpened = 0;
+  let randomTableRefused = 0;
+  for (let i = 0; i < randomTableProbes; i++) {
+    const m = threeSlot.slice(0);
+    const k = 1 + (tableRng() % 3);
+    const offsets: number[] = [];
+    while (offsets.length < k) {
+      const off = tableRng() % tableLen;
+      if (!offsets.includes(off)) offsets.push(off);
+    }
+    const edits: string[] = [];
+    for (const off of offsets) {
+      const delta = 1 + (tableRng() % 255);
+      m[SLOT_TABLE_OFFSET + off] = (m[SLOT_TABLE_OFFSET + off]! ^ delta) & 0xff;
+      edits.push(`${off}^0x${delta.toString(16)}`);
+    }
+    record(m);
+    const label = `table-random#${i}[${edits.join(",")}]`;
+
+    let changed = 0;
+    let outside = 0;
+    for (let j = 0; j < m.length; j++) {
+      if (m[j] === threeSlot[j]) continue;
+      changed++;
+      if (j < SLOT_TABLE_OFFSET || j >= tableEnd) outside++;
+    }
+    check(
+      changed === k && outside === 0,
+      `${label}: harness changed ${changed} bytes (${outside} outside the table), meant ${k} inside it`
+    );
+
+    const slot0Touched = offsets.some((off) => off < width);
+    const r = await probe(m, label);
+    if (r.kind === "success") {
+      randomTableOpened++;
+      check(
+        r.authentic === false,
+        `${label}: opened and reported authentic=${r.authentic}, but the slot table was changed`
+      );
+      check(
+        !slot0Touched,
+        `${label}: opened with slot 0 changed — the passphrase slot's wrap did not authenticate it`
+      );
+    } else {
+      randomTableRefused++;
+      check(
+        slot0Touched,
+        `${label}: refused (${r.kind}) with slot 0 untouched — a damaged slot that the password ` +
+          `does not use took the container with it (§4.4)`
+      );
+    }
+  }
+  // Not a check: at a small KEYMAKER_FUZZ_SCALE every draw can land in slot 0.
+  // The per-probe "slot 0 untouched must open" above is the real guard.
+  console.log(
+    `  ${randomTableProbes} random slot-table mutations probed: ` +
+      `${randomTableOpened} opened (all must report), ${randomTableRefused} refused` +
+      `${randomTableOpened ? "" : " — none opened, so authentic=false was not exercised this run"}`
+  );
+
   // Deterministic sweeps: a seed does not change them, so a seeded stress
   // round (KEYMAKER_FUZZ_RANDOM_ONLY) leaves them to pass 1.
   if (!RANDOM_ONLY) {
