@@ -179,6 +179,13 @@ test.describe("service worker updates wait for the user", () => {
       const banner = page.locator("#sw-update-banner");
       await expect(banner).toBeVisible();
       expect(await banner.evaluate((el) => el.tagName)).toBe("BUTTON");
+      // It has to be a button to assistive technology too, with its text as
+      // its name. role="alert" on the element itself took both away, and axe
+      // reported a nameless button on whichever page the banner landed on.
+      // The announcement belongs to the wrapper around it.
+      await expect(page.getByRole("button", { name: /new version of Keymaker is ready/ })).toBeVisible();
+      expect(await banner.evaluate((el) => el.getAttribute("role"))).toBeNull();
+      expect(await banner.evaluate((el) => el.parentElement?.getAttribute("role"))).toBe("alert");
 
       // Accepting is what promotes the worker; the page then reloads onto it.
       await banner.click();
