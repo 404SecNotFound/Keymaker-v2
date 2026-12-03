@@ -426,21 +426,22 @@ matches. Use the machine you used in the previous release.
    a tagged release. Do not retype those commands from memory. Take them from that
    document. Do not leave the signature file or the statement inside the unpacked
    directory (section 11.2).
-5. [Unverified] section 11.5 requires the manifest to be byte-identical. It does
-   not require the tarball to be. `release.yml` builds the tarball with
+5. Section 11.5 requires the manifest to be byte-identical. It does not require
+   the tarball to be, and section 11.4 says so. `release.yml` builds the tarball
+   with
    `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'`
-   piped to `gzip -n -9`, so repacking the rebuilt `out/` the same way may give
-   the same bytes, but the repository does not record that it does on every tar
-   and gzip version. If you repack and the tarball differs while the manifest is
-   identical and every file in it verifies, do not treat that alone as a
-   rebuild failure. Treat a tarball whose unpacked files do not all verify
-   against the identical manifest as a stop.
+   piped to `gzip -n -9`. Those flags fix the order, the owner and the
+   timestamps. They do not fix file modes, so a different umask packs a
+   different tarball from identical files, and the tar and gzip versions are not
+   pinned. If you repack and the tarball differs while the manifest is identical
+   and every file in it verifies, that is not a rebuild failure. Treat a tarball
+   whose unpacked files do not all verify against the identical manifest as a
+   stop.
 
-   The statement's `tarball-sha256` will be the hash of the draft's tarball,
-   which you checked file by file against the identical manifest and did not
-   reproduce byte for byte. Section 11.4 says a pass means the key holder
-   rebuilt the tag and got these bytes. Say in your notes (3.11 step 4) that the
-   tarball was checked file by file. This is an open question for the owner.
+   The statement's `tarball-sha256` is the hash of the draft's tarball, which
+   you checked file by file against the identical manifest and did not
+   reproduce byte for byte. That is what a pass asserts under section 11.4. Say
+   in your notes (3.11 step 4) that the tarball was checked file by file.
 
 ### 3.4 Confirm the commit the tag points at
 

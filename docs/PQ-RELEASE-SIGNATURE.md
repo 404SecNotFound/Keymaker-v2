@@ -346,7 +346,7 @@ file reference is given. Items marked **[Unverified]** were not.
 
 | # | Severity | Defect | Required change |
 |---|---|---|---|
-| 1 | Critical | Section 6.1 has the owner sign whatever passed the Sigstore check. The signature then only repeats what CI said. A compromised repository or account gets a valid PQ signature for free. | The owner rebuilds the tag on a machine they control, requires a byte-identical `SHA256SUMS`, confirms the tag's commit, and compares the hash on the offline machine before signing. Section 5.3 then reads "the key holder independently rebuilt this tag and got these bytes". |
+| 1 | Critical | Section 6.1 has the owner sign whatever passed the Sigstore check. The signature then only repeats what CI said. A compromised repository or account gets a valid PQ signature for free. | The owner rebuilds the tag on a machine they control, requires a byte-identical `SHA256SUMS`, confirms the tag's commit, and compares the hash on the offline machine before signing. Section 5.3 then reads "the key holder independently rebuilt this tag, got a byte-identical `SHA256SUMS`, and checked the tarball against it file by file" (section 11.4 states this in full). |
 | 2 | Critical | Section 6.2 makes "unsigned" a normal published state. Every attacker in scope can strip or withhold the signature. The 7-day rule only alerts the owner, through GitHub. | `release.yml` creates a **draft**. The owner rebuilds, signs, uploads, then publishes. A release without a valid signature is not a release. The verifier exits non-zero on a missing signature. |
 | 3 | High | Three of the four fingerprint locations in 4.2 sit inside GitHub. Release notes are generated from `docs/VERIFYING.md`, so they are a copy and not a second source. The command in 5.1 has no fingerprint step, so it accepts an attacker's key with an attacker's signature. | Add a mandatory fingerprint comparison to the documented procedure. The verifier takes the expected fingerprint as an argument. The out-of-GitHub anchor (P0.3) must exist before the key is introduced. |
 | 4 | High | Rotation signed by the old key alone is what a key thief would publish. Revocation by editing files in the repository can be done by anyone who controls the repository. Git cannot sign a commit with SLH-DSA **[Unverified]**. | Generate a successor key in the same ceremony and publish both fingerprints at introduction. Compromise moves only to that successor. A key change visible only on GitHub must not be trusted. |
@@ -414,7 +414,8 @@ image.
 The signature is only worth shipping if the owner will do all of the following
 for every release.
 
-1. Rebuild the tag independently and sign only a byte-identical result.
+1. Rebuild the tag independently and sign only when `SHA256SUMS` is
+   byte-identical and every file in the tarball verifies against it.
 2. Keep a fingerprint anchor outside GitHub.
 3. Treat an unsigned release as unpublished.
 
@@ -618,9 +619,17 @@ normative.
   has passed.
 
 What a pass asserts. The holder of the expected key independently rebuilt
-this tag, got these bytes, and signed that statement. It covers the release
-tarball run locally and nothing else. It says nothing about the deployed
-site, which is not byte-identical to a release.
+this tag and got a byte-identical `SHA256SUMS`, checked every file in the
+draft's tarball against that manifest, and signed a statement naming the
+exact bytes of the manifest and of the tarball. The tarball itself is not
+required to be rebuilt byte for byte, so a pass does not say that an
+independent rebuild reproduces the tarball's bytes. The packing in
+`release.yml` does not normalise file modes and does not pin the tar and
+gzip versions, so two correct rebuilds can pack different tarballs from
+identical files. A changed tarball is still refused, because the statement
+pins its hash (step 8). A pass covers the release tarball run locally and
+nothing else. It says nothing about the deployed site, which is not
+byte-identical to a release.
 
 ### 11.5 Release flow
 
