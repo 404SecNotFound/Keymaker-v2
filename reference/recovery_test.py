@@ -1150,6 +1150,36 @@ def hash_anchor(record: list[str], check_cmds: list[str], doc: str) -> None:
         check(r.returncode == 0, "and then the manifest's own check over the files passes",
               (r.stdout + r.stderr).strip()[:160])
 
+        # The page sends the reader into the unpacked folder for both checks. A
+        # release also publishes a copy of SHA256SUMS beside the tarball, and
+        # the file check cannot run there: the manifest's paths are relative to
+        # the unpacked tree. An earlier draft anchored "the downloaded" manifest
+        # and then ran the file check wherever the files were, which lets a
+        # tampered tarball's own manifest go unanchored.
+        with tempfile.TemporaryDirectory() as beside:
+            (Path(beside) / "SHA256SUMS").write_bytes(genuine)
+            r = run_doc_command("sha256sum -c SHA256SUMS", Path(beside), stdin="")
+            check(r.returncode != 0,
+                  "the manifest's own check fails beside the tarball, where its paths do not resolve",
+                  (r.stdout + r.stderr).strip()[:160])
+        flat = " ".join(doc.split())
+        check("go into the unpacked folder" in flat and "in that same folder" in flat,
+              "the page runs both checks in the unpacked folder")
+        check("says nothing about the one inside the tarball" in flat,
+              "the page says the copy beside the tarball is a different file")
+
+        # A stray line beside the good one. GNU sha256sum prints OK and exits 0,
+        # with only a warning to show for it, so the page has to say that an OK
+        # with a warning is not an OK.
+        anchor.write_text("not a checksum line\n" + want)
+        r = run_doc_command(check_cmd, tmp, stdin="")
+        check(r.returncode != 0 or "WARNING" in r.stderr.upper(),
+              "a record with a stray line never yields a silent OK",
+              f"exit {r.returncode}; stdout {r.stdout.strip()[:80]!r}; stderr {r.stderr.strip()[:80]!r}")
+        check("an `OK` that arrives with a warning" in flat,
+              "the page says an OK that arrives with a warning means stop")
+        anchor.write_text(want)
+
         for what, mutate in ANCHOR_TAMPERS:
             sums.write_bytes(mutate(genuine))
             r = run_doc_command(check_cmd, tmp, stdin="")

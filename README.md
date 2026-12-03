@@ -539,9 +539,10 @@ logarithms, which is the entire class of thing Shor's algorithm breaks. That is
 checked by a test, not guaranteed by one:
 `tests/browser/no-asymmetric-crypto.spec.ts` looks for those primitives in
 every module the app reaches, found by following its imports, and again in the
-built site. It also confirms that the two public-key libraries present as
-development tools are not part of a production install. A hit fails the suite
-that gates a deploy. A pattern check catches the way such code is normally
+built site. It also confirms that `@noble/post-quantum`, a development
+dependency used only by a signature verifier script, and `@noble/curves`, which
+it pulls in, are not part of a production install. A hit fails the suite that
+gates a deploy. A pattern check catches the way such code is normally
 written. It is not a proof that nothing could slip past it.
 
 **Harvest-now-decrypt-later does not apply to the container file.** That attack

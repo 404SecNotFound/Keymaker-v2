@@ -378,21 +378,35 @@ sha256sum SHA256SUMS
 
 It prints one line. That line is 64 hex digits, two spaces, then `SHA256SUMS`. Copy that line
 exactly onto your printed copy of this page, or onto a card kept with the recovery
-kit.
+kit. Write the release tag beside it, so you know which release the line names.
 
-**Later, before you trust a `SHA256SUMS`.** Type the line you recorded into a file
-called `anchor.txt` beside the downloaded one, and run:
+**Later, before you trust a download.** Unpack the release tarball and go into
+the unpacked folder, the one that holds `SHA256SUMS` beside `index.html`. Test
+that copy, because it is the one the file check reads. Type the line you
+recorded into a file called `anchor.txt` in that folder, and run:
 
 ```bash
 sha256sum -c anchor.txt
 ```
 
-`SHA256SUMS: OK` means it is the file you verified. Anything else, a `FAILED`
-line, a warning or an error, means stop. Do not use anything checked against it.
-A mistyped record fails the same way, so check your typing before you suspect
-the file. Only after `OK` is `sha256sum -c SHA256SUMS` over the downloaded files
-worth running. On macOS, which has no `sha256sum`, use `shasum -a 256` in both
-commands.
+`SHA256SUMS: OK` on its own means it is the file you verified. Anything else
+means stop, and nothing checked against that file can be used. That covers a
+`FAILED` line, a warning, an error, and an `OK` that arrives with a warning,
+which means `anchor.txt` holds a stray line. A mistyped digit gives the same
+`FAILED` as an altered file, so check your typing before you suspect the file.
+A slip elsewhere in the line gives a different message, such as "no properly
+formatted checksum lines found". An editor that saves Windows line endings or a
+byte order mark can cause the same messages.
+
+Only after `OK`, run `sha256sum -c SHA256SUMS` in that same folder. It checks
+every file of the release against the manifest. Run anywhere else it fails on
+every line, because the paths in the manifest are relative to the unpacked
+folder. A release also publishes a separate copy of `SHA256SUMS` beside the
+tarball. Checking that copy says nothing about the one inside the tarball, so
+check the one you are about to rely on.
+
+On macOS, which has no `sha256sum`, use `shasum -a 256` in its place in each of
+these commands.
 
 What this does not do:
 
