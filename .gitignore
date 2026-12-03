@@ -13,6 +13,9 @@ next-env.d.ts
 # misc
 .DS_Store
 *.pem
+# Public keys only. Throwaway SLH-DSA test vectors that a test reads, so they
+# have to reach a CI checkout. A private key never gets a line here.
+!/scripts/fixtures/pq/*.pub.pem
 
 # debug logs
 npm-debug.log*

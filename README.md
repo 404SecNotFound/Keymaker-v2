@@ -664,6 +664,7 @@ npm run test:readme-local-recipe  # the README local-serving recipe puts index.h
 npm run test:release-gate         # deploy and release wait for every suite before signing
 npm run test:reproduced-manifest  # the sign job refuses a manifest no other runner reproduced
 npm run test:screenshots          # every README and walkthrough screenshot is one width
+npm run test:pq-signature         # the SLH-DSA cross-check verifier accepts and rejects what it should
 npm run test:readme               # this list covers package.json, and the audit scope below is current
 
 # Against the built export (npm run build first)

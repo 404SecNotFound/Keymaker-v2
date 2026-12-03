@@ -362,7 +362,38 @@ file reference is given. Items marked **[Unverified]** were not.
   directory as unsigned, so a signature file saved inside the unpacked release
   directory fails that check.
 
-### 10.3 What this means for the decision
+### 10.3 What has now been tested
+
+These replace the matching **[Unverified]** marks earlier in this note.
+
+- **OpenSSL.** Built from signature-checked source and run on 3.5.0, 3.5.10
+  and 4.1.1. The verify command in section 5.1 works as drafted. The algorithm
+  name is `SLH-DSA-SHA2-256s`. Pure mode and an empty context are the defaults.
+- **Sizes.** The table in section 3 is correct. The `SubjectPublicKeyInfo` is
+  82 bytes for 256s and 50 bytes for 128s, with OIDs 2.16.840.1.101.3.4.3.24
+  and 2.16.840.1.101.3.4.3.20 (RFC 9909).
+- **Second verifier.** `@noble/post-quantum` 0.7.1, pinned exactly as a
+  devDependency, driven by `scripts/verify-pq-signature.mjs`. Its test,
+  `npm run test:pq-signature`, runs in CI against throwaway vectors in
+  `scripts/fixtures/pq/`.
+- **Cross-check, both directions.** OpenSSL 3.5.10 accepts the vectors noble
+  signed and rejects a signature under the wrong key. The noble verifier
+  accepts what OpenSSL signed and rejects a flipped manifest byte, a wrong
+  key, and a truncated or extended signature. The key fingerprint computed by
+  each side is identical.
+- **Signing is randomised by default.** Signature bytes differ on every run.
+  A gate that compares emitted bytes must sign with OpenSSL's
+  `-pkeyopt deterministic:1`, or compare accept and reject only.
+- **The manifest must be a file.** OpenSSL refuses a manifest piped on stdin.
+- **Availability.** Ubuntu 26.04 LTS ships OpenSSL 3.5.5 and Ubuntu 24.04
+  ships 3.0.13. Debian, Fedora and Alpine were not checked.
+- **Signing time.** About 0.6 seconds for 256s on the test machine, not
+  "seconds".
+
+Not tested. Hardware token support, and running OpenSSL from a container
+image.
+
+### 10.4 What this means for the decision
 
 The signature is only worth shipping if the owner will do all of the following
 for every release.
