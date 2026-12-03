@@ -581,6 +581,16 @@ harvest-now-decrypt-later shape that does not exist today. No such feature is
 planned here; this is written down so the condition is on record rather than
 rediscovered later.
 
+**How this maps to the NIST post-quantum standards.** ML-KEM (FIPS 203) and
+HQC are key-encapsulation mechanisms. There is no key exchange in a
+container, so neither applies, and the recipient-mode condition above is
+where ML-KEM would enter. ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are
+signature schemes. There are no signatures in a container either. The one
+signature this project produces is over each release's `SHA256SUMS`, and
+SLH-DSA is the planned use for that release manifest signature (see
+[docs/PQ-RELEASE-SIGNATURE.md](docs/PQ-RELEASE-SIGNATURE.md)). FN-DSA is not
+used.
+
 One thing genuinely is quantum-vulnerable, and it is not the container:
 **release signatures**. Sigstore signs `SHA256SUMS` with ECDSA. A quantum
 computer could forge such a signature — but only going forward, against builds
