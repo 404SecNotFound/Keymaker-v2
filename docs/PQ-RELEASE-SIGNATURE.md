@@ -31,7 +31,16 @@ One part of the project is quantum-exposed. Releases are authenticated by a
 Sigstore bundle over `SHA256SUMS`, and Sigstore signs with ECDSA. A large enough
 quantum computer could forge a signature over a **future** manifest. It cannot
 change what an already-verified signature covered, so there is no
-harvest-now-decrypt-later risk. This is hardening, not an emergency.
+harvest-now-decrypt-later risk in the confidentiality sense. This is
+hardening, not an emergency.
+
+That paragraph is incomplete, and the audit in
+`docs/reports/PQC-AUDIT-2026-12-03.md` (finding P0-1) corrects it. A forged
+bundle could also cover altered bytes presented as an **old** release. Anyone
+verifying for the first time after such a machine exists would accept it. The
+exposure is "trust now, forge later", and it falls on late verifiers such as
+an heir. A SHA-256 of a verified `SHA256SUMS`, recorded today and kept with
+the recovery kit, is immune to this and needs no key.
 
 ## 2. Goal and non-goals
 
@@ -346,9 +355,10 @@ file reference is given. Items marked **[Unverified]** were not.
 
 ### 10.2 Facts established by the repository map
 
-- `.gitignore` contains `*.pem`. A committed public key or PEM fixture needs a
-  negation rule, or it is silently left out and a test passes locally and fails
-  in CI.
+- `.gitignore` contains `*.pem`. The test vectors are let through by a
+  negation rule. A committed release public key under `keys/` would need its
+  own rule, or it is silently left out and a test passes locally and fails in
+  CI.
 - `scripts/verifying-doc.cjs` requires exactly one bash block per needle, and
   `next.config.js` calls it at load. A new block that repeats the phrase
   `cosign verify-blob` or `sha256sum -c SHA256SUMS`, even in a comment, breaks

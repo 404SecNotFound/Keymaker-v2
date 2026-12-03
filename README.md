@@ -585,11 +585,12 @@ rediscovered later.
 HQC are key-encapsulation mechanisms. There is no key exchange in a
 container, so neither applies, and the recipient-mode condition above is
 where ML-KEM would enter. ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are
-signature schemes. There are no signatures in a container either. The one
-signature this project produces is over each release's `SHA256SUMS`, and
-SLH-DSA is the planned use for that release manifest signature (see
-[docs/PQ-RELEASE-SIGNATURE.md](docs/PQ-RELEASE-SIGNATURE.md)). FN-DSA is not
-used.
+signature schemes. There are no signatures in a container either. The
+signatures this project does produce are around it. Every deployment and every
+release signs its `SHA256SUMS` through Sigstore, and each release carries a
+build attestation. SLH-DSA is the planned use for the release manifest
+signature (see [docs/PQ-RELEASE-SIGNATURE.md](docs/PQ-RELEASE-SIGNATURE.md)).
+FN-DSA is not used.
 
 One thing genuinely is quantum-vulnerable, and it is not the container:
 **release signatures**. Sigstore signs `SHA256SUMS` with ECDSA. A quantum
