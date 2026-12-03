@@ -468,18 +468,45 @@ tarball-sha256: <64 lowercase hex digits>
 
 | Line | Rule |
 |---|---|
-| 1 | The literal text `keymaker release statement v1`. It is the domain label. A signature over anything that does not start with it is not a release signature. |
-| `repository` | `<owner>/<name>`. Each part matches `[A-Za-z0-9._-]{1,100}`. |
-| `tag` | Matches `v[0-9]+\.[0-9]+\.[0-9]+` with no leading zero in any number except a lone `0`. |
+| 1 | The literal text `keymaker release statement v1`, as the whole line. It is the domain label. A signature over anything whose first line is not exactly this text is not a release signature. |
+| `repository` | `<owner>/<name>`, with exactly one `/`. Each part matches `[A-Za-z0-9._-]{1,100}` in full. |
+| `tag` | Matches `v[0-9]+\.[0-9]+\.[0-9]+` in full, with no leading zero in any number except a lone `0`. |
 | `commit` | The full commit the tag points at. 40 lowercase hex digits. |
-| `sha256sums-sha256` | SHA-256 of the release's `SHA256SUMS` file, as bytes. |
-| `tarball-sha256` | SHA-256 of `keymaker-<tag>.tar.gz`, as bytes. The file name is derived from the tag and is not a field. |
+| `sha256sums-sha256` | SHA-256 of the bytes of the release's `SHA256SUMS` file, written as 64 lowercase hex digits. |
+| `tarball-sha256` | SHA-256 of the bytes of `keymaker-<tag>.tar.gz`, written as 64 lowercase hex digits. The file name is derived from the tag and is not a field. |
 
 A writer MUST emit exactly this form. A reader MUST reject anything else,
 including a seventh line, a missing final LF, a duplicated or reordered field,
 uppercase hex, a tab, or two spaces after a colon. There is one valid encoding
 of a given release, so two implementations that build a statement from the
 same inputs MUST produce identical bytes.
+
+The points below settle readings that the text above left open. They are
+normative.
+
+- **Separator.** A field name is followed at once by a colon and exactly one
+  space (0x20). There is no space before the colon. The value is every byte
+  from there to the LF. A value is never empty and never ends in a space.
+- **Digits.** A digit is one of the ASCII characters `0` to `9`. A hex digit
+  is one of `0` to `9` and `a` to `f`. No other Unicode digit is one.
+- **Tag.** The numbers have no length limit. A suffix such as `-rc1` or
+  `+build` is not a tag.
+- **Repository.** The pattern is the only rule. A part such as `.github` is
+  valid. Comparison with an expected repository is byte for byte, so it is
+  case-sensitive.
+- **Commit.** For an annotated tag this is the commit the tag object peels
+  to, not the tag object itself. Only 40-digit object names are valid in
+  version 1 of the statement.
+- **The writer refuses.** A writer given an invalid value, such as uppercase
+  hex or a value with surrounding white space, MUST fail. It MUST NOT repair
+  the value. A writer MUST NOT emit bytes its own reader rejects.
+- **File names.** A tool that hashes the manifest or the tarball hashes the
+  bytes of the path it is given. The name of that path is not checked. What
+  binds the tarball to the tag is that the statement carries both.
+- **Empty input.** A statement of zero bytes is malformed.
+- **Which rule is reported.** When a statement breaks more than one rule, the
+  rule a reader names is not specified. Two readers MUST agree on accept or
+  reject and on the exit status, not on the wording.
 
 The statement is readable by a person. Someone with only `openssl`,
 `sha256sum` and their eyes can check the signature over the file and then
@@ -569,10 +596,12 @@ site, which is not byte-identical to a release.
 4. The owner builds the statement, carries it to the offline machine,
    compares its two hashes there, and signs.
 5. Before the signature leaves the offline machine, the owner verifies it
-   with the second implementation.
+   with the second implementation. That machine has no network, so this
+   check uses the skip switch of step 9 in 11.4 and is the weaker one.
 6. The owner uploads `RELEASE-STATEMENT` and `RELEASE-STATEMENT.slhdsa` to
-   the draft, runs the 11.4 verifier against the draft's assets, and
-   publishes.
+   the draft. On a machine with a network, the owner runs the full 11.4
+   verifier against the draft's assets, Sigstore step included, and only
+   then publishes.
 
 The private key is decrypted only with `reference/keym2.py` at a recorded
 commit, never with a build the key is about to vouch for.
