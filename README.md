@@ -652,6 +652,7 @@ npm run test:browser      # the built export, in a real browser (needs build)
 npm run test:conformance  # cross-test vs the independent Python reference
 npm run test:conformance2 # ...and the same for v2/v3, byte for byte
 npm run test:properties   # both readers on generated inputs, from a printed seed
+npm run test:containers   # both readers on generated and damaged containers, from a printed seed
 npm run test:stress       # the fuzzers and property tests for a set time, from one printed seed
 npm run test:vectors      # both readers against the published vector pack in docs/vectors
 npm run test:keym2        # the Python reference against itself

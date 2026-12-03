@@ -89,6 +89,13 @@ jobs:
       - name: Property tests (both readers, generated inputs)
         run: npm run test:properties
 
+      # The same idea for whole containers: real v2, v3 and v4 containers
+      # written by keym2.py, damaged from a seed, and judged by both readers.
+      # Open or refuse, the plaintext, the slot-table flag and the refusal
+      # class must all agree.
+      - name: Container differential (both readers, generated and damaged containers)
+        run: npm run test:containers
+
       # The stress driver at a fixed seed: its replay check (one seed must
       # give the same cases twice, another seed different ones) and one seeded
       # round of each suite. --quick, because the suites themselves run above.
