@@ -581,6 +581,30 @@ Exit status. 0 when every step passes. 1 when a check fails. 2 for usage
 errors and input the verifier cannot judge, such as an unreadable file or a
 key that is not the expected form.
 
+The points below settle readings that the steps left open. They are
+normative.
+
+- **The expected fingerprint** is 64 lowercase hex digits. Any other form is
+  a usage error. It is never normalised.
+- **A missing signature** is found at step 3 and exits 1. Any other missing
+  or unreadable input exits 2. Both are non-zero, and neither is a pass.
+- **A signed statement that fails the 11.1 parse** exits 1. The verifier
+  could judge it, and it is not a release statement.
+- **The Sigstore identity** is
+  `https://github.com/<repository>/.github/workflows/release.yml@refs/tags/<tag>`,
+  built from the expected repository and tag, with the GitHub Actions issuer.
+  It MUST be compared as an exact string. A pattern match is not enough,
+  because the identity for one tag is a prefix of the identity for another.
+  No environment variable changes it.
+- **The bundle is checked against the same bytes** that step 7 hashed.
+- **The switch is explicit.** A verifier given neither a bundle nor the skip
+  switch MUST stop with a usage error. Given both, likewise.
+- **The commit is not checked.** The verifier has no checkout to compare it
+  with. It reports the commit only after every step has passed. The commit is
+  the signer's statement of what they rebuilt.
+- **Output.** No field of the statement appears in any message before step 3
+  has passed.
+
 What a pass asserts. The holder of the expected key independently rebuilt
 this tag, got these bytes, and signed that statement. It covers the release
 tarball run locally and nothing else. It says nothing about the deployed
