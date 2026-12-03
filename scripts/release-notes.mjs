@@ -34,8 +34,8 @@
  * The composition is a pure function so the test can feed it a mangled document
  * and check that it refuses, rather than only checking that it works.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 // Shared with next.config.js, which injects the same commands into the in-app
 // verify page (roadmap 6.3). One extractor, three consumers, one hand-written
@@ -254,7 +254,20 @@ export function readSources() {
 
 // Only when run directly, so the test can import composeNotes without the CLI
 // firing and exiting the process.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Node reports import.meta.url by the file's real path and process.argv[1] by
+// the path it was given. Started through a symlink, or from a checkout under a
+// symlinked directory, a plain compare is false and the script would exit 0
+// having done nothing.
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   const [, , tag, workflowRef, changelogPath] = process.argv;
   if (!tag || !workflowRef) {
     console.error('usage: release-notes.mjs <tag> <workflow-ref> [changelog-file]');

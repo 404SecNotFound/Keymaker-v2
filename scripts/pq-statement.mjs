@@ -34,8 +34,7 @@
  * stderr for any invalid input or unreadable file.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** Line 1, the domain label. A signature over anything else is not a release signature. */
@@ -234,6 +233,19 @@ function main(argv) {
   return undefined;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node reports import.meta.url by the file's real path and process.argv[1] by
+// the path it was given. Started through a symlink, or from a checkout under a
+// symlinked directory, a plain compare is false and the script would exit 0
+// having done nothing.
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   main(process.argv.slice(2));
 }
