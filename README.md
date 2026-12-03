@@ -765,7 +765,7 @@ The run first prints its seed. It then runs the three fuzzers (`npm run test:fuz
 
 A run ends with one line that says PASS or FAIL, and exits with status 0 on a pass and 1 on a failure. If anything fails, it prints a command that replays exactly the inputs that failed, with the seed in it. Please send that command, the commit you tested and the output. If it could be a security problem, report it privately as described in [SECURITY.md](SECURITY.md). Otherwise open an issue.
 
-**What a pass shows.** The TypeScript the app runs and the Python reference agreed with each other, and with the specification, on every input the run tried. The parsers refused every damaged input they were given without crashing or hanging. A longer run, or another seed, tries more inputs.
+**What a pass shows.** The TypeScript the app runs and the Python reference agreed with each other, and with the specification, on every input the run tried. The parsers refused every damaged input they were given without crashing or hanging. A longer run, or another seed, tries more inputs. [docs/STRESS-RUNS.md](docs/STRESS-RUNS.md) records runs that passed, with the seed of each.
 
 **What a pass does not show.** It does not show that the cryptographic design is sound, or that the code is free of timing or other side channels. It does not test the libraries underneath (WebCrypto, hash-wasm, @noble/ciphers, and Python's cryptography and argon2-cffi). It says nothing about inputs it did not try, about your browser, or about whether the page you load was built from this code, which [docs/VERIFYING.md](docs/VERIFYING.md) covers. Both implementations come from the same project, so a misreading of the specification that both share would still pass.
 
@@ -889,6 +889,7 @@ every KDF and cipher combination, and takes a few minutes.
 | [`docs/FORMAT-AUDIO-STEGO.md`](docs/FORMAT-AUDIO-STEGO.md) | The KAUD1 encrypted audio carrier layout: packing a container into audio, with a diagram |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Phased plan: what ships next, and what was cut |
 | [`docs/VERIFYING.md`](docs/VERIFYING.md) | Checking that the site you loaded is the code you read |
+| [`docs/STRESS-RUNS.md`](docs/STRESS-RUNS.md) | Dated record of stress runs that passed, with the seed of each |
 | [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md) | A backup end to end, illustrated — first encryption through to recovery |
 | [`docs/RECOVERY.md`](docs/RECOVERY.md) | Opening a backup without Keymaker — printable |
 | [`reference/README.md`](reference/README.md) | Independent Python implementation, and why it exists |
