@@ -53,7 +53,8 @@ const WEIGHT = { fuzz: 0.2, fuzz2: 0.2, fuzz3: 0.2, properties: 0.4 };
  *   fuzz   scale 1: 27.9s, scale 2: 55.7s (each blob can reach a real KDF)
  *   fuzz2  scale 100: 7.4s, 500: 14.0s, 1500: 28.1s (about 6s is fixed:
  *          building the three-slot container and the determinism loop)
- *   fuzz3  scale 50: 1.0s, 1000: 6.2s, 5000: 25.1s
+ *   fuzz3  scale 50: 1.0s, 1000: 6.2s, 5000: 25.1s, plus about 17s for
+ *          the slot-table mutations, which are capped and do not scale
  *   properties at 2000 cases a property: 24.2s
  *
  * The estimates below are the same measurements; after one round of a suite
@@ -62,7 +63,7 @@ const WEIGHT = { fuzz: 0.2, fuzz2: 0.2, fuzz3: 0.2, properties: 0.4 };
 const FUZZ_SCALE = { fuzz: 1, fuzz2: 1500, fuzz3: 5000 };
 const PROPERTY_CASES = 2000;
 /** Expected seconds for a seeded round until one has been measured. */
-const ROUND_ESTIMATE_S = { fuzz: 28, fuzz2: 28, fuzz3: 25, properties: 24 };
+const ROUND_ESTIMATE_S = { fuzz: 28, fuzz2: 28, fuzz3: 42, properties: 24 };
 /** The replay check's small rounds. */
 const CHECK_SCALE = 0.05;
 const CHECK_PROPERTY_CASES = 50;
