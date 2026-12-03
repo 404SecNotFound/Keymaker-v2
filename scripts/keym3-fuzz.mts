@@ -67,6 +67,7 @@ import {
   KEYM2_VERSION_V3,
 } from "../src/lib/keym-v2.ts";
 import { CipherId, KdfId } from "../src/lib/keymaker-crypto.ts";
+import { announce, count, finish, RANDOM_ONLY, record, seedFor } from "./fuzz-seed.mts";
 
 const PASSWORD = "fuzz-harness-password-not-a-secret-0000";
 const PRF_OUTPUT = new Uint8Array(32).fill(0x5a);
@@ -238,6 +239,7 @@ async function enrolmentIsRefused(bytes: Uint8Array, label: string): Promise<voi
 }
 
 async function main() {
+  announce("test:fuzz3");
   console.log("\nKEYM v3 fuzzing\n");
 
   console.log("Building a three-slot v3 container (passphrase + shamir + passkey)…");
@@ -301,184 +303,188 @@ async function main() {
     "baseline: the unmutated v3 container reports an authentic table"
   );
 
-  // ---- 1. slot_table_mac: report, do not refuse (§5.2) ----
-  //
-  // The MAC is in no AAD — it cannot be, since enrolment rewrites it without
-  // touching the payload — so every one of these still opens. Both halves are
-  // asserted: the plaintext comes back, *and* the table is reported. A reader
-  // that refused here would satisfy neither, and refusing is the tempting
-  // mistake: it feels safer and it costs someone their backup.
-  console.log("\nslot_table_mac sweep (every byte, 3 values — §5.2 report-don't-refuse):");
-  let macMutations = 0;
-  for (let i = SLOT_TABLE_MAC_OFFSET; i < SLOT_TABLE_MAC_OFFSET + SLOT_TABLE_MAC_LEN; i++) {
-    for (const value of [0x00, 0x7f, 0xff]) {
-      const m = threeSlot.slice(0);
-      if (m[i] === value) continue;
-      m[i] = value;
-      const r = await probe(m, `mac@${i}=0x${value.toString(16)}`);
-      check(
-        r.kind === "success",
-        `mac@${i}=0x${value.toString(16)}: a wrong MAC refused the plaintext — §5.2 says report, ` +
-          `not refuse; refusing converts detectable tampering into a lost backup`
-      );
-      check(
-        r.authentic === false,
-        `mac@${i}=0x${value.toString(16)}: opened and reported authentic=${r.authentic}, ` +
-          `but the stored MAC was changed`
-      );
-      macMutations++;
+  // Deterministic sweeps: a seed does not change them, so a seeded stress
+  // round (KEYMAKER_FUZZ_RANDOM_ONLY) leaves them to pass 1.
+  if (!RANDOM_ONLY) {
+    // ---- 1. slot_table_mac: report, do not refuse (§5.2) ----
+    //
+    // The MAC is in no AAD — it cannot be, since enrolment rewrites it without
+    // touching the payload — so every one of these still opens. Both halves are
+    // asserted: the plaintext comes back, *and* the table is reported. A reader
+    // that refused here would satisfy neither, and refusing is the tempting
+    // mistake: it feels safer and it costs someone their backup.
+    console.log("\nslot_table_mac sweep (every byte, 3 values — §5.2 report-don't-refuse):");
+    let macMutations = 0;
+    for (let i = SLOT_TABLE_MAC_OFFSET; i < SLOT_TABLE_MAC_OFFSET + SLOT_TABLE_MAC_LEN; i++) {
+      for (const value of [0x00, 0x7f, 0xff]) {
+        const m = threeSlot.slice(0);
+        if (m[i] === value) continue;
+        m[i] = value;
+        const r = await probe(m, `mac@${i}=0x${value.toString(16)}`);
+        check(
+          r.kind === "success",
+          `mac@${i}=0x${value.toString(16)}: a wrong MAC refused the plaintext — §5.2 says report, ` +
+            `not refuse; refusing converts detectable tampering into a lost backup`
+        );
+        check(
+          r.authentic === false,
+          `mac@${i}=0x${value.toString(16)}: opened and reported authentic=${r.authentic}, ` +
+            `but the stored MAC was changed`
+        );
+        macMutations++;
+      }
     }
-  }
-  console.log(`  ${macMutations} MAC mutations probed, all expected to open and all to report`);
+    console.log(`  ${macMutations} MAC mutations probed, all expected to open and all to report`);
 
-  // ---- 2. slot_count, still the field in no payload AAD ----
-  //
-  // v3 moved it to 24 and brought it under the MAC. So the pre-v3 behaviour
-  // holds — every value lays the table out or is refused, none hangs — and one
-  // thing is added: any value that still opens must report a changed table,
-  // because the count is the first thing the MAC covers after the header.
-  console.log("\nslot_count sweep (0..255 at offset 24 — now covered by the MAC):");
-  let countOpened = 0;
-  for (let n = 0; n <= 255; n++) {
-    const m = threeSlot.slice(0);
-    m[SLOT_COUNT_OFFSET] = n;
-    const r = await probe(m, `slot_count=${n}`);
-    if (r.kind !== "success") continue;
-    countOpened++;
-    if (n === 3) {
-      check(r.authentic === true, "slot_count=3: unchanged, so the table must still authenticate");
-    } else {
-      check(
-        r.authentic === false,
-        `slot_count=${n}: opened and reported authentic=${r.authentic} — the count the MAC ` +
-          `covers was changed`
-      );
-    }
-  }
-  console.log(`  256 slot_count values probed, ${countOpened} of them opened`);
-
-  // ---- 3. Every byte of the slot table ----
-  //
-  // The sweep the whole revision exists for. Mutating a slot the password does
-  // not use leaves the container openable through slot 0, and every one of
-  // those opens MUST report. A MAC that covered only the prefixes, or only the
-  // first record, or hashed the records as a set, would pass the four examples
-  // in keymaker-regression.mts and fail somewhere in here.
-  console.log("\nSlot-table mutation sweep (every byte, 3 values — every open must report):");
-  let tableMutations = 0;
-  let tableOpened = 0;
-  for (let i = SLOT_TABLE_OFFSET; i < tableEnd; i++) {
-    for (const value of [0x00, 0x7f, 0xff]) {
+    // ---- 2. slot_count, still the field in no payload AAD ----
+    //
+    // v3 moved it to 24 and brought it under the MAC. So the pre-v3 behaviour
+    // holds — every value lays the table out or is refused, none hangs — and one
+    // thing is added: any value that still opens must report a changed table,
+    // because the count is the first thing the MAC covers after the header.
+    console.log("\nslot_count sweep (0..255 at offset 24 — now covered by the MAC):");
+    let countOpened = 0;
+    for (let n = 0; n <= 255; n++) {
       const m = threeSlot.slice(0);
-      if (m[i] === value) continue;
-      m[i] = value;
-      const r = await probe(m, `table@${i}=0x${value.toString(16)}`);
-      tableMutations++;
+      m[SLOT_COUNT_OFFSET] = n;
+      const r = await probe(m, `slot_count=${n}`);
       if (r.kind !== "success") continue;
-      tableOpened++;
+      countOpened++;
+      if (n === 3) {
+        check(r.authentic === true, "slot_count=3: unchanged, so the table must still authenticate");
+      } else {
+        check(
+          r.authentic === false,
+          `slot_count=${n}: opened and reported authentic=${r.authentic} — the count the MAC ` +
+            `covers was changed`
+        );
+      }
+    }
+    console.log(`  256 slot_count values probed, ${countOpened} of them opened`);
+
+    // ---- 3. Every byte of the slot table ----
+    //
+    // The sweep the whole revision exists for. Mutating a slot the password does
+    // not use leaves the container openable through slot 0, and every one of
+    // those opens MUST report. A MAC that covered only the prefixes, or only the
+    // first record, or hashed the records as a set, would pass the four examples
+    // in keymaker-regression.mts and fail somewhere in here.
+    console.log("\nSlot-table mutation sweep (every byte, 3 values — every open must report):");
+    let tableMutations = 0;
+    let tableOpened = 0;
+    for (let i = SLOT_TABLE_OFFSET; i < tableEnd; i++) {
+      for (const value of [0x00, 0x7f, 0xff]) {
+        const m = threeSlot.slice(0);
+        if (m[i] === value) continue;
+        m[i] = value;
+        const r = await probe(m, `table@${i}=0x${value.toString(16)}`);
+        tableMutations++;
+        if (r.kind !== "success") continue;
+        tableOpened++;
+        check(
+          r.authentic === false,
+          `table@${i}=0x${value.toString(16)}: opened and reported authentic=${r.authentic}, ` +
+            `so byte ${i - SLOT_TABLE_OFFSET} of the table is outside the MAC`
+        );
+      }
+    }
+    console.log(
+      `  ${tableMutations} slot-table mutations probed, ${tableOpened} opened — all reported`
+    );
+
+    // ---- 4. Slot removal, at every position ----
+    //
+    // §1.1's attack, run three ways rather than once. Each must still return the
+    // plaintext to whoever holds a surviving slot, and each must report.
+    console.log("\nSlot removal (§1.1 — the attack v3 exists to detect):");
+    for (let victim = 0; victim < 3; victim++) {
+      const at = SLOT_TABLE_OFFSET + victim * width;
+      const m = new Uint8Array(threeSlot.length - width);
+      m.set(threeSlot.subarray(0, at), 0);
+      m.set(threeSlot.subarray(at + width), at);
+      m[SLOT_COUNT_OFFSET] = 2;
+      // Slot 0 is the passphrase slot; with it gone the passkey is the way in.
+      const r =
+        victim === 0
+          ? await (async () => {
+              try {
+                const d = await decryptKeym2(m, "", null, undefined, PRF_OUTPUT);
+                return { kind: "success" as const, authentic: d.slotTableAuthentic };
+              } catch {
+                return { kind: "error" as const, authentic: null };
+              }
+            })()
+          : await probe(m, `strip-slot-${victim}`);
+      check(r.kind === "success", `strip-slot-${victim}: a surviving slot no longer opens it (§5.2)`);
       check(
         r.authentic === false,
-        `table@${i}=0x${value.toString(16)}: opened and reported authentic=${r.authentic}, ` +
-          `so byte ${i - SLOT_TABLE_OFFSET} of the table is outside the MAC`
+        `strip-slot-${victim}: opened and reported authentic=${r.authentic} — a removed slot is ` +
+          `the thing this format was revised to notice`
       );
     }
-  }
-  console.log(
-    `  ${tableMutations} slot-table mutations probed, ${tableOpened} opened — all reported`
-  );
+    console.log("  3 removal positions probed");
 
-  // ---- 4. Slot removal, at every position ----
-  //
-  // §1.1's attack, run three ways rather than once. Each must still return the
-  // plaintext to whoever holds a surviving slot, and each must report.
-  console.log("\nSlot removal (§1.1 — the attack v3 exists to detect):");
-  for (let victim = 0; victim < 3; victim++) {
-    const at = SLOT_TABLE_OFFSET + victim * width;
-    const m = new Uint8Array(threeSlot.length - width);
-    m.set(threeSlot.subarray(0, at), 0);
-    m.set(threeSlot.subarray(at + width), at);
-    m[SLOT_COUNT_OFFSET] = 2;
-    // Slot 0 is the passphrase slot; with it gone the passkey is the way in.
-    const r =
-      victim === 0
-        ? await (async () => {
-            try {
-              const d = await decryptKeym2(m, "", null, undefined, PRF_OUTPUT);
-              return { kind: "success" as const, authentic: d.slotTableAuthentic };
-            } catch {
-              return { kind: "error" as const, authentic: null };
-            }
-          })()
-        : await probe(m, `strip-slot-${victim}`);
-    check(r.kind === "success", `strip-slot-${victim}: a surviving slot no longer opens it (§5.2)`);
-    check(
-      r.authentic === false,
-      `strip-slot-${victim}: opened and reported authentic=${r.authentic} — a removed slot is ` +
-        `the thing this format was revised to notice`
-    );
-  }
-  console.log("  3 removal positions probed");
-
-  // ---- 5. Reordering ----
-  //
-  // Inert as an attack: the unlock walk tries every slot. Which is exactly why
-  // it is worth sweeping — the MAC has to notice a change that changes nothing,
-  // and a construction that hashed the records as a set rather than a sequence
-  // would sail past everything above.
-  console.log("\nSlot reordering (inert as an attack, which is why it is checked):");
-  for (const [a, b] of [[0, 1], [0, 2], [1, 2]] as const) {
-    const m = threeSlot.slice(0);
-    const A = threeSlot.subarray(SLOT_TABLE_OFFSET + a * width, SLOT_TABLE_OFFSET + (a + 1) * width);
-    const B = threeSlot.subarray(SLOT_TABLE_OFFSET + b * width, SLOT_TABLE_OFFSET + (b + 1) * width);
-    m.set(B, SLOT_TABLE_OFFSET + a * width);
-    m.set(A, SLOT_TABLE_OFFSET + b * width);
-    const r = await probe(m, `swap-${a}-${b}`);
-    check(r.kind === "success", `swap-${a}-${b}: reordering must not cost the container`);
-    check(
-      r.authentic === false,
-      `swap-${a}-${b}: opened and reported authentic=${r.authentic} — the MAC is order-blind, ` +
-        `so it is hashing the records as a set`
-    );
-  }
-  console.log("  3 reorderings probed");
-
-  // ---- 6. The core header, including container_id ----
-  //
-  // Everything here is in the payload AAD as well as the MAC, so these are
-  // expected to fail closed rather than to open and report. They are swept for
-  // the v1 invariants: clean rejection, no hang, and a structural refusal that
-  // never reaches a KDF.
-  console.log("\nCore-header sweep (24 bytes, 3 values — expected to fail closed):");
-  let headerMutations = 0;
-  let headerOpened = 0;
-  for (let i = 0; i < CORE_HEADER_LEN; i++) {
-    for (const value of [0x00, 0x7f, 0xff]) {
+    // ---- 5. Reordering ----
+    //
+    // Inert as an attack: the unlock walk tries every slot. Which is exactly why
+    // it is worth sweeping — the MAC has to notice a change that changes nothing,
+    // and a construction that hashed the records as a set rather than a sequence
+    // would sail past everything above.
+    console.log("\nSlot reordering (inert as an attack, which is why it is checked):");
+    for (const [a, b] of [[0, 1], [0, 2], [1, 2]] as const) {
       const m = threeSlot.slice(0);
-      if (m[i] === value) continue;
-      m[i] = value;
-      const r = await probe(m, `header@${i}=0x${value.toString(16)}`);
-      headerMutations++;
-      if (r.kind !== "success") continue;
-      headerOpened++;
-      // If one does open, the MAC still has to have noticed: the core header
-      // is its first input.
+      const A = threeSlot.subarray(SLOT_TABLE_OFFSET + a * width, SLOT_TABLE_OFFSET + (a + 1) * width);
+      const B = threeSlot.subarray(SLOT_TABLE_OFFSET + b * width, SLOT_TABLE_OFFSET + (b + 1) * width);
+      m.set(B, SLOT_TABLE_OFFSET + a * width);
+      m.set(A, SLOT_TABLE_OFFSET + b * width);
+      const r = await probe(m, `swap-${a}-${b}`);
+      check(r.kind === "success", `swap-${a}-${b}: reordering must not cost the container`);
       check(
         r.authentic === false,
-        `header@${i}=0x${value.toString(16)}: opened and reported authentic=${r.authentic}`
+        `swap-${a}-${b}: opened and reported authentic=${r.authentic} — the MAC is order-blind, ` +
+          `so it is hashing the records as a set`
       );
     }
-  }
-  console.log(
-    `  ${headerMutations} core-header mutations probed, ${headerOpened} opened` +
-      `${headerOpened ? " — all reported" : " (all failed closed, as expected)"}`
-  );
+    console.log("  3 reorderings probed");
 
-  // ---- 7. Truncation ----
-  console.log("\nTruncation sweep (the real container cut at every length):");
-  for (let cut = 0; cut < threeSlot.length; cut++) {
-    await probe(threeSlot.slice(0, cut), `truncated@${cut}`);
+    // ---- 6. The core header, including container_id ----
+    //
+    // Everything here is in the payload AAD as well as the MAC, so these are
+    // expected to fail closed rather than to open and report. They are swept for
+    // the v1 invariants: clean rejection, no hang, and a structural refusal that
+    // never reaches a KDF.
+    console.log("\nCore-header sweep (24 bytes, 3 values — expected to fail closed):");
+    let headerMutations = 0;
+    let headerOpened = 0;
+    for (let i = 0; i < CORE_HEADER_LEN; i++) {
+      for (const value of [0x00, 0x7f, 0xff]) {
+        const m = threeSlot.slice(0);
+        if (m[i] === value) continue;
+        m[i] = value;
+        const r = await probe(m, `header@${i}=0x${value.toString(16)}`);
+        headerMutations++;
+        if (r.kind !== "success") continue;
+        headerOpened++;
+        // If one does open, the MAC still has to have noticed: the core header
+        // is its first input.
+        check(
+          r.authentic === false,
+          `header@${i}=0x${value.toString(16)}: opened and reported authentic=${r.authentic}`
+        );
+      }
+    }
+    console.log(
+      `  ${headerMutations} core-header mutations probed, ${headerOpened} opened` +
+        `${headerOpened ? " — all reported" : " (all failed closed, as expected)"}`
+    );
+
+    // ---- 7. Truncation ----
+    console.log("\nTruncation sweep (the real container cut at every length):");
+    for (let cut = 0; cut < threeSlot.length; cut++) {
+      await probe(threeSlot.slice(0, cut), `truncated@${cut}`);
+    }
+    console.log(`  ${threeSlot.length} truncation points probed`);
   }
-  console.log(`  ${threeSlot.length} truncation points probed`);
 
   // ---- 8. Random bytes at v3's offsets ----
   //
@@ -486,89 +492,95 @@ async function main() {
   // everything else. These reach further into the parser than pure noise does,
   // which is the point.
   console.log("\nStructured random containers (real magic and version, random body):");
-  const rng = makeRng(0x3ce7a1);
-  for (let i = 0; i < 400; i++) {
+  const rng = makeRng(seedFor(0x3ce7a1));
+  for (let i = 0; i < count(400); i++) {
     const len = SLOT_TABLE_OFFSET + (rng() % 400);
     const m = new Uint8Array(len);
     for (let j = 0; j < len; j++) m[j] = rng() & 0xff;
     m[0] = 0x4b; m[1] = 0x45; m[2] = 0x59; m[3] = 0x4d; // "KEYM"
     m[4] = KEYM2_VERSION_V3;
+    record(m);
     await probe(m, `structured-random#${i}`);
   }
-  console.log("  400 structured random containers probed");
+  console.log(`  ${count(400)} structured random containers probed`);
 
-  // ---- 9. The write side (§5.3 step 2) ----
-  //
-  // Sampled, not swept: each enrolment unwraps the master key, which is a
-  // PBKDF2 run. One representative from each mutation class is enough to catch
-  // a guard that was removed, and a sweep here would cost minutes to learn the
-  // same thing.
-  console.log("\nEnrolment on a table that does not verify (§5.3 step 2):");
-  const stripped = new Uint8Array(threeSlot.length - width);
-  stripped.set(threeSlot.subarray(0, SLOT_TABLE_OFFSET + 2 * width), 0);
-  stripped.set(threeSlot.subarray(SLOT_TABLE_OFFSET + 3 * width), SLOT_TABLE_OFFSET + 2 * width);
-  stripped[SLOT_COUNT_OFFSET] = 2;
+  // Deterministic sweeps: a seed does not change them, so a seeded stress
+  // round (KEYMAKER_FUZZ_RANDOM_ONLY) leaves them to pass 1.
+  if (!RANDOM_ONLY) {
+    // ---- 9. The write side (§5.3 step 2) ----
+    //
+    // Sampled, not swept: each enrolment unwraps the master key, which is a
+    // PBKDF2 run. One representative from each mutation class is enough to catch
+    // a guard that was removed, and a sweep here would cost minutes to learn the
+    // same thing.
+    console.log("\nEnrolment on a table that does not verify (§5.3 step 2):");
+    const stripped = new Uint8Array(threeSlot.length - width);
+    stripped.set(threeSlot.subarray(0, SLOT_TABLE_OFFSET + 2 * width), 0);
+    stripped.set(threeSlot.subarray(SLOT_TABLE_OFFSET + 3 * width), SLOT_TABLE_OFFSET + 2 * width);
+    stripped[SLOT_COUNT_OFFSET] = 2;
 
-  const macFlipped = threeSlot.slice(0);
-  macFlipped[SLOT_TABLE_MAC_OFFSET] = (macFlipped[SLOT_TABLE_MAC_OFFSET]! ^ 0xff) & 0xff;
+    const macFlipped = threeSlot.slice(0);
+    macFlipped[SLOT_TABLE_MAC_OFFSET] = (macFlipped[SLOT_TABLE_MAC_OFFSET]! ^ 0xff) & 0xff;
 
-  const swapped = threeSlot.slice(0);
-  swapped.set(
-    threeSlot.subarray(SLOT_TABLE_OFFSET + width, SLOT_TABLE_OFFSET + 2 * width),
-    SLOT_TABLE_OFFSET
-  );
-  swapped.set(
-    threeSlot.subarray(SLOT_TABLE_OFFSET, SLOT_TABLE_OFFSET + width),
-    SLOT_TABLE_OFFSET + width
-  );
-
-  for (const [label, bytes] of [
-    ["stripped", stripped],
-    ["mac-flipped", macFlipped],
-    ["reordered", swapped],
-  ] as const) {
-    // Precondition, or the refusal below could be for any reason at all.
-    const r = await probe(bytes, `write-side/${label}`);
-    check(
-      r.kind === "success" && r.authentic === false,
-      `write-side/${label}: the fixture is not the case it claims to be ` +
-        `(kind=${r.kind}, authentic=${r.authentic})`
+    const swapped = threeSlot.slice(0);
+    swapped.set(
+      threeSlot.subarray(SLOT_TABLE_OFFSET + width, SLOT_TABLE_OFFSET + 2 * width),
+      SLOT_TABLE_OFFSET
     );
-    await enrolmentIsRefused(bytes, `write-side/${label}`);
-  }
-  // ...and the other side of it, so the checks above cannot be satisfied by an
-  // implementation that simply refuses every enrolment.
-  let enrolled = false;
-  try {
-    const grown = await addPasskeySlotKeym2(
-      shareSet.container, { password: PASSWORD, keyFile: null }, PRF_OUTPUT, PASSKEY_SALT
+    swapped.set(
+      threeSlot.subarray(SLOT_TABLE_OFFSET, SLOT_TABLE_OFFSET + width),
+      SLOT_TABLE_OFFSET + width
     );
-    const r = await probe(grown, "write-side/intact");
-    enrolled = r.kind === "success" && r.authentic === true;
-  } catch {
-    enrolled = false;
-  }
-  check(enrolled, "write-side/intact: an untouched table must still accept an enrolment");
-  console.log("  3 tampered tables and 1 intact one probed");
 
-  // ---- 10. Determinism ----
-  //
-  // Same bytes, same verdict. A parser that reached a nondeterministic
-  // decision — an uninitialised read, a time-dependent branch — would make
-  // every result above unreproducible and every CI failure unfixable.
-  console.log("\nDeterminism (same bytes twice, same verdict):");
-  for (const at of [SLOT_COUNT_OFFSET, SLOT_TABLE_MAC_OFFSET + 7, SLOT_TABLE_OFFSET + 3, tableEnd - 1]) {
-    const m = threeSlot.slice(0);
-    m[at] = (m[at]! ^ 0xff) & 0xff;
-    const first = await probe(m, `determinism@${at}#1`);
-    const second = await probe(m, `determinism@${at}#2`);
-    check(
-      first.kind === second.kind && first.authentic === second.authentic,
-      `determinism@${at}: ${first.kind}/${first.authentic} then ${second.kind}/${second.authentic}`
-    );
-  }
-  console.log("  4 byte positions probed twice each");
+    for (const [label, bytes] of [
+      ["stripped", stripped],
+      ["mac-flipped", macFlipped],
+      ["reordered", swapped],
+    ] as const) {
+      // Precondition, or the refusal below could be for any reason at all.
+      const r = await probe(bytes, `write-side/${label}`);
+      check(
+        r.kind === "success" && r.authentic === false,
+        `write-side/${label}: the fixture is not the case it claims to be ` +
+          `(kind=${r.kind}, authentic=${r.authentic})`
+      );
+      await enrolmentIsRefused(bytes, `write-side/${label}`);
+    }
+    // ...and the other side of it, so the checks above cannot be satisfied by an
+    // implementation that simply refuses every enrolment.
+    let enrolled = false;
+    try {
+      const grown = await addPasskeySlotKeym2(
+        shareSet.container, { password: PASSWORD, keyFile: null }, PRF_OUTPUT, PASSKEY_SALT
+      );
+      const r = await probe(grown, "write-side/intact");
+      enrolled = r.kind === "success" && r.authentic === true;
+    } catch {
+      enrolled = false;
+    }
+    check(enrolled, "write-side/intact: an untouched table must still accept an enrolment");
+    console.log("  3 tampered tables and 1 intact one probed");
 
+    // ---- 10. Determinism ----
+    //
+    // Same bytes, same verdict. A parser that reached a nondeterministic
+    // decision — an uninitialised read, a time-dependent branch — would make
+    // every result above unreproducible and every CI failure unfixable.
+    console.log("\nDeterminism (same bytes twice, same verdict):");
+    for (const at of [SLOT_COUNT_OFFSET, SLOT_TABLE_MAC_OFFSET + 7, SLOT_TABLE_OFFSET + 3, tableEnd - 1]) {
+      const m = threeSlot.slice(0);
+      m[at] = (m[at]! ^ 0xff) & 0xff;
+      const first = await probe(m, `determinism@${at}#1`);
+      const second = await probe(m, `determinism@${at}#2`);
+      check(
+        first.kind === second.kind && first.authentic === second.authentic,
+        `determinism@${at}: ${first.kind}/${first.authentic} then ${second.kind}/${second.authentic}`
+      );
+    }
+    console.log("  4 byte positions probed twice each");
+  }
+
+  finish();
   console.log(`\n${passed} assertions passed, ${failures} failed`);
   if (failures) {
     console.log("KEYM v3 FUZZING FAILED — do not ship.");

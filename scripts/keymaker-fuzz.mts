@@ -26,6 +26,7 @@
  * exactly. Math.random() is deliberately not used.
  */
 import { decryptData, detectFormat, encryptData, CipherId, KdfId } from "../src/lib/keymaker-crypto.ts";
+import { announce, count, finish, RANDOM_ONLY, record, seedFor } from "./fuzz-seed.mts";
 
 const PASSWORD = "fuzz-harness-password-not-a-secret-0000";
 
@@ -122,73 +123,79 @@ async function probe(bytes: Uint8Array, label: string): Promise<string> {
 }
 
 async function main() {
+  announce("test:fuzz");
   console.log("\nKEYM parser fuzzing\n");
 
-  // ---- 1. Structured hostile headers ----
-  // Every combination of version, kdf id and cipher id, including the invalid
-  // ones, with maximal cost parameters. This is the shape of an attack: a
-  // syntactically plausible header carrying absurd instructions.
-  console.log("Structured headers (version x kdf x cipher x extreme params):");
-  let structured = 0;
-  for (const version of [0, 1, 2, 0xff]) {
-    for (const kdfId of [0, 1, 2, 0xff]) {
-      for (const cipherId of [0, 1, 2, 3, 0xff]) {
-        for (const extreme of [0x00, 0xff]) {
-          const body = new Uint8Array(160).fill(extreme);
-          body.set(KEYM, 0);
-          body[4] = version;
-          body[5] = kdfId;
-          body[6] = cipherId;
-          await probe(body, `v${version}/kdf${kdfId}/cipher${cipherId}/fill${extreme}`);
-          structured++;
+  // Deterministic sweeps: a seed does not change them, so a seeded stress
+  // round (KEYMAKER_FUZZ_RANDOM_ONLY) leaves them to pass 1.
+  if (!RANDOM_ONLY) {
+    // ---- 1. Structured hostile headers ----
+    // Every combination of version, kdf id and cipher id, including the invalid
+    // ones, with maximal cost parameters. This is the shape of an attack: a
+    // syntactically plausible header carrying absurd instructions.
+    console.log("Structured headers (version x kdf x cipher x extreme params):");
+    let structured = 0;
+    for (const version of [0, 1, 2, 0xff]) {
+      for (const kdfId of [0, 1, 2, 0xff]) {
+        for (const cipherId of [0, 1, 2, 3, 0xff]) {
+          for (const extreme of [0x00, 0xff]) {
+            const body = new Uint8Array(160).fill(extreme);
+            body.set(KEYM, 0);
+            body[4] = version;
+            body[5] = kdfId;
+            body[6] = cipherId;
+            await probe(body, `v${version}/kdf${kdfId}/cipher${cipherId}/fill${extreme}`);
+            structured++;
+          }
         }
       }
     }
-  }
-  console.log(`  ${structured} structured headers probed`);
+    console.log(`  ${structured} structured headers probed`);
 
-  // ---- 2. Truncation at every byte ----
-  // A real container cut short at each possible length. Off-by-one reads and
-  // unchecked slices surface here.
-  console.log("\nTruncation sweep (a real container cut at every length):");
-  const real = new Uint8Array(
-    await encryptData(new TextEncoder().encode("fuzz plaintext").buffer as ArrayBuffer, PASSWORD, null, {
-      kdf: { kdf: KdfId.PBKDF2, params: { iterations: 600_000 } },
-      cipher: CipherId.CHAINED,
-    })
-  );
-  // Strictly shorter than the real thing — the untruncated container is valid
-  // and is supposed to decrypt.
-  for (let cut = 0; cut < real.length; cut++) {
-    await probe(real.slice(0, cut), `truncated@${cut}`);
-  }
-  console.log(`  ${real.length} truncation points probed (full length ${real.length})`);
-
-  // ---- 3. Single-byte mutation of every header position ----
-  console.log("\nHeader mutation sweep (each byte flipped to 0x00, 0x7f, 0xff):");
-  let mutations = 0;
-  for (let i = 0; i < Math.min(real.length, 96); i++) {
-    for (const value of [0x00, 0x7f, 0xff]) {
-      const m = real.slice(0);
-      if (m[i] === value) continue;
-      m[i] = value;
-      await probe(m, `mutate@${i}=0x${value.toString(16)}`);
-      mutations++;
+    // ---- 2. Truncation at every byte ----
+    // A real container cut short at each possible length. Off-by-one reads and
+    // unchecked slices surface here.
+    console.log("\nTruncation sweep (a real container cut at every length):");
+    const real = new Uint8Array(
+      await encryptData(new TextEncoder().encode("fuzz plaintext").buffer as ArrayBuffer, PASSWORD, null, {
+        kdf: { kdf: KdfId.PBKDF2, params: { iterations: 600_000 } },
+        cipher: CipherId.CHAINED,
+      })
+    );
+    // Strictly shorter than the real thing — the untruncated container is valid
+    // and is supposed to decrypt.
+    for (let cut = 0; cut < real.length; cut++) {
+      await probe(real.slice(0, cut), `truncated@${cut}`);
     }
+    console.log(`  ${real.length} truncation points probed (full length ${real.length})`);
+
+    // ---- 3. Single-byte mutation of every header position ----
+    console.log("\nHeader mutation sweep (each byte flipped to 0x00, 0x7f, 0xff):");
+    let mutations = 0;
+    for (let i = 0; i < Math.min(real.length, 96); i++) {
+      for (const value of [0x00, 0x7f, 0xff]) {
+        const m = real.slice(0);
+        if (m[i] === value) continue;
+        m[i] = value;
+        await probe(m, `mutate@${i}=0x${value.toString(16)}`);
+        mutations++;
+      }
+    }
+    console.log(`  ${mutations} single-byte mutations probed`);
   }
-  console.log(`  ${mutations} single-byte mutations probed`);
 
   // ---- 4. Pseudo-random blobs ----
   console.log("\nRandom blobs (seeded, deterministic):");
-  const rng = makeRng(0xc0ffee);
+  const rng = makeRng(seedFor(0xc0ffee));
   let random = 0;
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < count(400); i++) {
     const len = rng() % 300;
     const b = new Uint8Array(len);
     for (let j = 0; j < len; j++) b[j] = rng() & 0xff;
     // Half the time, force the magic so the KEYM path is exercised rather
     // than being dismissed instantly as a legacy blob.
     if (i % 2 === 0 && len >= 8) b.set(KEYM, 0);
+    record(b);
     await probe(b, `random#${i}(len=${len})`);
     random++;
   }
@@ -197,18 +204,20 @@ async function main() {
   // ---- 5. Determinism ----
   // The same bytes must yield the same verdict every time.
   console.log("\nDeterminism (same bytes, three runs, identical verdict):");
-  const rng2 = makeRng(0x5eed);
-  for (let i = 0; i < 25; i++) {
+  const rng2 = makeRng(seedFor(0x5eed));
+  for (let i = 0; i < count(25); i++) {
     const len = 8 + (rng2() % 200);
     const b = new Uint8Array(len);
     for (let j = 0; j < len; j++) b[j] = rng2() & 0xff;
     b.set(KEYM, 0);
+    record(b);
     const a1 = await probe(b, `determinism#${i}a`);
     const a2 = await probe(b, `determinism#${i}b`);
     const a3 = await probe(b, `determinism#${i}c`);
     check(a1 === a2 && a2 === a3, `determinism#${i}: verdicts differed (${a1}/${a2}/${a3})`);
   }
 
+  finish();
   console.log(`\n${passed} assertions passed, ${failures} failed`);
   if (failures > 0) {
     console.error("Parser fuzzing FAILED.");

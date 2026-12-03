@@ -42,6 +42,7 @@ Security Policy does and does not add to that.
 - [A backup, end to end](#a-backup-end-to-end)
 - [Security model](#security-model)
 - [Run it locally](#run-it-locally)
+- [Test it yourself](#test-it-yourself)
 - [Documentation](#documentation)
 - [Attribution and license](#attribution-and-license)
 
@@ -651,6 +652,7 @@ npm run test:browser      # the built export, in a real browser (needs build)
 npm run test:conformance  # cross-test vs the independent Python reference
 npm run test:conformance2 # ...and the same for v2/v3, byte for byte
 npm run test:properties   # both readers on generated inputs, from a printed seed
+npm run test:stress       # the fuzzers and property tests for a set time, from one printed seed
 npm run test:vectors      # both readers against the published vector pack in docs/vectors
 npm run test:keym2        # the Python reference against itself
 npm run test:recovery     # the documented recovery procedure, end to end
@@ -741,6 +743,31 @@ for the one person who cannot debug it. Regenerate the pinned file with
 
 `npm run build` produces a fully static `out/` directory. Serve it from any static
 host, or open it from disk on a machine with no network connection.
+
+---
+
+## Test it yourself
+
+You do not have to take the test counts in this README on trust. One command runs the project's randomised tests on your own machine, for as long as you choose, from a seed it prints first.
+
+```bash
+npm ci
+pip install -r reference/requirements.txt
+npm run test:stress                                  # a random seed, for 10 minutes
+npm run test:stress -- --seed 12345 --duration 30m   # a seed and a time you choose
+```
+
+It needs Node.js 22.22.2 or newer and Python 3.10 or newer.
+
+The run first prints its seed. It then runs the three fuzzers (`npm run test:fuzz`, `npm run test:fuzz2` and `npm run test:fuzz3`) and the property tests (`npm run test:properties`) once in full, the same checks CI runs, and spends the rest of the time on fresh rounds of generated inputs drawn from that seed. Before any of that it checks that the same seed gives the same inputs and that a different seed gives different ones. The fuzzers hand damaged containers, armor, shares and paper parts to the app's own code and check that each one is refused cleanly and quickly, or opens to exactly what was sealed. The property tests give the same generated text to the app's code and to the separate Python reference in `reference/keym2.py`, and check that the two give the same answer, and the answer the format document requires.
+
+A run ends with one line that says PASS or FAIL, and exits with status 0 on a pass and 1 on a failure. If anything fails, it prints a command that replays exactly the inputs that failed, with the seed in it. Please send that command, the commit you tested and the output. If it could be a security problem, report it privately as described in [SECURITY.md](SECURITY.md). Otherwise open an issue.
+
+**What a pass shows.** The TypeScript the app runs and the Python reference agreed with each other, and with the specification, on every input the run tried. The parsers refused every damaged input they were given without crashing or hanging. A longer run, or another seed, tries more inputs.
+
+**What a pass does not show.** It does not show that the cryptographic design is sound, or that the code is free of timing or other side channels. It does not test the libraries underneath (WebCrypto, hash-wasm, @noble/ciphers, and Python's cryptography and argon2-cffi). It says nothing about inputs it did not try, about your browser, or about whether the page you load was built from this code, which [docs/VERIFYING.md](docs/VERIFYING.md) covers. Both implementations come from the same project, so a misreading of the specification that both share would still pass.
+
+This is a best-effort project. Keymaker has had no independent audit. [`SECURITY-AUDIT.md`](SECURITY-AUDIT.md) is the project's own review of the v1 core and the app shell, and [`SECURITY-AUDIT-ITTYBITZ-2026-04.md`](SECURITY-AUDIT-ITTYBITZ-2026-04.md) is a historical review of the IttyBitz code this project was forked from, covering only its legacy core. The software comes with no warranty, as its GPL-3.0 license says. Run these tests, read the code and the format document, and do your own checks before you trust it with anything you cannot afford to lose.
 
 ---
 
