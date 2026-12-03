@@ -40,6 +40,11 @@ What this is not.
 
 - Commands are in `text` blocks. Type them yourself. Replace every `<...>` and
   every `vX.Y.Z`.
+- `<repo>` is the absolute path of the repository checkout on the machine in use
+  (on the offline machine, the checkout of 2.1, and later the one carried in
+  3.6). `<media>` is the mount point of the clean medium in use. Tools are run
+  by absolute path, for example `node <repo>/scripts/pq-statement.mjs ...`, so
+  that the working directory can hold the data files.
 - **[Unverified]** marks a command or fact that the repository does not confirm.
   Each one says how to confirm it. Do that before the ceremony, not during.
 - "Online machine" means a machine you control that has a network and a checkout
@@ -206,7 +211,8 @@ will accept after the current key is retired or lost.
    ```
 
    Each must print `82`. Any other number means it is not an SLH-DSA-SHA2-256s
-   key. Stop.
+   key. Stop. [Unverified] this shell pipeline is standard but is not recorded in
+   section 10.3 (only the 82 byte size is). Confirm it in the 2.2 trial.
 
 ### 2.6 Compute each fingerprint, and cross-check it
 
@@ -250,8 +256,8 @@ with a build of the artifact the key vouches for.
    and asks you to confirm it. Do not use `--password` on the command line.
 
    ```text
-   python3 reference/keym2.py encrypt --in current.key.pem --out current.key.keym
-   python3 reference/keym2.py encrypt --in successor.key.pem --out successor.key.keym
+   python3 <repo>/reference/keym2.py encrypt --in current.key.pem --out current.key.keym
+   python3 <repo>/reference/keym2.py encrypt --in successor.key.pem --out successor.key.keym
    ```
 
    [RECOVERY.md](RECOVERY.md) documents `keym2.py` for decryption and
@@ -262,9 +268,9 @@ with a build of the artifact the key vouches for.
    bytes are identical to the original.
 
    ```text
-   python3 reference/keym2.py decrypt --in current.key.keym --out current.check.pem
+   python3 <repo>/reference/keym2.py decrypt --in current.key.keym --out current.check.pem
    cmp current.key.pem current.check.pem
-   python3 reference/keym2.py decrypt --in successor.key.keym --out successor.check.pem
+   python3 <repo>/reference/keym2.py decrypt --in successor.key.keym --out successor.check.pem
    cmp successor.key.pem successor.check.pem
    rm current.check.pem successor.check.pem
    ```
@@ -344,8 +350,10 @@ Only after 2.10 is complete and checked, and on the online machine.
    rm -r /dev/shm/pq-ceremony
    ```
 
-   Then power the machine off. [Unverified] a plain delete is not a secure erase.
-   RAM-backed storage is cleared at power off, which is why it is used.
+   Then power the machine off. A plain delete is not a secure erase.
+   [Unverified] that RAM-backed storage is cleared at power off on your machine,
+   and that `/dev/shm` is RAM-only with swap off (see 2.3). Power the machine off
+   and do not rely on the delete.
 
 ---
 
@@ -358,18 +366,22 @@ not a release, so it stays a draft until step 3.11.
 Throughout, `vX.Y.Z` is the tag and `<40 hex>` is a full lowercase 40 digit
 commit hash.
 
+Run every tool by the absolute path `<repo>/...` and keep the data files in the
+working directory (see Notation in part 1 for `<repo>` and `<media>`).
+
 ### 3.1 The draft appears
 
 1. Push the annotated tag as described in the header of
    `.github/workflows/release.yml`. The workflow creates the release as a draft
    with three assets, `keymaker-vX.Y.Z.tar.gz`, `SHA256SUMS` and
    `SHA256SUMS.sigstore`. A draft is not a release.
-2. [Unverified] this is the target behaviour in section 11.5 step 1. Today
-   `release.yml` does not yet create a draft. S4 changes it. Until S4 has merged,
-   do not run this part.
+2. This is the target behaviour in section 11.5 step 1. Today `release.yml` does
+   not create a draft (it contains no draft step). S4 changes it. Until S4 has
+   merged, do not run this part.
 3. Open the draft in the GitHub web interface while logged in as the owner. Do
    not publish it. Download the three assets into a new, empty directory on the
-   online machine. Call it `draft/`.
+   online machine. Call it `draft/`. [Unverified] that a draft's assets can be
+   downloaded this way. Confirm it on a throwaway pre-release.
 
 ### 3.2 Rebuild the tag independently
 
@@ -424,6 +436,12 @@ matches. Use the machine you used in the previous release.
    rebuild failure. Treat a tarball whose unpacked files do not all verify
    against the identical manifest as a stop.
 
+   The statement's `tarball-sha256` will be the hash of the draft's tarball,
+   which you checked file by file against the identical manifest and did not
+   reproduce byte for byte. Section 11.4 says a pass means the key holder
+   rebuilt the tag and got these bytes. Say in your notes (3.11 step 4) that the
+   tarball was checked file by file. This is an open question for the owner.
+
 ### 3.4 Confirm the commit the tag points at
 
 1. In the fresh clone, fetch tags and resolve the tag to its commit.
@@ -433,11 +451,18 @@ matches. Use the machine you used in the previous release.
    git rev-parse 'vX.Y.Z^{commit}'
    ```
 
-2. Write down the 40 digit result. This is `<40 hex>`.
+2. Write down the 40 digit result. This is `<40 hex>`. For an annotated tag it
+   is the commit the tag object peels to (section 11.1), not the hash of the tag
+   object. `git rev-parse vX.Y.Z` without `^{commit}` gives the tag object's
+   hash. Never use that value.
 3. Confirm it a second way, by a route that does not use that clone. Open the tag
    on GitHub and read the commit it names. The two must agree exactly.
+   [Unverified] what the GitHub tag page shows for an annotated tag. Confirm it
+   on a throwaway tag first.
 4. Confirm the commit is on `main`, as the workflow's own check requires.
 5. If the tag is not annotated, or it points anywhere unexpected, stop.
+   [Unverified] `git cat-file -t vX.Y.Z` should print `tag` for an annotated tag.
+   Confirm that on your git before relying on it.
 
 ### 3.5 Build the statement
 
@@ -448,16 +473,22 @@ On the online machine, in the directory that holds the draft's `SHA256SUMS` and
 1. Build it.
 
    ```text
-   node scripts/pq-statement.mjs build --repository 404SecNotFound/Keymaker-v2 --tag vX.Y.Z --commit <40 hex> --manifest SHA256SUMS --tarball keymaker-vX.Y.Z.tar.gz > RELEASE-STATEMENT
+   node <repo>/scripts/pq-statement.mjs build --repository 404SecNotFound/Keymaker-v2 --tag vX.Y.Z --commit <40 hex> --manifest SHA256SUMS --tarball keymaker-vX.Y.Z.tar.gz > RELEASE-STATEMENT
    ```
+
+   If the command exits non-zero, delete `RELEASE-STATEMENT` and stop. The writer
+   refuses invalid values and does not repair them (section 11.1). Do not trim,
+   lowercase or retype a value to make it pass. Find out why it was wrong. A
+   zero-byte `RELEASE-STATEMENT` is malformed.
 
 2. Check it with the second implementation, which is Python.
 
    ```text
-   python3 reference/pq_statement.py check RELEASE-STATEMENT --tag vX.Y.Z --manifest SHA256SUMS --tarball keymaker-vX.Y.Z.tar.gz
+   python3 <repo>/reference/pq_statement.py check RELEASE-STATEMENT --tag vX.Y.Z --repository 404SecNotFound/Keymaker-v2 --manifest SHA256SUMS --tarball keymaker-vX.Y.Z.tar.gz
    ```
 
-   It must succeed. If it does not, stop.
+   It must succeed. If it does not, stop. The repository comparison is byte for
+   byte and case-sensitive (section 11.1).
 3. Read the statement with your own eyes. It must be six lines. The first is
    `keymaker release statement v1`. The tag and commit must be the ones you
    confirmed in 3.4.
@@ -472,7 +503,11 @@ On the online machine, in the directory that holds the draft's `SHA256SUMS` and
 
 1. Copy `RELEASE-STATEMENT`, `SHA256SUMS` and `keymaker-vX.Y.Z.tar.gz` to clean
    media and carry them to the offline machine. These are not secret. Do not
-   carry anything back on the same media that held key material.
+   carry anything back on the same media that held key material. Also carry, on
+   the same clean media, the current public key file from the committed
+   checkout, and `<repo>` at the recorded commit if it is not already on the
+   offline machine. Public material only. The 2.1 checkout predates the
+   committed key, and the public key files from 2.5 were wiped in 2.11.
 2. On the offline machine, hash all three again.
 
    ```text
@@ -494,13 +529,16 @@ On the online machine, in the directory that holds the draft's `SHA256SUMS` and
    ```text
    mkdir -m 700 /dev/shm/pq-sign
    cd /dev/shm/pq-sign
-   python3 reference/keym2.py decrypt --in current.key.keym --out current.key.pem
+   cp <media>/RELEASE-STATEMENT <media>/SHA256SUMS <media>/keymaker-vX.Y.Z.tar.gz <media>/current.pub.pem .
+   python3 <repo>/reference/keym2.py decrypt --in <media>/current.key.keym --out current.key.pem
    chmod 600 current.key.pem
    ```
 
-   The command refers to the repository checkout and the container by their
-   paths on the offline machine. Adjust the paths. The tool prompts for the
-   password.
+   Here `<media>` is the carried clean medium for the first line. For the
+   decrypt line it is the medium holding `current.key.keym`. Insert that medium
+   only now, and remove it after the decrypt. The tool prompts for the password.
+   [Unverified] that the container's medium can be mounted and read on the
+   offline machine. Confirm it in the 2.2 trial.
 2. Sign. Do not pass any option that makes signing deterministic. Section 11.2
    requires randomised signing, and section 10.3 says it is the default.
 
@@ -540,8 +578,9 @@ On the online machine, in the directory that holds the draft's `SHA256SUMS` and
 
 The signature does not leave the offline machine until both of these pass.
 
-1. First implementation, OpenSSL. Use the key from the repository, which the
-   next step compares against the anchor.
+1. First implementation, OpenSSL. Use the public key file you carried from the
+   committed checkout. The next step checks it against the CURRENT fingerprint
+   from your paper copy.
 
    ```text
    openssl pkeyutl -verify -rawin -pubin -inkey current.pub.pem -in RELEASE-STATEMENT -sigfile RELEASE-STATEMENT.slhdsa
@@ -553,7 +592,7 @@ The signature does not leave the offline machine until both of these pass.
    machine has none, so this run skips that one step with `--no-sigstore`.
 
    ```text
-   node scripts/verify-pq-signature.mjs --statement RELEASE-STATEMENT --signature RELEASE-STATEMENT.slhdsa --key current.pub.pem --fingerprint <64 hex> --tag vX.Y.Z --manifest SHA256SUMS --tarball keymaker-vX.Y.Z.tar.gz --no-sigstore
+   node <repo>/scripts/verify-pq-signature.mjs --statement RELEASE-STATEMENT --signature RELEASE-STATEMENT.slhdsa --key current.pub.pem --fingerprint <64 hex> --tag vX.Y.Z --manifest SHA256SUMS --tarball keymaker-vX.Y.Z.tar.gz --repository 404SecNotFound/Keymaker-v2 --no-sigstore
    ```
 
    `<64 hex>` is the CURRENT fingerprint from your paper copy, typed from the
@@ -581,11 +620,15 @@ The signature does not leave the offline machine until both of these pass.
    rm -r /dev/shm/pq-sign
    ```
 
+   A plain delete is not a secure erase. Power the machine off and do not rely
+   on the delete (see 2.11 step 6).
+
 ### 3.9 Upload the two assets to the draft
 
 1. Take the media to the online machine.
 2. Check that the signature file you are about to upload has the same hash as the
-   one you verified on the offline machine, which you wrote down in 3.8.
+   one you verified on the offline machine, which you wrote down in 3.8, and that
+   the statement has the hash you wrote down in 3.5.
 
    ```text
    sha256sum RELEASE-STATEMENT RELEASE-STATEMENT.slhdsa
@@ -607,7 +650,7 @@ The signature does not leave the offline machine until both of these pass.
    typed from the paper copy.
 
    ```text
-   node scripts/verify-pq-signature.mjs --statement RELEASE-STATEMENT --signature RELEASE-STATEMENT.slhdsa --key <pubkey.pem> --fingerprint <64 hex> --tag vX.Y.Z --manifest SHA256SUMS --tarball keymaker-vX.Y.Z.tar.gz --sigstore-bundle SHA256SUMS.sigstore
+   node <repo>/scripts/verify-pq-signature.mjs --statement RELEASE-STATEMENT --signature RELEASE-STATEMENT.slhdsa --key <pubkey.pem> --fingerprint <64 hex> --tag vX.Y.Z --manifest SHA256SUMS --tarball keymaker-vX.Y.Z.tar.gz --repository 404SecNotFound/Keymaker-v2 --sigstore-bundle SHA256SUMS.sigstore
    ```
 
    `<pubkey.pem>` is the public key file from your committed checkout. It must
@@ -616,6 +659,8 @@ The signature does not leave the offline machine until both of these pass.
 3. Confirm the key file's own fingerprint against the anchor from 2.10, by the
    method in 2.6, if you have not done so for this checkout.
 4. Repeat the OpenSSL verify from 3.8 step 1 on these freshly downloaded files.
+   [Unverified] that the online machine has OpenSSL 3.5 or later. Check it with
+   `openssl version`.
 
 ### 3.11 Publish
 
@@ -623,7 +668,9 @@ The signature does not leave the offline machine until both of these pass.
    interface.
 2. Do not edit the assets after publishing.
 3. Check the release page shows five assets, the original three and the two new
-   ones.
+   ones. Check that the release notes print both the CURRENT and the SUCCESSOR
+   fingerprint and that each equals the anchor (section 11.3). [Unverified] that
+   `scripts/release-notes.mjs` does this after S4. S4 has not merged.
 4. Record in your own notes the tag, the commit, the three hashes from 3.5, the
    date, and which key signed.
 
@@ -801,10 +848,10 @@ Tag: vX.Y.Z      Commit (40 hex): ______________________________________
 [ ] Fresh clone, tag checked out, npm ci, build with the two variables only
 [ ] cmp of rebuilt SHA256SUMS and draft SHA256SUMS prints IDENTICAL
 [ ] Draft tarball unpacked, files verified, Sigstore checked per VERIFYING.md
-[ ] git rev-parse of the tag gives the commit above
+[ ] git rev-parse of 'vX.Y.Z^{commit}' (peeled commit, not the tag object) gives the commit above
 [ ] Same commit read on the GitHub tag page, commit is on main
 [ ] pq-statement.mjs build run, RELEASE-STATEMENT written
-[ ] pq_statement.py check passes
+[ ] pq_statement.py check passes, run with --tag, --repository, --manifest and --tarball
 [ ] Statement read by eye, six lines, tag and commit correct
 [ ] Three hashes written down (statement, manifest, tarball)
 [ ] Files carried to the offline machine on clean media
@@ -819,11 +866,13 @@ Tag: vX.Y.Z      Commit (40 hex): ______________________________________
 [ ] verify-pq-signature.mjs --no-sigstore accepts, fingerprint typed from paper
 [ ] Only the signature file leaves on clean media
 [ ] RAM directory removed, offline machine off
-[ ] Signature hash on the online machine equals the offline one
+[ ] Statement and signature hashes on the online machine equal the written ones
 [ ] RELEASE-STATEMENT and RELEASE-STATEMENT.slhdsa uploaded to the draft only
 [ ] Draft assets downloaded fresh, verifier run with Sigstore step on, exit 0
+[ ] Committed key's own fingerprint equals the anchor (3.10 step 3)
+[ ] OpenSSL verify repeated on the freshly downloaded files (3.10 step 4)
 [ ] Published
-[ ] Five assets on the release page
+[ ] Five assets on the release page, notes show both fingerprints
 [ ] Notes recorded
 
 ANY box cannot be ticked  ->  stop, do not sign, do not publish, part 4.
