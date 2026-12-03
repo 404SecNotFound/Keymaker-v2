@@ -25,10 +25,25 @@
  * The generator is seeded and fully deterministic, so a CI failure reproduces
  * exactly. Math.random() is deliberately not used.
  */
-import { decryptData, detectFormat, encryptData, CipherId, KdfId } from "../src/lib/keymaker-crypto.ts";
+import { decryptData, detectFormat } from "../src/lib/keymaker-crypto.ts";
 import { announce, count, finish, RANDOM_ONLY, record, seedFor } from "./fuzz-seed.mts";
 
 const PASSWORD = "fuzz-harness-password-not-a-secret-0000";
+
+/**
+ * The container the truncation and mutation sweeps cut up, frozen as bytes.
+ *
+ * `encryptData` draws its salt and nonces from the CSPRNG and offers no seam to
+ * fix them, so a container built per run differs per run. That is visible: the
+ * mutation sweep skips any byte already equal to the value it would write, so
+ * the probe count (and the assertion total) moved by a few between runs. Frozen
+ * here, every run probes the same bytes. Written once by the shipping encryptor
+ * (PBKDF2 600000, CHAINED, plaintext "fuzz plaintext", PASSWORD above); main()
+ * asserts it still opens, so a wrong literal fails loudly.
+ */
+const FROZEN_CONTAINER = Uint8Array.from(
+  "4b45594d010002000927c00001739ba7e5c35e90c1bc8aeaba481bdcdc2c29a9fb6dd89c9baf35fd62f5ca88347565ad4c6f9406502cfcf5d293609d63420ea51af7d8fe2aebd171edaddf56fef4df76ddba8578ba7fd6ef2c40c34fe19fe70ee41b".match(/../g)!.map((h) => parseInt(h, 16))
+);
 
 /**
  * Two different timing bars, because there are two different rejections.
@@ -156,12 +171,21 @@ async function main() {
     // A real container cut short at each possible length. Off-by-one reads and
     // unchecked slices surface here.
     console.log("\nTruncation sweep (a real container cut at every length):");
-    const real = new Uint8Array(
-      await encryptData(new TextEncoder().encode("fuzz plaintext").buffer as ArrayBuffer, PASSWORD, null, {
-        kdf: { kdf: KdfId.PBKDF2, params: { iterations: 600_000 } },
-        cipher: CipherId.CHAINED,
-      })
-    );
+    const real = FROZEN_CONTAINER;
+    // The frozen literal must still be a valid container for this passphrase,
+    // or every sweep below would be probing garbage and prove nothing.
+    let openedText = "<did not open>";
+    try {
+      const opened = await decryptData(
+        real.buffer.slice(real.byteOffset, real.byteOffset + real.byteLength) as ArrayBuffer,
+        PASSWORD,
+        null
+      );
+      openedText = new TextDecoder().decode(opened.data);
+    } catch (e) {
+      openedText = `<threw: ${(e as Error).message}>`;
+    }
+    check(openedText === "fuzz plaintext", `frozen container: did not open with the fuzzer passphrase (${openedText})`);
     // Strictly shorter than the real thing — the untruncated container is valid
     // and is supposed to decrypt.
     for (let cut = 0; cut < real.length; cut++) {
