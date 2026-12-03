@@ -591,8 +591,15 @@ normative.
 
 - **The expected fingerprint** is 64 lowercase hex digits. Any other form is
   a usage error. It is never normalised.
-- **A missing signature** is found at step 3 and exits 1. Any other missing
-  or unreadable input exits 2. Both are non-zero, and neither is a pass.
+- **A missing or unreadable signature file** is found at step 3 and exits 1.
+  Any other missing or unreadable input exits 2. Both are non-zero, and
+  neither is a pass.
+- **The bundle is a message signature.** Step 9 accepts only a Sigstore
+  bundle that carries a signature over the given bytes. An attestation
+  bundle (a DSSE envelope) from the same workflow binds no bytes here and
+  MUST be refused. The release workflow publishes such an attestation at
+  every tag, so accepting one would reduce the rule of both signatures to
+  the SLH-DSA signature alone.
 - **A signed statement that fails the 11.1 parse** exits 1. The verifier
   could judge it, and it is not a release statement.
 - **The Sigstore identity** is
