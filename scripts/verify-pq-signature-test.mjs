@@ -39,10 +39,10 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, randomBytes, verify as nodeCryptoVerify } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { slh_dsa_sha2_128s, slh_dsa_sha2_256s, slh_dsa_shake_256s } from '@noble/post-quantum/slh-dsa.js';
 import {
   DEFAULT_REPOSITORY,
@@ -960,7 +960,7 @@ for (const [name, other] of [
   check(`the identity pattern refuses ${name}`, !sigstoreMatches(other), other);
 }
 check(
-  'an unanchored plain string (what verify-manifest.mjs passes) would have matched v9.9.90',
+  'an unanchored plain string (what verify-manifest.mjs used to pass) would have matched v9.9.90',
   `${IDENTITY}0`.match(IDENTITY) !== null
 );
 
@@ -1098,6 +1098,34 @@ try {
   expectCli('accepts with --repository given explicitly', args({ '--repository': DEFAULT_REPOSITORY }), 0, 'verify-pq: OK');
   const crlf = temp(PEM_C.toString('utf8').replace(/\n/g, '\r\n'), 'crlf.pem');
   expectCli('accepts the same key with CRLF line endings', args({ '--key': crlf }), 0, 'verify-pq: OK');
+
+  // Node reports import.meta.url by the real path and process.argv[1] by the
+  // path given. Through a symlink a plain compare is false, and a verifier
+  // that exits 0 having checked nothing reads as a pass.
+  {
+    const link = join(work, 'linked-verify-pq-signature.mjs');
+    symlinkSync(CLI, link);
+    const viaLink = runCli(args(), link);
+    check('started through a symlink, the CLI still runs and verifies (exit 0, OK line)',
+      viaLink.status === 0 && viaLink.stdout.startsWith('verify-pq: OK,'),
+      `exit ${viaLink.status}, stdout ${JSON.stringify(viaLink.stdout)}, stderr ${JSON.stringify(viaLink.stderr)}`);
+    const badViaLink = runCli(args({ '--tag': 'v9.9.8' }), link);
+    check('started through a symlink, a failing check still exits non-zero with its reason',
+      badViaLink.status === 1 && badViaLink.stderr.startsWith('verify-pq: FAILED'),
+      `exit ${badViaLink.status}, stderr ${JSON.stringify(badViaLink.stderr)}`);
+    const usageViaLink = runCli([], link);
+    check('started through a symlink with no arguments, the usage error is printed (exit 2)',
+      usageViaLink.status === 2 && usageViaLink.stderr.includes('usage: node scripts/verify-pq-signature.mjs'),
+      `exit ${usageViaLink.status}, stderr ${JSON.stringify(usageViaLink.stderr)}`);
+    const imported = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(CLI).href)});`],
+      { encoding: 'utf8' }
+    );
+    check('importing the script runs no CLI (exit 0, no output)',
+      imported.status === 0 && imported.stdout === '' && imported.stderr === '',
+      `exit ${imported.status}, stdout ${JSON.stringify(imported.stdout)}, stderr ${JSON.stringify(imported.stderr)}`);
+  }
 
   expectCli('neither --sigstore-bundle nor --no-sigstore is a usage error (exit 2)', args({}, []), 2, 'the documented check needs the Sigstore bundle', { usage: true });
   expectCli('both --sigstore-bundle and --no-sigstore is a usage error', args({}, ['--no-sigstore', '--sigstore-bundle', temp('{}', 'b.json')]), 2, 'not both', { usage: true });

@@ -67,8 +67,7 @@
  */
 import { slh_dsa_sha2_256s } from '@noble/post-quantum/slh-dsa.js';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { StatementError, isValidRepository, isValidTag, parseStatement } from './pq-statement.mjs';
 
@@ -339,7 +338,7 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /**
  * The options handed to `verify()` from the `sigstore` package.
  *
- * scripts/verify-manifest.mjs passes the identity as a plain string. The
+ * scripts/verify-manifest.mjs used to pass the identity as a plain string. The
  * package (sigstore 5.0.1, @sigstore/verify) treats that string as a regular
  * expression and tests it unanchored, so the identity for tag v9.9.9 would
  * also match a bundle made at tag v9.9.90 or v9x9x9. Here it is escaped and
@@ -709,7 +708,20 @@ async function main(argv) {
   return finish(outcome.exitCode, outcome.line, outcome.kind === 'MALFORMED' && outcome.step === 'usage' ? `${USAGE}\n` : '');
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node reports import.meta.url by the file's real path and process.argv[1] by
+// the path it was given. Started through a symlink, or from a checkout under a
+// symlinked directory, a plain compare is false and the script would exit 0
+// having checked nothing, which a verifier's caller reads as a pass.
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   main(process.argv.slice(2)).catch((error) => {
     process.stderr.write(`verify-pq: MALFORMED, internal error: ${oneLine(messageOf(error))}\n`);
     process.exit(2);
