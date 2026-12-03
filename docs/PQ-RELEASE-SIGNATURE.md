@@ -430,8 +430,251 @@ Recorded on 2026-12-03.
 |---|---|
 | The three commitments in 10.4 | Accepted, all three, for every release. This also accepts the required changes in 10.1. |
 | Parameter set (10.1 item 7) | SLH-DSA-SHA2-256s is kept. It is the set the verifier and its tests already implement. Section 3 now says it rests on SHA-256 and SHA-512. The fallback set is dropped. |
-| Out-of-GitHub fingerprint anchor | Accepted in principle. The location is not yet named, and the key must not be generated until it is. |
-| Tag signing, tag ruleset rules, immutable releases | Not yet decided. These are classical hardening and do not change the quantum exposure. |
+| Out-of-GitHub fingerprint anchor | A DNS TXT record and a page on a domain the owner controls, registered outside the owner's GitHub login, with a paper copy kept with the recovery kit. The domain is not yet named, and the key must not be generated until it is. |
+| Tag signing, tag ruleset rules, immutable releases | All three, in that order. Signed tags first, then `required_signatures` and a creation rule on the tag ruleset, then immutable releases after a trial on a throwaway pre-release. These are the owner's repository settings. They are classical hardening and do not change the quantum exposure. |
 
 Nothing is built yet. No key exists, and nothing signs a release with SLH-DSA.
 
+
+---
+
+## 11. Design as approved (normative)
+
+This section is the design. Where it differs from sections 3 to 9 it wins.
+Section 10 says why. Words such as MUST are used in their RFC 2119 sense.
+
+Nothing here creates a key. The key ceremony, the anchor outside GitHub and
+the repository settings are the owner's, and no automated agent performs them.
+
+### 11.1 What is signed
+
+The owner signs a **release statement**, not the manifest. The statement is a
+small text file that names the release and commits to its bytes.
+
+A statement is exactly six lines. Each line ends with one LF (0x0A). There is
+no byte order mark, no CR, no blank line and nothing after the last LF. Every
+byte is printable ASCII (0x20 to 0x7E) or LF. Each line after the first is a
+field name, a colon, one space, and a value. The fields appear in this order
+and no other.
+
+```text
+keymaker release statement v1
+repository: <owner>/<name>
+tag: <tag>
+commit: <40 lowercase hex digits>
+sha256sums-sha256: <64 lowercase hex digits>
+tarball-sha256: <64 lowercase hex digits>
+```
+
+| Line | Rule |
+|---|---|
+| 1 | The literal text `keymaker release statement v1`, as the whole line. It is the domain label. A signature over anything whose first line is not exactly this text is not a release signature. |
+| `repository` | `<owner>/<name>`, with exactly one `/`. Each part matches `[A-Za-z0-9._-]{1,100}` in full. |
+| `tag` | Matches `v[0-9]+\.[0-9]+\.[0-9]+` in full, with no leading zero in any number except a lone `0`. |
+| `commit` | The full commit the tag points at. 40 lowercase hex digits. |
+| `sha256sums-sha256` | SHA-256 of the bytes of the release's `SHA256SUMS` file, written as 64 lowercase hex digits. |
+| `tarball-sha256` | SHA-256 of the bytes of `keymaker-<tag>.tar.gz`, written as 64 lowercase hex digits. The file name is derived from the tag and is not a field. |
+
+A writer MUST emit exactly this form. A reader MUST reject anything else,
+including a seventh line, a missing final LF, a duplicated or reordered field,
+uppercase hex, a tab, or two spaces after a colon. There is one valid encoding
+of a given release, so two implementations that build a statement from the
+same inputs MUST produce identical bytes.
+
+The points below settle readings that the text above left open. They are
+normative.
+
+- **Separator.** A field name is followed at once by a colon and exactly one
+  space (0x20). There is no space before the colon. The value is every byte
+  from there to the LF. A value is never empty and never ends in a space.
+- **Digits.** A digit is one of the ASCII characters `0` to `9`. A hex digit
+  is one of `0` to `9` and `a` to `f`. No other Unicode digit is one.
+- **Tag.** The numbers have no length limit. A suffix such as `-rc1` or
+  `+build` is not a tag.
+- **Repository.** The pattern is the only rule. A part such as `.github` is
+  valid. Comparison with an expected repository is byte for byte, so it is
+  case-sensitive.
+- **Commit.** For an annotated tag this is the commit the tag object peels
+  to, not the tag object itself. Only 40-digit object names are valid in
+  version 1 of the statement.
+- **The writer refuses.** A writer given an invalid value, such as uppercase
+  hex or a value with surrounding white space, MUST fail. It MUST NOT repair
+  the value. A writer MUST NOT emit bytes its own reader rejects.
+- **File names.** A tool that hashes the manifest or the tarball hashes the
+  bytes of the path it is given. The name of that path is not checked. What
+  binds the tarball to the tag is that the statement carries both.
+- **Command lines.** A tool that builds a statement takes each value as a
+  separate argument after its flag. It accepts a value that begins with a
+  hyphen, because `-owner/name` is a valid repository. It refuses a flag
+  given twice, an abbreviated flag and the `--flag=value` form, so that two
+  tools given the same command line never build from different values.
+- **Empty input.** A statement of zero bytes is malformed.
+- **Which rule is reported.** When a statement breaks more than one rule, the
+  rule a reader names is not specified. Two readers MUST agree on accept or
+  reject and on the exit status, not on the wording.
+
+The statement is readable by a person. Someone with only `openssl`,
+`sha256sum` and their eyes can check the signature over the file and then
+compare each line with what they have. The verifier in 11.4 automates that. It
+is not required.
+
+### 11.2 The signature
+
+- Algorithm. SLH-DSA-SHA2-256s (FIPS 205), pure mode, empty context string.
+- Message. The statement file's bytes, exactly as in 11.1.
+- Signing MUST be randomised (hedged). Deterministic signing is for test
+  vectors only.
+- The signature is the raw 29,792 bytes with no wrapper.
+
+Release assets, beside the existing three:
+
+| Asset | Content |
+|---|---|
+| `RELEASE-STATEMENT` | The statement. |
+| `RELEASE-STATEMENT.slhdsa` | The raw signature over it. |
+
+Neither file goes inside the tarball or the unpacked folder.
+`scripts/verify-manifest.mjs` treats any unlisted file there as unsigned.
+
+### 11.3 Keys and the fingerprint
+
+- A public key is a PEM `PUBLIC KEY` block holding an RFC 9909
+  `SubjectPublicKeyInfo` for SLH-DSA-SHA2-256s, parsed as strictly as
+  `scripts/verify-pq-signature.mjs` already does.
+- The **fingerprint** is the SHA-256 of the DER `SubjectPublicKeyInfo`, written
+  as 64 lowercase hex digits.
+- Two keys are generated in one ceremony, the **current** key and its
+  **successor**. Both fingerprints are published together at introduction.
+  The successor's private key is stored apart from the current one and is not
+  used until the current key is retired or lost.
+- A move to any key other than the published successor MUST NOT be trusted on
+  the strength of a change visible only on GitHub.
+- The fingerprints are published in `docs/VERIFYING.md`, in each release's
+  notes, and at one anchor outside GitHub that the owner controls. The anchor
+  MUST exist before the key is introduced. Its location is the owner's to
+  name.
+
+### 11.4 Verification
+
+A verifier is given the statement, the signature, the public key, the
+**expected fingerprint**, the tag the user believes they are checking, the
+`SHA256SUMS` file and the tarball. It MUST perform every step below and MUST
+exit non-zero unless all of them pass.
+
+1. Parse the public key strictly. Compute its fingerprint.
+2. Compare the fingerprint with the expected one. They MUST be equal. The
+   expected fingerprint is a required input. A verifier MUST NOT take it from
+   the key file, the release, or any default.
+3. Verify the signature over the statement bytes under that key.
+4. Parse the statement strictly, as in 11.1. This happens after step 3 so
+   that no field of an unsigned statement is ever reported as fact.
+5. The statement's `tag` MUST equal the expected tag. This is what stops an
+   old, validly signed release from being presented as the current one.
+6. The statement's `repository` MUST equal the expected repository.
+7. SHA-256 of the given `SHA256SUMS` MUST equal `sha256sums-sha256`.
+8. SHA-256 of the given tarball MUST equal `tarball-sha256`.
+9. The Sigstore bundle for `SHA256SUMS` MUST also verify, with the identity
+   `release.yml` at the expected tag. The rule is both signatures, not either.
+   A verifier MAY offer an explicit switch that skips this step for use with
+   no network. When it is used, the output MUST say that the result is weaker
+   than the documented check against an attacker who holds only the SLH-DSA
+   key.
+
+A missing signature file is a failure, not a distinct "unsigned" state.
+
+Exit status. 0 when every step passes. 1 when a check fails. 2 for usage
+errors and input the verifier cannot judge, such as an unreadable file or a
+key that is not the expected form.
+
+The points below settle readings that the steps left open. They are
+normative.
+
+- **The expected fingerprint** is 64 lowercase hex digits. Any other form is
+  a usage error. It is never normalised.
+- **A missing or unreadable signature file** is found at step 3 and exits 1.
+  Any other missing or unreadable input exits 2. Both are non-zero, and
+  neither is a pass.
+- **The bundle is a message signature.** Step 9 accepts only a Sigstore
+  bundle that carries a signature over the given bytes. An attestation
+  bundle (a DSSE envelope) from the same workflow binds no bytes here and
+  MUST be refused. The release workflow publishes such an attestation at
+  every tag, so accepting one would reduce the rule of both signatures to
+  the SLH-DSA signature alone.
+- **A signed statement that fails the 11.1 parse** exits 1. The verifier
+  could judge it, and it is not a release statement.
+- **The Sigstore identity** is
+  `https://github.com/<repository>/.github/workflows/release.yml@refs/tags/<tag>`,
+  built from the expected repository and tag, with the GitHub Actions issuer.
+  It MUST be compared as an exact string. A pattern match is not enough,
+  because the identity for one tag is a prefix of the identity for another.
+  No environment variable changes it.
+- **The bundle is checked against the same bytes** that step 7 hashed.
+- **The switch is explicit.** A verifier given neither a bundle nor the skip
+  switch MUST stop with a usage error. Given both, likewise.
+- **The commit is not checked.** The verifier has no checkout to compare it
+  with. It reports the commit only after every step has passed. The commit is
+  the signer's statement of what they rebuilt.
+- **Output.** No field of the statement appears in any message before step 3
+  has passed.
+
+What a pass asserts. The holder of the expected key independently rebuilt
+this tag, got these bytes, and signed that statement. It covers the release
+tarball run locally and nothing else. It says nothing about the deployed
+site, which is not byte-identical to a release.
+
+### 11.5 Release flow
+
+1. `release.yml` creates the release as a **draft** with the existing three
+   assets. A draft is not a release.
+2. The owner rebuilds the tag on a machine they control and requires a
+   `SHA256SUMS` byte-identical to the draft's.
+3. The owner confirms the commit the tag points at.
+4. The owner builds the statement, carries it to the offline machine,
+   compares its two hashes there, and signs.
+5. Before the signature leaves the offline machine, the owner verifies it
+   with the second implementation. That machine has no network, so this
+   check uses the skip switch of step 9 in 11.4 and is the weaker one.
+6. The owner uploads `RELEASE-STATEMENT` and `RELEASE-STATEMENT.slhdsa` to
+   the draft. On a machine with a network, the owner runs the full 11.4
+   verifier against the draft's assets, Sigstore step included, and only
+   then publishes.
+
+The private key is decrypted only with `reference/keym2.py` at a recorded
+commit, never with a build the key is about to vouch for.
+
+Existing releases are not back-signed.
+
+### 11.6 Gates and negative controls
+
+Each row MUST be shown to fail when the thing it tests is removed.
+
+| Gate | Control that must fail it |
+|---|---|
+| Two statement implementations emit identical bytes for the same inputs | Change one implementation's field order, spacing or line ending |
+| Both statement readers reject every malformed form in 11.1 | Relax one rule in one reader |
+| Both signature implementations accept the good vector | Flip one byte of the statement |
+| Both reject a wrong key | A second throwaway key's signature |
+| Both reject a truncated and an extended signature | Drop or append one byte |
+| A same-length signature of another parameter set is rejected | A 256f-sized or random 29,792-byte blob |
+| The attacker case fails. A valid signature by the attacker's own key, with that key supplied, is rejected | Remove the fingerprint comparison |
+| A replayed statement fails. A valid signature over an older tag's statement is rejected | Remove the tag comparison |
+| A swapped manifest or tarball fails | Remove either hash comparison |
+| A missing signature file fails with a non-zero exit | Treat missing as a separate state |
+| The Sigstore step is on by default | Make the skip switch the default |
+
+Test vectors use throwaway keys under `scripts/fixtures/pq/`, never a release
+key. They are append-only. A corrupt signature is never uploaded to the
+production repository.
+
+### 11.7 Order of work
+
+| Stage | Content | Needs |
+|---|---|---|
+| S1 | This section. Statement builder and reader in two implementations, a byte parity gate, the 11.4 verifier, vectors and every control in 11.6. | Nothing from the owner. |
+| S2 | The owner's runbook for the ceremony and for signing a release. | Nothing from the owner. |
+| S3 | Key ceremony. Anchor outside GitHub. Public keys and fingerprints committed. | The owner, offline. |
+| S4 | `docs/VERIFYING.md`, release notes and their binding tests. `release.yml` creates a draft. | S3, because the documents print the fingerprints and a draft with no key cannot be published. |
+| S5 | First signed release. README and ROADMAP updated. | S4. |
+
+S4 MUST NOT merge before S3. Changing `release.yml` to drafts while no key
+exists would leave every release unpublishable.

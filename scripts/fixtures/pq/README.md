@@ -17,11 +17,30 @@ sign anything new.
 | `slhdsa-sha2-256s-b.sig` | Raw signature over `manifest.txt` by key B. Valid under B, must fail under A. |
 | `slhdsa-sha2-128s.pub.pem` | Throwaway SLH-DSA-SHA2-128s public key. The verifier must refuse it. |
 | `slhdsa-sha2-128s.sig` | Raw signature over `manifest.txt` by the 128s key. Valid under that key, must fail under A. |
+| `release-v9.9.9-SHA256SUMS.txt` | A fake `SHA256SUMS` for the fake tag `v9.9.9`. The hashes are of fixed strings, not of real files. |
+| `keymaker-v9.9.9.tar.gz` | A fake tarball for `v9.9.9`: two lines of text saying so. Not gzip, not a release. |
+| `release-v9.9.9.statement` | The section 11.1 release statement for `v9.9.9`, repository `404SecNotFound/Keymaker-v2`, fake commit `9999…9`, over the two files above. |
+| `slhdsa-sha2-256s-c.pub.pem` | Throwaway SLH-DSA-SHA2-256s public key C. The "expected" key of the statement vectors. |
+| `release-v9.9.9.statement.c.slhdsa` | Raw signature over `release-v9.9.9.statement` by key C. The good vector for the section 11.4 verifier. |
+| `slhdsa-sha2-256s-d.pub.pem` | Throwaway SLH-DSA-SHA2-256s public key D, the "attacker". |
+| `release-v9.9.9.statement.d.slhdsa` | Raw signature over `release-v9.9.9.statement` by key D. Valid under D. With D's key supplied and C's fingerprint expected, the verifier must fail at the fingerprint step. |
+| `release-v9.9.8-SHA256SUMS.txt` | A fake `SHA256SUMS` for the older fake tag `v9.9.8`. |
+| `keymaker-v9.9.8.tar.gz` | A fake tarball for `v9.9.8`. Not gzip, not a release. |
+| `release-v9.9.8.statement` | The release statement for `v9.9.8`, fake commit `8888…8`, over the two `v9.9.8` files. |
+| `release-v9.9.8.statement.c.slhdsa` | Raw signature over `release-v9.9.8.statement` by key C. The replay control: valid, but must fail when `v9.9.9` is expected. |
+| `slhdsa-shake-256s-e.pub.pem` | Throwaway SLH-DSA-SHAKE-256s public key E. The verifier must refuse it. |
+| `release-v9.9.9.statement.e-shake.slhdsa` | Raw signature over `release-v9.9.9.statement` by key E. Valid under E, and the same 29,792-byte length as a SHA2-256s signature, so only the parameter set differs. Must fail under C. |
 
 All signatures are FIPS 205 pure mode (no pre-hash) with an empty context
 string, made with `@noble/post-quantum` 0.7.1 `keygen()` and `sign()` at their
 defaults. Node's bundled OpenSSL 3.5.9 (Node 22.23.5) also accepted the A and
 128s signatures and rejected B's signature under key A when they were made.
+
+The release-statement vectors (keys C, D and E and their signatures) were made
+the same way on 2026-12-03, with the statements built by
+`scripts/pq-statement.mjs`. Before any file was written, each signature was
+accepted under its own key by both `@noble/post-quantum` and Node's bundled
+OpenSSL 3.5.9 (`crypto.verify`, Node 22.23.5).
 
 **Append-only.** A vector is a promise that a signature made on a particular
 day still verifies. Never regenerate or edit a file here. Add new files beside

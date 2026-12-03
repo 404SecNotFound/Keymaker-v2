@@ -48,6 +48,8 @@
     "test:csp-egress": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/csp-egress-gate-test.mjs",
     "test:release-notes": "node scripts/release-notes-test.mjs",
     "test:pq-signature": "node scripts/verify-pq-signature-test.mjs",
+    "test:pq-statement": "python3 reference/pq_statement_test.py",
+    "test:pq-parity": "python3 reference/pq_statement_crosstest.py",
     "test:release-recipe": "node scripts/release-recipe-test.mjs",
     "test:readme-local-recipe": "node scripts/readme-local-recipe-test.mjs",
     "test:release-gate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release-gate-test.mjs",

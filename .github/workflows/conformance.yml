@@ -102,6 +102,20 @@ jobs:
       - name: Recovery procedure works as documented
         run: npm run test:recovery
 
+      # The release statement of docs/PQ-RELEASE-SIGNATURE.md section 11.1 is
+      # what a planned SLH-DSA release signature covers. Nothing signs with it
+      # yet. The Python reference was written from the prose alone and is
+      # tested on its own first.
+      - name: Release statement reference (Python, spec-first)
+        run: npm run test:pq-statement
+
+      # Emitted bytes, not a round trip. The Python and JavaScript builders
+      # must write the same bytes for the same inputs, and the two readers
+      # must accept and reject the same statements, because there is exactly
+      # one valid encoding of a release.
+      - name: Release statement parity (Python and JavaScript, byte-for-byte)
+        run: npm run test:pq-parity
+
   # ---------------------------------------------------------------- oldest supported Python
   #
   # docs/RECOVERY.md tells whoever is recovering a backup that the scripts need
