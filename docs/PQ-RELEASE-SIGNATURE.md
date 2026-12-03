@@ -23,7 +23,7 @@ or removes it.
 ## 1. Problem
 
 The container path has no public-key cryptography, and
-`tests/browser/no-asymmetric-crypto.spec.ts` enforces that. The README's
+`tests/browser/no-asymmetric-crypto.spec.ts` checks that. The README's
 quantum section already argues that only Grover applies to it, and that
 AES-256 and ChaCha20-Poly1305 survive it.
 
@@ -238,6 +238,12 @@ change this".
 The final paragraph of the section ("noted here rather than acted on") changes
 in the same pull request that ships option 1, not before. Until then, option 2
 ships alone with the SLH-DSA sentence reading "is the planned use".
+
+The wording above was not what shipped. The audit found that the project
+produces more than one signature and that "planned" overstated the position.
+The README now names the deployment signature, the release signature and the
+build attestation, and says the SLH-DSA signature is proposed and that nothing
+signs a release with it. The README is the text of record.
 
 ---
 
