@@ -45,8 +45,9 @@ import { fileURLToPath } from 'node:url';
 // to a directory that does not exist (`key%20maker`).
 const OUT = fileURLToPath(new URL('../src/lib/eff-wordlist.ts', import.meta.url));
 
-// Pinned by exact version and, where the registry publishes one, by the
-// integrity hash of the archive itself. An unpinned fetch would make this
+// Pinned by exact version and by the SHA-256 of the archive itself, so a
+// changed upstream archive fails generation instead of yielding a different list.
+// An unpinned fetch would make this
 // script's output depend on whatever was current the day it last ran.
 const SOURCES = [
   {
@@ -59,12 +60,14 @@ const SOURCES = [
   {
     id: 'pypi:diceware@1.0.1',
     url: 'https://files.pythonhosted.org/packages/3b/82/a89797a4bb6f80eb85716ecd1dcbaf0073a3eb39f7ccae98ef72692d2434/diceware-1.0.1-py3-none-any.whl',
+    archiveSha256: '5afd86e0d9c22e9f4abd71315547b5f53127e067487f6fd146b572e343bac545',
     kind: 'zip',
     member: 'diceware/wordlists/wordlist_en_eff.txt',
   },
   {
     id: 'pypi:xkcdpass@1.30.0',
     url: 'https://files.pythonhosted.org/packages/6b/be/ea93adc1b4597b62c236d61dc6cf0e26ca8a729cb5afae4dc5acc5b33fa8/xkcdpass-1.30.0-py3-none-any.whl',
+    archiveSha256: '3653a4a1e13de230808bcaf11f8c04207a5d3df8e2f7e1de698e11c262b5b797',
     kind: 'zip',
     member: 'xkcdpass/static/eff-long',
   },
