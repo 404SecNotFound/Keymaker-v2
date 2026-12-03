@@ -1,7 +1,11 @@
 # Post-quantum release signature (design note)
 
-Status. Draft, not implemented. Nothing in this note changes the container
-format, so `FORMAT-V2-DESIGN.md` and the fixture corpus are untouched.
+Status. Draft, not implemented, and **not approved to implement as written**.
+An independent review found that sections 3 to 6 do not deliver the security
+they claim. The findings and the required changes are in section 10, which
+overrides anything earlier that contradicts it. Nothing in this note changes
+the container format, so `FORMAT-V2-DESIGN.md` and the fixture corpus are
+untouched.
 
 This note covers two items.
 
@@ -314,3 +318,60 @@ of owner time per release after the first.
 | Owner loses the key | Two offline copies. A lost key means rotation, not a broken release, because Sigstore still verifies. |
 | Users never check it | Accepted. It is an additional assurance, not the primary path. |
 | The gap window is forgotten | Scheduled run fails after 7 days unsigned. |
+
+---
+
+## 10. Review findings (overrides sections 3 to 6 and 9)
+
+An independent adversarial review of this note returned "do not ship as
+designed". The findings below were checked against the repository where a
+file reference is given. Items marked **[Unverified]** were not.
+
+### 10.1 Defects in the design as written
+
+| # | Severity | Defect | Required change |
+|---|---|---|---|
+| 1 | Critical | Section 6.1 has the owner sign whatever passed the Sigstore check. The signature then only repeats what CI said. A compromised repository or account gets a valid PQ signature for free. | The owner rebuilds the tag on a machine they control, requires a byte-identical `SHA256SUMS`, confirms the tag's commit, and compares the hash on the offline machine before signing. Section 5.3 then reads "the key holder independently rebuilt this tag and got these bytes". |
+| 2 | Critical | Section 6.2 makes "unsigned" a normal published state. Every attacker in scope can strip or withhold the signature. The 7-day rule only alerts the owner, through GitHub. | `release.yml` creates a **draft**. The owner rebuilds, signs, uploads, then publishes. A release without a valid signature is not a release. The verifier exits non-zero on a missing signature. |
+| 3 | High | Three of the four fingerprint locations in 4.2 sit inside GitHub. Release notes are generated from `docs/VERIFYING.md`, so they are a copy and not a second source. The command in 5.1 has no fingerprint step, so it accepts an attacker's key with an attacker's signature. | Add a mandatory fingerprint comparison to the documented procedure. The verifier takes the expected fingerprint as an argument. The out-of-GitHub anchor (P0.3) must exist before the key is introduced. |
+| 4 | High | Rotation signed by the old key alone is what a key thief would publish. Revocation by editing files in the repository can be done by anyone who controls the repository. Git cannot sign a commit with SLH-DSA **[Unverified]**. | Generate a successor key in the same ceremony and publish both fingerprints at introduction. Compromise moves only to that successor. A key change visible only on GitHub must not be trusted. |
+| 5 | High | A user who checks only the PQ signature is weaker than today against a classical attacker. One stolen long-lived key replaces "compromise CI and leave a transparency log entry". | The rule is both signatures, not either. The verifier checks the Sigstore bundle and the SLH-DSA signature together by default. |
+| 6 | High | Section 6.4 says a release can be compared to the deployed site. `docs/VERIFYING.md` says a release is not byte-identical to a deployment. | State that PQ assurance covers the release tarball run locally and nothing else. Remove the comparison claim. |
+| 7 | Medium | Section 3 says SLH-DSA-SHA2-256s rests only on SHA-256. That is false. The category 5 SHA2 parameter sets also use SHA-512 (FIPS 205 section 11.2, confirmed in the `@noble/post-quantum` 0.7.1 source). | Choose SLH-DSA-SHA2-128s, which uses SHA-256 only and matches the README's "about 128-bit after Grover" argument, or keep 256s and correct the text. Drop the "fallback" parameter set. |
+| 8 | Medium | The signature covers raw manifest bytes with no tag or purpose. An old, validly signed release can be presented as current. | Sign a short canonical statement naming the repository, tag, commit, and the SHA-256 of both `SHA256SUMS` and the tarball, with a fixed first line as a domain label. |
+| 9 | Medium | Fault attacks on hash-based signing are known. | Use randomised (hedged) signing. Verify every signature with the second implementation on the offline machine before it leaves. |
+| 10 | Medium | Section 4.1 says storing the key in a Keymaker container "adds nothing new to trust". Opening it means running the artifact the key vouches for. | Decrypt only with `reference/keym2.py` at a recorded commit. Consider a paper backup of the key seed. |
+| 11 | Medium | Section 7 lacks the control that matters most, which is an attacker's key and signature run through the documented procedure. The "128s as 256s" control is rejected by length alone. | Add that control, plus a same-length wrong-parameter-set signature, appended bytes, a replayed older statement and a missing signature file. Never upload a corrupt signature to the production repository. |
+| 12 | Low | Section 9 publishes the fingerprint in P4 but generates the key in P6. | The key ceremony moves ahead of the documentation phase. |
+
+### 10.2 Facts established by the repository map
+
+- `.gitignore` contains `*.pem`. A committed public key or PEM fixture needs a
+  negation rule, or it is silently left out and a test passes locally and fails
+  in CI.
+- `scripts/verifying-doc.cjs` requires exactly one bash block per needle, and
+  `next.config.js` calls it at load. A new block that repeats the phrase
+  `cosign verify-blob` or `sha256sum -c SHA256SUMS`, even in a comment, breaks
+  every build.
+- `tests/browser/verify-page.spec.ts` forbids self-certifying wording on the
+  verify page. OpenSSL's own success message matches the forbidden pattern, so
+  expected output must not be printed there.
+- No test forbids an extra release asset, and the publish step never touches
+  an unlisted one. All five existing releases report `immutable: false`.
+- `scripts/verify-manifest.mjs` reports any unlisted file in the checked
+  directory as unsigned, so a signature file saved inside the unpacked release
+  directory fails that check.
+
+### 10.3 What this means for the decision
+
+The signature is only worth shipping if the owner will do all of the following
+for every release.
+
+1. Rebuild the tag independently and sign only a byte-identical result.
+2. Keep a fingerprint anchor outside GitHub.
+3. Treat an unsigned release as unpublished.
+
+If any of the three is not acceptable, the honest outcome is option 2 alone.
+The README paragraph already ships, and the release signature stays recorded
+as the quantum-exposed part with no action taken.
+
