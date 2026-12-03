@@ -23,6 +23,8 @@
  *   bridge prfsalt --slot-salt HEX                    (§4.7, prints hex)
  *   bridge audioembed --in CONTAINER --out WAV --samples N --channels C --rate R
  *   bridge audioextract --in WAV --out CONTAINER       (FORMAT-AUDIO-STEGO.md)
+ *   bridge containerverdicts --in MANIFEST --out JSON  (decryptKeym2 over many
+ *                    containers, for containers_test.py)
  *
  * `encryptapp` goes through `encryptContainer` — the function the worker and
  * the UI actually call, with real random secrets. `recovery_test.py` uses it,
@@ -48,13 +50,14 @@
  * data, because reusing a master key reuses every nonce in the container.
  */
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
-import { webcrypto } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
 import {
   encryptData,
   encryptContainer,
   decryptData,
   CipherId,
   KdfId,
+  KeymakerError,
   type KdfParams,
 } from "../src/lib/keymaker-crypto.ts";
 import {
@@ -602,6 +605,88 @@ try {
         const crashed = e instanceof TypeError || e instanceof RangeError
           || e instanceof ReferenceError || e instanceof SyntaxError;
         verdicts.push(crashed ? { ok: false, crash: String(e) } : { ok: false });
+      }
+    }
+    writeFileSync(outFile, JSON.stringify(verdicts));
+  } else if (cmd === "containerverdicts") {
+    // Many containers in one call, each judged by decryptKeym2 with the
+    // credentials the case names. containers_test.py hands over mutated
+    // containers and compares what comes back with keym2.py's verdict.
+    //
+    // The containers sit back to back in one binary file (`blob`) and each
+    // case names its slice, so a mebibyte-sized container is not re-encoded as
+    // text once per case.
+    //
+    // A verdict is { ok: true, sha256, slotTableAuthentic } on open: a hash of
+    // the recovered plaintext, and v3 §5.2's flag (null for v2). On refusal it
+    // is { ok: false, class }: "decryption-failed" for §6's one generic
+    // rejection, `keymaker:<code>` for a typed KeymakerError, and "other" for
+    // any other Error, whose message goes in `detail` for the reader of a
+    // failure and is never compared. A TypeError, RangeError, ReferenceError
+    // or SyntaxError is a crash, recorded as such so it can never match a
+    // refusal.
+    const manifest = JSON.parse(readFileSync(inFile, "utf8")) as {
+      blob: string;
+      cases: { at: number; len: number; password?: string; keyfile?: string; shares?: string[]; prf?: string }[];
+    };
+    const blob = readFileSync(manifest.blob);
+    // Buffer.from(h, "hex") stops at the first character that is not a hex
+    // digit, and subarray clamps a range that runs past the end, so a malformed
+    // manifest would be judged as some other case. Refused here instead.
+    const unhex = (h: string) => {
+      if (h.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(h)) throw new Error(`manifest: ${JSON.stringify(h.slice(0, 16))} is not even-length hex`);
+      return Uint8Array.from(Buffer.from(h, "hex"));
+    };
+    let covered = 0;
+    for (const [i, c] of manifest.cases.entries()) {
+      if (!Number.isSafeInteger(c.at) || !Number.isSafeInteger(c.len) || c.len < 0 || c.at !== covered || c.at + c.len > blob.length) {
+        throw new Error(`manifest: case ${i} names bytes [${c.at}, ${c.at + c.len}), expected a slice starting at ${covered} inside ${blob.length} bytes`);
+      }
+      covered += c.len;
+      // Checked here, outside the per-case catch, so a bad credential is a
+      // manifest error and never a verdict.
+      if (c.keyfile !== undefined) unhex(c.keyfile);
+      if (c.prf !== undefined) unhex(c.prf);
+    }
+    if (covered !== blob.length) throw new Error(`manifest: the cases cover ${covered} of the blob's ${blob.length} bytes`);
+    const verdicts: {
+      ok: boolean;
+      sha256?: string;
+      slotTableAuthentic?: boolean | null;
+      class?: string;
+      detail?: string;
+      crash?: string;
+    }[] = [];
+    for (const [i, c] of manifest.cases.entries()) {
+      // A copy, so a reader that erased or rewrote its input could not reach
+      // the next case's bytes.
+      const container = Uint8Array.from(blob.subarray(c.at, c.at + c.len));
+      // Which case is running, so a caller that times this command out can
+      // name the case it stopped on.
+      process.stderr.write(`case ${i}\n`);
+      try {
+        const out = await decryptKeym2(
+          container,
+          c.password ?? "",
+          c.keyfile === undefined ? null : unhex(c.keyfile),
+          c.shares,
+          c.prf === undefined ? undefined : unhex(c.prf)
+        );
+        verdicts.push({
+          ok: true,
+          sha256: createHash("sha256").update(out.data).digest("hex"),
+          slotTableAuthentic: out.slotTableAuthentic,
+        });
+      } catch (e) {
+        if (e instanceof TypeError || e instanceof RangeError || e instanceof ReferenceError || e instanceof SyntaxError) {
+          verdicts.push({ ok: false, crash: String(e) });
+        } else if (e instanceof KeymakerError) {
+          verdicts.push({ ok: false, class: `keymaker:${e.code}`, detail: e.message });
+        } else if (e instanceof Error && e.message === "Decryption failed.") {
+          verdicts.push({ ok: false, class: "decryption-failed" });
+        } else {
+          verdicts.push({ ok: false, class: "other", detail: String(e) });
+        }
       }
     }
     writeFileSync(outFile, JSON.stringify(verdicts));

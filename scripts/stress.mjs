@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Stress run: the fuzzers and the property tests, with fresh seeded cases
+ * Stress run: the fuzzers and the two differentials, with fresh seeded cases
  * until a deadline, every one of them replayable from the seed printed first.
  *
  *   npm run test:stress                         10 minutes, random seed
@@ -15,7 +15,7 @@
  *      draw the same cases and the other seed must draw different ones, or a
  *      replay command printed below would not reproduce its failure. It goes
  *      through the same code the real rounds use, not a copy of it.
- *   1. Pass 1 (skipped by --quick): the four suites exactly as CI runs them.
+ *   1. Pass 1 (skipped by --quick): each suite exactly as CI runs it.
  *      It always completes, even past the duration.
  *   2. Seeded rounds until the deadline, one child process at a time, each
  *      with its own seed derived from the master seed, the suite and the round
@@ -41,11 +41,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ALL_PHASES = ["fuzz", "fuzz2", "fuzz3", "properties"];
+const ALL_PHASES = ["fuzz", "fuzz2", "fuzz3", "properties", "containers"];
 const FUZZERS = new Set(["fuzz", "fuzz2", "fuzz3"]);
 
-/** Share of the seeded time each suite gets. */
-const WEIGHT = { fuzz: 0.2, fuzz2: 0.2, fuzz3: 0.2, properties: 0.4 };
+/**
+ * Share of the seeded time each suite gets. The two Python differentials get
+ * more than a fuzzer each because they are the only phases that put both
+ * implementations on the same generated input.
+ */
+const WEIGHT = { fuzz: 0.15, fuzz2: 0.15, fuzz3: 0.15, properties: 0.3, containers: 0.25 };
 /**
  * KEYMAKER_FUZZ_SCALE for a seeded round, chosen so a round takes about 25 to
  * 30 seconds on a 4-core machine. Measured with random-only rounds:
@@ -56,17 +60,35 @@ const WEIGHT = { fuzz: 0.2, fuzz2: 0.2, fuzz3: 0.2, properties: 0.4 };
  *   fuzz3  scale 50: 1.0s, 1000: 6.2s, 5000: 25.1s, plus about 17s for
  *          the slot-table mutations, which are capped and do not scale
  *   properties at 2000 cases a property: 24.2s
+ *   containers at 20000 cases: 24.8s
  *
  * The estimates below are the same measurements; after one round of a suite
  * the scheduler uses what that round actually took.
  */
 const FUZZ_SCALE = { fuzz: 1, fuzz2: 1500, fuzz3: 5000 };
 const PROPERTY_CASES = 2000;
+const CONTAINER_CASES = 20000;
 /** Expected seconds for a seeded round until one has been measured. */
-const ROUND_ESTIMATE_S = { fuzz: 28, fuzz2: 28, fuzz3: 42, properties: 24 };
+const ROUND_ESTIMATE_S = { fuzz: 28, fuzz2: 28, fuzz3: 42, properties: 24, containers: 25 };
 /** The replay check's small rounds. */
 const CHECK_SCALE = 0.05;
 const CHECK_PROPERTY_CASES = 50;
+const CHECK_CONTAINER_CASES = 100;
+/** The Python differentials: script, seed and case-count variables, npm script. */
+const PY_SUITES = {
+  properties: {
+    script: "reference/properties_test.py", seedVar: "KEYMAKER_PROPERTY_SEED", casesVar: "KEYMAKER_PROPERTY_CASES",
+    cases: PROPERTY_CASES, checkCases: CHECK_PROPERTY_CASES, npm: "test:properties", what: `${PROPERTY_CASES} cases a property`,
+  },
+  containers: {
+    script: "reference/containers_test.py", seedVar: "KEYMAKER_CONTAINER_SEED", casesVar: "KEYMAKER_CONTAINER_CASES",
+    cases: CONTAINER_CASES, checkCases: CHECK_CONTAINER_CASES, npm: "test:containers", what: `${CONTAINER_CASES} cases`,
+  },
+};
+const pyCheckReplay = (phase, seed) => {
+  const s = PY_SUITES[phase];
+  return `${s.seedVar}=${seed} ${s.casesVar}=${s.checkCases} python3 ${s.script} --digest`;
+};
 
 /** FAIL lines echoed live per child; a broken invariant can print hundreds. */
 const ECHO_FAIL_MAX = 20;
@@ -82,14 +104,15 @@ const PASS1_LIMIT_S = 15 * 60;
 const USAGE = `Usage: npm run test:stress -- [options]
        node scripts/stress.mjs [options]
 
-Drives the fuzzers and the property tests with fresh seeded cases until a
+Drives the fuzzers, the property tests and the container differential with
+fresh seeded cases until a
 deadline. Every round prints the command that replays it exactly.
 
 Options:
   --seed N         master seed, an unsigned 32-bit decimal (default: random)
   --duration D     soft time budget with a unit: 90s, 10m, 2h (default: 10m)
   --phases LIST    comma-separated subset of: ${ALL_PHASES.join(",")}
-                   (default: all four)
+                   (default: all five)
   --quick          skip pass 1, the suites as CI runs them
   --rounds N       exactly N seeded rounds of each suite, ignoring the
                    duration; fully deterministic (CI uses this)
@@ -224,7 +247,7 @@ function quiet(cmd, args) {
 function baseEnv() {
   const env = { ...process.env };
   for (const k of Object.keys(env)) {
-    if (k.startsWith("KEYMAKER_FUZZ_") || k.startsWith("KEYMAKER_PROPERTY_") || k === "PYTHONHASHSEED") {
+    if (k.startsWith("KEYMAKER_FUZZ_") || k.startsWith("KEYMAKER_PROPERTY_") || k.startsWith("KEYMAKER_CONTAINER_") || k === "PYTHONHASHSEED") {
       delete env[k];
     }
   }
@@ -394,11 +417,11 @@ try {
   console.error("stress: esbuild is not installed, and every suite here is bundled with it.\n  Fix: npm ci");
   process.exit(2);
 }
-if (opt.phases.includes("properties")) {
+if (opt.phases.some((p) => p in PY_SUITES)) {
   const r = spawnSync("python3", ["-c", "import cryptography, argon2"], { cwd: ROOT, encoding: "utf8" });
   if (r.status !== 0) {
     const why = r.error ? "python3 was not found" : "the Python reference's dependencies are missing";
-    console.error(`stress: ${why}, and the property tests need them.\n  Fix: pip install -r reference/requirements.txt`);
+    console.error(`stress: ${why}, and the Python differentials need them.\n  Fix: pip install -r reference/requirements.txt`);
     process.exit(2);
   }
 }
@@ -414,12 +437,12 @@ const lastMs = {};
 const roundNo = Object.fromEntries(opt.phases.map((p) => [p, 0]));
 
 function npmScript(phase) {
-  return phase === "properties" ? "test:properties" : `test:${phase}`;
+  return phase in PY_SUITES ? PY_SUITES[phase].npm : `test:${phase}`;
 }
 
 function childFor(phase, env) {
   if (FUZZERS.has(phase)) return { cmd: process.execPath, args: ["scripts/keymaker-test.mjs", phase], env };
-  return { cmd: "python3", args: ["reference/properties_test.py"], env };
+  return { cmd: "python3", args: [PY_SUITES[phase].script], env };
 }
 
 function progress(label, phase, seed, ok, ms, extra) {
@@ -533,16 +556,16 @@ for (const phase of opt.phases) {
     if (FUZZERS.has(phase)) {
       env = { ...env0, KEYMAKER_FUZZ_SEED: String(seed), KEYMAKER_FUZZ_RANDOM_ONLY: "1", KEYMAKER_FUZZ_SCALE: String(CHECK_SCALE) };
     } else {
-      env = { ...env0, KEYMAKER_PROPERTY_SEED: String(seed), KEYMAKER_PROPERTY_CASES: String(CHECK_PROPERTY_CASES) };
+      env = { ...env0, [PY_SUITES[phase].seedVar]: String(seed), [PY_SUITES[phase].casesVar]: String(PY_SUITES[phase].checkCases) };
     }
     const replay = FUZZERS.has(phase)
       ? `KEYMAKER_FUZZ_SEED=${seed} KEYMAKER_FUZZ_RANDOM_ONLY=1 KEYMAKER_FUZZ_SCALE=${CHECK_SCALE} npm run ${npmScript(phase)}`
-      : `KEYMAKER_PROPERTY_SEED=${seed} KEYMAKER_PROPERTY_CASES=${CHECK_PROPERTY_CASES} python3 reference/properties_test.py --digest`;
+      : pyCheckReplay(phase, seed);
     running = { what: `the replay check of ${phase} (seed ${seed})` };
     if (FUZZERS.has(phase)) {
       c = childFor(phase, env);
     } else {
-      c = { cmd: "python3", args: ["reference/properties_test.py", "--digest"], env };
+      c = { cmd: "python3", args: [PY_SUITES[phase].script, "--digest"], env };
     }
     const r = await runChild({ ...c, limitMs: WATCHDOG_MIN_S * 1000, verbose: opt.verbose });
     running = null;
@@ -576,7 +599,7 @@ for (const phase of opt.phases) {
   if (a1 && a2 && a1 !== a2) {
     const replay = FUZZERS.has(phase)
       ? `KEYMAKER_FUZZ_SEED=${A} KEYMAKER_FUZZ_RANDOM_ONLY=1 KEYMAKER_FUZZ_SCALE=${CHECK_SCALE} npm run ${npmScript(phase)}`
-      : `KEYMAKER_PROPERTY_SEED=${A} KEYMAKER_PROPERTY_CASES=${CHECK_PROPERTY_CASES} python3 reference/properties_test.py --digest`;
+      : pyCheckReplay(phase, A);
     reportFailure({
       head: `FAIL  replay check  ${phase}  seed ${A} gave two different case sequences (sha256 ${a1.slice(0, 16)} then ${a2.slice(0, 16)})`,
       lines: [
@@ -589,7 +612,7 @@ for (const phase of opt.phases) {
   } else if ((a1 ?? a2) && b && (a1 ?? a2) === b) {
     const replay = FUZZERS.has(phase)
       ? `KEYMAKER_FUZZ_SEED=${B} KEYMAKER_FUZZ_RANDOM_ONLY=1 KEYMAKER_FUZZ_SCALE=${CHECK_SCALE} npm run ${npmScript(phase)}`
-      : `KEYMAKER_PROPERTY_SEED=${B} KEYMAKER_PROPERTY_CASES=${CHECK_PROPERTY_CASES} python3 reference/properties_test.py --digest`;
+      : pyCheckReplay(phase, B);
     reportFailure({
       head: `FAIL  replay check  ${phase}  seeds A and B gave the same cases (seeds ${A} and ${B}, sha256 ${b.slice(0, 16)})`,
       lines: [
@@ -606,21 +629,19 @@ for (const phase of opt.phases) {
 // ------------------------------------------------------------------ 1. pass 1
 
 if (!opt.quick) {
-  console.log("\nPass 1: the four suites as CI runs them (always completes, even past the duration)");
+  console.log("\nPass 1: the suites as CI runs them (always completes, even past the duration)");
   for (const phase of opt.phases) {
-    const seed = phase === "properties" ? derive(opt.seed, "properties", 0) : null;
-    const env = phase === "properties" ? { ...env0, KEYMAKER_PROPERTY_SEED: String(seed) } : env0;
-    const replay = phase === "properties" ? `KEYMAKER_PROPERTY_SEED=${seed} npm run test:properties` : `npm run ${npmScript(phase)}`;
+    const py = PY_SUITES[phase];
+    const seed = py ? derive(opt.seed, phase, 0) : null;
+    const env = py ? { ...env0, [py.seedVar]: String(seed) } : env0;
+    const replay = py ? `${py.seedVar}=${seed} npm run ${py.npm}` : `npm run ${npmScript(phase)}`;
     const r = await run(phase, "pass 1", seed, env, PASS1_LIMIT_S * 1000, `pass 1 of ${phase}`);
-    const n =
-      phase === "properties"
-        ? parseCount(r.lines, /held over (\d+) cases/)
-        : parseCount(r.lines, /^(\d+) assertions passed/);
+    const n = py ? parseCount(r.lines, /held over (\d+) cases/) : parseCount(r.lines, /^(\d+) assertions passed/);
     // Exit 0 alone is not a pass: the suite must also have printed its
     // summary, and no FAIL line.
     const silent = r.code === 0 && !r.timedOut && (n === null || r.failsSeen > 0);
     const ok = r.code === 0 && !r.timedOut && !silent;
-    progress("pass 1", phase, seed, ok, r.ms, n !== null ? `${num(n)} ${phase === "properties" ? "cases" : "assertions"}` : "");
+    progress("pass 1", phase, seed, ok, r.ms, n !== null ? `${num(n)} ${py ? "cases" : "assertions"}` : "");
     if (!ok) {
       if (r.timedOut) {
         reportFailure({
@@ -663,9 +684,10 @@ async function seededRound(phase) {
     replay = `KEYMAKER_FUZZ_SEED=${seed} KEYMAKER_FUZZ_RANDOM_ONLY=1 KEYMAKER_FUZZ_SCALE=${scale} npm run ${npmScript(phase)}`;
     what = `${phase} (random phases)`;
   } else {
-    env = { ...env0, KEYMAKER_PROPERTY_SEED: String(seed), KEYMAKER_PROPERTY_CASES: String(PROPERTY_CASES) };
-    replay = `KEYMAKER_PROPERTY_SEED=${seed} KEYMAKER_PROPERTY_CASES=${PROPERTY_CASES} npm run test:properties`;
-    what = `properties (${PROPERTY_CASES} cases a property)`;
+    const py = PY_SUITES[phase];
+    env = { ...env0, [py.seedVar]: String(seed), [py.casesVar]: String(py.cases) };
+    replay = `${py.seedVar}=${seed} ${py.casesVar}=${py.cases} npm run ${py.npm}`;
+    what = `${phase} (${py.what})`;
   }
   const limitS = Math.max(WATCHDOG_FACTOR * (expectedMs(phase) / 1000), WATCHDOG_MIN_S);
   const r = await run(phase, `round ${r0}`, seed, env, limitS * 1000, `${phase} round ${r0}`);
