@@ -1,0 +1,3 @@
+c0774a556a95eb5e157f53811ef0c99938d0ae0303a0dbcca17f192c9082aed1  index.html
+f175b20547c254461888e2e18eed8c64ce09cc11c1872a13cfb2dec3b8bfb011  _next/static/chunks/app.js
+fe5aa3950d57358bb91f77237e70dded76e8539dfc93aa24cf362ae73008f716  _next/static/css/style.css

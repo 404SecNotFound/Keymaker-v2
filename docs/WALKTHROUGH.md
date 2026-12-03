@@ -142,6 +142,7 @@ Recovery tab.
 | The password | Separately from the container. Two places, or it is one lost envelope away from gone |
 | A copy of [`keym2.py`](../reference/keym2.py) | So Part 3 works with no network. The app ships one at `/recovery/keym2.py` |
 | A printed [RECOVERY.md](RECOVERY.md) | The procedure, when there is no working computer to read a repo on |
+| One line, the SHA-256 of the release `SHA256SUMS` you verified | Written on that printed page. It lets you check a download years from now without trusting a signature that may by then be forgeable. See [the hash anchor](RECOVERY.md#check-a-download-against-a-hash-you-wrote-down) |
 
 The key file, if you used one, counts as a second password: lose it and the
 container is gone, exactly as if you had forgotten the passphrase.
@@ -261,6 +262,11 @@ form.
   not around", and it is its own flow.
 - **Key files**, which add a second factor that is a file rather than something
   you remember.
+- **Passkeys.** A passkey slot is quick access, not a backup. The recovery
+  procedure cannot use it, and how its secret is protected in transit and in
+  vendor sync depends on the platform and has not been verified here. For a
+  backup that has to last, use a roaming hardware key together with a passphrase
+  or recovery shares. [RECOVERY.md](RECOVERY.md) has the detail.
 - **Seed phrases**, which get their own handling: a Seed Phrase mode that checks
   each word as you type it, BIP-39 detection in the plain text box, and SeedQR
   export for getting one onto paper without a camera or a network.

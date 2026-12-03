@@ -162,7 +162,6 @@ export default function RootLayout({
                   var banner = document.createElement('button');
                   banner.id = 'sw-update-banner';
                   banner.type = 'button';
-                  banner.setAttribute('role', 'alert');
                   banner.style.cssText = 'position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:9999;background:#F5F3F1;color:#14120F;padding:0.75rem 1.25rem;border:1px solid rgba(255,255,255,0.18);border-radius:9999px;font:inherit;font-size:0.875rem;font-weight:500;cursor:pointer;';
                   banner.textContent = 'A new version of Keymaker is ready — tap to reload';
                   banner.onclick = function() {
@@ -178,7 +177,16 @@ export default function RootLayout({
                       window.location.reload();
                     }
                   };
-                  document.body.appendChild(banner);
+                  // The announcement lives on a wrapper, not on the button.
+                  // role="alert" on the button itself replaced its button
+                  // role, and an alert takes no name from its content, so
+                  // assistive technology was handed a nameless control (axe
+                  // button-name, critical). The wrapper announces the text
+                  // when it is inserted. The button inside stays a button.
+                  var live = document.createElement('div');
+                  live.setAttribute('role', 'alert');
+                  live.appendChild(banner);
+                  document.body.appendChild(live);
                 }
 
                 // Reload whenever a controller that was already in place is

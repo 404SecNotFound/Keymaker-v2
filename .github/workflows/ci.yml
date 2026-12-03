@@ -232,6 +232,13 @@ jobs:
       - name: Screenshots are all one width
         run: npm run test:screenshots
 
+      # The second verifier for a planned SLH-DSA signature over a release's
+      # SHA256SUMS (docs/PQ-RELEASE-SIGNATURE.md). Nothing signs with it yet.
+      # This holds the verifier to its throwaway test vectors, so the tooling
+      # cannot rot while the design is still being settled. No network.
+      - name: The SLH-DSA cross-check verifier accepts and rejects what it should
+        run: npm run test:pq-signature
+
       # The release notes are generated from docs/VERIFYING.md so that one copy
       # of the verification commands exists rather than two. This is what keeps
       # them from drifting, and it runs on every PR rather than only at release

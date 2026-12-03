@@ -47,6 +47,7 @@
     "test:seal-verdict": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seal-verdict-test.mjs",
     "test:csp-egress": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/csp-egress-gate-test.mjs",
     "test:release-notes": "node scripts/release-notes-test.mjs",
+    "test:pq-signature": "node scripts/verify-pq-signature-test.mjs",
     "test:release-recipe": "node scripts/release-recipe-test.mjs",
     "test:readme-local-recipe": "node scripts/readme-local-recipe-test.mjs",
     "test:release-gate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release-gate-test.mjs",
@@ -88,6 +89,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@next/bundle-analyzer": "^16.4.6",
+    "@noble/post-quantum": "0.7.1",
     "@playwright/test": "1.56.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",

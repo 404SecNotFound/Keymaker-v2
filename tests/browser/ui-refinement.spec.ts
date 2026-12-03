@@ -364,7 +364,10 @@ test("round 21: the Argon2id sliders are at least 24px to grab, with a visible k
   for (const name of ["Argon2id time cost", "Argon2id memory", "Argon2id parallelism"]) {
     const slider = visible(page.getByRole("slider", { name }));
     const box = await slider.boundingBox();
-    expect(box!.height, `${name} height`).toBeGreaterThanOrEqual(24);
+    // Rounded to a hundredth of a pixel. Firefox lays the row out at a
+    // fractional offset and reports 23.999984741210938 for a 24px control,
+    // which is single-precision noise, not a smaller target.
+    expect(Math.round(box!.height * 100) / 100, `${name} height`).toBeGreaterThanOrEqual(24);
   }
   const first = visible(page.getByRole("slider", { name: "Argon2id time cost" }));
   // Reached by the keyboard, as a user would: script focus plus an arrow key

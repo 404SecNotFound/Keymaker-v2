@@ -212,6 +212,37 @@ The `cosign` invocation stays, because it depends on nothing of ours and is the
 right tool when you would rather not run our script either. Take the identity
 from the repository rather than from the page, and it answers the same question.
 
+### The signature check needs a network, and it has a shelf life
+
+`sha256sum -c` works offline. The signature check does not, by default.
+`scripts/verify-manifest.mjs` calls `verify()` from the `sigstore` package with
+no offline option set, and the script has no flag for one. That client first
+refreshes Sigstore's TUF metadata from `tuf-repo-cdn.sigstore.dev`, which is how
+it learns the current Fulcio and Rekor keys, so the check contacts that host
+every time it runs. (`sigstore` does have `tufForceCache` and `tufRootPath`
+options; this script passes neither.)
+
+That client starts from a root embedded in the package. For `sigstore` 5.0.1,
+the version pinned in this repository today, the embedded root is TUF root
+version 16 and it expires on 2027-04-22 (`node_modules/@sigstore/tuf/seeds.json`).
+An expired root is not the end of the road while the network is available: the
+client accepts its own expired starting root and fetches newer roots from the
+mirror, each signed by the one before. What it cannot do is finish offline. From
+reading the client code, not from running it: with no network and an expired
+root, `tuf-js` refuses to load timestamp metadata ("Final root.json is
+expired"), so the check fails rather than passing on stale data. Whether the
+`cosign` command behaves the same has not been checked; it uses its own TUF
+client.
+
+So if you are verifying years from now from an old checkout, use a current
+checkout, or current `sigstore` or `cosign` tooling, and be online. Do not read
+a failure of this kind as tampering without first updating the tooling.
+
+None of this touches the hash anchor. A SHA-256 of a `SHA256SUMS` you have
+already verified, recorded alongside the recovery kit (see
+[RECOVERY.md](RECOVERY.md)), can be compared with `sha256sum` on any machine,
+today or later, with no network and no Sigstore client involved.
+
 ---
 
 ## 2. Rebuild it yourself

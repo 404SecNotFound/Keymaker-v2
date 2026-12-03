@@ -535,15 +535,32 @@ hybrid — absent. The whole path is:
 
 No RSA, no elliptic curves, no Diffie-Hellman, no key exchange, no signature.
 There is nothing in the file whose security rests on factoring or discrete
-logarithms, which is the entire class of thing Shor's algorithm breaks. This is
-enforced, not merely true today: `tests/browser/no-asymmetric-crypto.spec.ts`
-fails the build if any of those primitives appears in the container path.
+logarithms, which is the entire class of thing Shor's algorithm breaks. That is
+checked by a test, not guaranteed by one:
+`tests/browser/no-asymmetric-crypto.spec.ts` looks for those primitives in
+every module the app reaches, found by following its imports, and again in the
+built site. It also confirms that `@noble/post-quantum`, a development
+dependency used only by a signature verifier script, and `@noble/curves`, which
+it pulls in, are not part of a production install. A hit fails the suite that
+gates a deploy. A pattern check catches the way such code is normally
+written. It is not a proof that nothing could slip past it.
 
-**Harvest-now-decrypt-later does not apply.** That attack works by recording a
-public-key key-exchange today and breaking it once a quantum computer exists,
-which retroactively reveals the session key. There is no key exchange here to
-record. A container recorded today yields the same thing in 2050 that it yields
-now: ciphertext under a key derived from a passphrase.
+**Harvest-now-decrypt-later does not apply to the container file.** That attack
+works by recording a public-key key-exchange today and breaking it once a
+quantum computer exists, which retroactively reveals the session key. There is
+no key exchange in the file to record. A container recorded today yields the
+same thing in 2050 that it yields now: ciphertext under a key derived from a
+passphrase.
+
+Passkey slots carry one caveat this repository cannot settle. The slot's key is
+derived from a 32-byte secret the authenticator computes (WebAuthn PRF); the
+file holds a salt and the wrapped key, never that secret. But the secret has to
+reach the browser, over CTAP's hmac-secret exchange from a security key or the
+hybrid transport from a phone, and a synced passkey travels through the
+vendor's sync. As far as we can tell those channels use classical key
+agreement, and how each platform does it has not been verified here. If one were
+recorded and later broken, someone who also held the container could open that
+slot.
 
 **Grover's algorithm is the one that does apply, and it is survivable.** It
 gives at most a square-root speedup on brute-force search, which halves an
@@ -581,13 +598,30 @@ harvest-now-decrypt-later shape that does not exist today. No such feature is
 planned here; this is written down so the condition is on record rather than
 rediscovered later.
 
+**How this maps to the NIST post-quantum standards.** ML-KEM (FIPS 203) and
+HQC are key-encapsulation mechanisms. There is no key exchange in a
+container, so neither applies, and the recipient-mode condition above is
+where ML-KEM would enter. ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are
+signature schemes. There are no signatures in a container either. The
+signatures this project does produce are around it. Every deployment and every
+release signs its `SHA256SUMS` through Sigstore, and each release carries a
+build attestation. An SLH-DSA signature over the release manifest has been
+proposed, but that design is still under review and nothing signs a release
+with it (see [docs/PQ-RELEASE-SIGNATURE.md](docs/PQ-RELEASE-SIGNATURE.md)).
+FN-DSA is not used.
+
 One thing genuinely is quantum-vulnerable, and it is not the container:
-**release signatures**. Sigstore signs `SHA256SUMS` with ECDSA. A quantum
-computer could forge such a signature — but only going forward, against builds
-not yet published; it cannot retroactively change what a signature you already
-checked was signed over. Signature migration carries no harvest-now risk, which
-is why the industry treats it as less urgent than key exchange, and why it is
-noted here rather than acted on.
+**release signatures**. Sigstore signs `SHA256SUMS` with ECDSA, under roots
+that stay trusted for years. A quantum computer cannot change what a signature
+you already checked was signed over. What it could do is forge a valid-looking
+signature over altered bytes presented as a release that already exists, and
+anyone verifying that release for the first time afterwards would accept it.
+Nothing secret is revealed, so this is not harvest-now-decrypt-later, but it is
+the case that matters here: this project asks you, and whoever inherits your
+backup, to verify downloads years from now. The defence needs no key and works
+today. Verify a release now, record the SHA-256 of its `SHA256SUMS`, and keep
+that hash with the recovery kit (see [docs/RECOVERY.md](docs/RECOVERY.md)). A
+hash written down today cannot be forged later by breaking a signature.
 
 Report vulnerabilities via the contact in [SECURITY.md](SECURITY.md).
 
@@ -654,6 +688,7 @@ npm run test:readme-local-recipe  # the README local-serving recipe puts index.h
 npm run test:release-gate         # deploy and release wait for every suite before signing
 npm run test:reproduced-manifest  # the sign job refuses a manifest no other runner reproduced
 npm run test:screenshots          # every README and walkthrough screenshot is one width
+npm run test:pq-signature         # the SLH-DSA cross-check verifier accepts and rejects what it should
 npm run test:readme               # this list covers package.json, and the audit scope below is current
 
 # Against the built export (npm run build first)
