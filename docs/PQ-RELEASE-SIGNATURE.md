@@ -62,8 +62,8 @@ project's code.
 
 | Property | Reason |
 |---|---|
-| Hash-based (FIPS 205) | Security reduces to SHA-256. No lattice assumption. This matches the README's "symmetric only" position. |
-| SHA2 rather than SHAKE | SHA-256 is already the project's hash. One fewer primitive to trust. |
+| Hash-based (FIPS 205) | Security reduces to SHA-256 and SHA-512, because the category 5 SHA2 parameter sets use both. No lattice assumption. This matches the README's "symmetric only" position. |
+| SHA2 rather than SHAKE | SHA-256 is already the project's hash, and SHA-512 is its sibling in the same family. No new hash family to trust. |
 | 256 (category 5) | Matches the AES-256 posture the README defends against Grover. |
 | `s` (small) rather than `f` (fast) | Signing is slow (seconds) but happens once per release, offline. Verification stays fast. A smaller signature is the better trade. |
 
@@ -73,10 +73,10 @@ implementation]**.
 | Parameter set | Public key | Signature |
 |---|---|---|
 | SLH-DSA-SHA2-256s | 64 bytes | 29,792 bytes |
-| SLH-DSA-SHA2-128s (fallback) | 32 bytes | 7,856 bytes |
+| SLH-DSA-SHA2-128s (not used) | 32 bytes | 7,856 bytes |
 
-The fallback is only relevant if a chosen verifier lacks 256s. A 30 KB file
-next to a multi-megabyte tarball does not matter.
+The 128s row is kept for comparison only. There is no fallback set. A 30 KB
+file next to a multi-megabyte tarball does not matter.
 
 **Why not ML-DSA (FIPS 204).** It is smaller and faster, and it is the CNSA 2.0
 choice. It also adds a lattice assumption the project does not otherwise need.
@@ -421,4 +421,17 @@ for every release.
 If any of the three is not acceptable, the honest outcome is option 2 alone.
 The README paragraph already ships, and the release signature stays recorded
 as the quantum-exposed part with no action taken.
+
+### 10.5 Decisions taken by the owner
+
+Recorded on 2026-12-03.
+
+| Decision | Answer |
+|---|---|
+| The three commitments in 10.4 | Accepted, all three, for every release. This also accepts the required changes in 10.1. |
+| Parameter set (10.1 item 7) | SLH-DSA-SHA2-256s is kept. It is the set the verifier and its tests already implement. Section 3 now says it rests on SHA-256 and SHA-512. The fallback set is dropped. |
+| Out-of-GitHub fingerprint anchor | Accepted in principle. The location is not yet named, and the key must not be generated until it is. |
+| Tag signing, tag ruleset rules, immutable releases | Not yet decided. These are classical hardening and do not change the quantum exposure. |
+
+Nothing is built yet. No key exists, and nothing signs a release with SLH-DSA.
 
