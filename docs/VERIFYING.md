@@ -64,8 +64,8 @@ this in the same shell and folder, because it uses `$BASE` from the first step:
 ```bash
 # Read the manifest once and use only that copy. Accept it only on positive
 # evidence: no NUL byte, every line a SHA-256, two spaces and a plain relative
-# path, and no line naming the manifest or its signature. If any check fails or
-# cannot run, nothing is fetched.
+# path, and no line naming the manifest or its signature. Nothing is fetched
+# unless every check has reported a clean result.
 if manifest=$(cat SHA256SUMS) &&
    LC_ALL=C tr -d '\000' < SHA256SUMS | cmp -s - SHA256SUMS &&
    [ "$(printf '%s\n' "$manifest" | LC_ALL=C grep -Evc '^[0-9a-f]{64}  [A-Za-z0-9_]([A-Za-z0-9._-]*[A-Za-z0-9_-])?(/[A-Za-z0-9_]([A-Za-z0-9._-]*[A-Za-z0-9_-])?)*$')" = 0 ] &&
@@ -99,11 +99,13 @@ would replace the file you just verified.
 
 The manifest is read once, into a variable, and the checks and the fetch loop
 both read that copy. Nothing written into `site/` while the loop runs can change
-what the loop reads. The fetch branch is reached only when every check has
-passed, so a check that fails to run, such as a `grep` that errors, refuses
-rather than fetches. On refusal nothing is fetched, a message goes to stderr,
-and the command returns non-zero rather than exiting, so pasting it into a
-terminal does not close the terminal. The trailing-dot rule is for Windows,
+what the loop reads. The fetch branch is reached only when `cat`, `cmp` and
+both `grep` checks have run and reported a clean result, so a `grep` that errors
+refuses rather than fetches. If `printf` or `sed` themselves fail, the loop is
+given no lines, so nothing is fetched either, and `sha256sum -c` then fails. On
+refusal nothing is fetched, a message goes to stderr, and the command returns
+non-zero rather than exiting, so pasting it into a terminal does not close the
+terminal. The trailing-dot rule is for Windows,
 where a name ending in `.` is the same file without it.
 
 The signature check does not make this one redundant. It is only as good as the

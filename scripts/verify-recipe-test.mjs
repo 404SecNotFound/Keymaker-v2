@@ -284,6 +284,14 @@ await scenario("an entry naming the signature", honest + line("SHA256SUMS.sigsto
 await scenario("two entries joined by a NUL", honest + `${HASH}  zz${nul}${HASH}  yy\n`);
 await scenario("a NUL inside a name", honest + `${HASH}  zz${nul}yy\n`);
 await scenario("a NUL before a traversal", honest + `${HASH}  zz${nul}/../../pwned-nul.txt\n`);
+// More than one bad line. The checks count bad lines and accept only zero, so a
+// weakened comparison that tolerates one bad line, or exactly one, would pass
+// every single-line case above and still let these through.
+await scenario("two traversal lines", honest + line("../../pwned-two-a.txt") + line("../../pwned-two-b.txt"));
+await scenario("three bad lines of different kinds", ({ sandbox }) =>
+  honest + line("../../pwned-three-a.txt") + line(join(sandbox, "victim", "pwned-three-b.txt")) + line("-pwned-three-c.txt"));
+await scenario("two lines naming the manifest and its signature", honest + line("SHA256SUMS") + line("SHA256SUMS.sigstore"));
+await scenario("two lines naming the manifest in two spellings", honest + line("SHA256SUMS") + line("sha256sums"));
 await scenario("a refusal pasted into an interactive shell", honest + line("../../pwned-interactive.txt"), { interactive: true });
 // An honest manifest, with a check that cannot run: the fetch branch is reached
 // only on positive evidence, so these must refuse, not fetch.

@@ -230,8 +230,9 @@ export default function VerifyBuild() {
           docs/VERIFYING.md
         </a>{" "}
         in the repository, or skip it entirely and run{" "}
-        <code className="font-mono">node scripts/verify-manifest.mjs</code> from a clone — that
-        script carries the identity in its own source and takes nothing from the site under test.
+        <code className="font-mono">node scripts/verify-manifest.mjs</code> from a clone, never from
+        inside the mirrored folder — that script carries the identity in its own source and takes
+        nothing from the site under test.
       </p>
 
       {/* ---- Check 2 ---- */}
