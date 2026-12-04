@@ -62,19 +62,22 @@ Then fetch exactly the files the manifest names and check them against it. Run
 this in the same shell and folder, because it uses `$BASE` from the first step:
 
 ```bash
-# Use no path from the manifest until every line has been checked: a SHA-256,
-# two spaces, a plain relative path. A line that is anything else, or that
-# names the manifest or its signature, stops the recipe before any fetch.
-if LC_ALL=C grep -Evq '^[0-9a-f]{64}  [A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$' SHA256SUMS ||
-   LC_ALL=C grep -Eiq '^[0-9a-f]{64}  SHA256SUMS(\.sigstore)?$' SHA256SUMS
+# Read the manifest once and use only that copy. Accept it only on positive
+# evidence: no NUL byte, every line a SHA-256, two spaces and a plain relative
+# path, and no line naming the manifest or its signature. If any check fails or
+# cannot run, nothing is fetched.
+if manifest=$(cat SHA256SUMS) &&
+   LC_ALL=C tr -d '\000' < SHA256SUMS | cmp -s - SHA256SUMS &&
+   [ "$(printf '%s\n' "$manifest" | LC_ALL=C grep -Evc '^[0-9a-f]{64}  [A-Za-z0-9_]([A-Za-z0-9._-]*[A-Za-z0-9_-])?(/[A-Za-z0-9_]([A-Za-z0-9._-]*[A-Za-z0-9_-])?)*$')" = 0 ] &&
+   [ "$(printf '%s\n' "$manifest" | LC_ALL=C grep -Eic '^[0-9a-f]{64}  SHA256SUMS(\.sigstore)?$')" = 0 ]
 then
-  echo "refusing: SHA256SUMS has a line that is not a hash and a plain relative path" >&2
-  false
-else
-  sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS |
-    while IFS= read -r path; do
-      curl -fsSL --create-dirs -o "$path" "$BASE/$path" || echo "not fetched: $path" >&2
+  printf '%s\n' "$manifest" | sed 's/^[0-9a-f]\{64\}  //' |
+    while IFS= read -r file; do
+      curl -fsSL --create-dirs -o "$file" "$BASE/$file" || echo "not fetched: $file" >&2
     done
+else
+  echo "refusing: SHA256SUMS is not a list of hashes and plain relative paths" >&2
+  false
 fi &&
 sha256sum -c SHA256SUMS
 ```
@@ -86,12 +89,22 @@ overwrite a file outside `site/` with whatever the site serves, and
 `sha256sum -c` would then print `OK` for it, because the same site chose the
 hash. So every line has to be a SHA-256, two spaces and a plain relative path:
 letters, digits, `.`, `_` and `-`, in components that start with a letter, a
-digit or `_`. That one test rules out `..`, a leading `/` or `-`, a backslash, a
-space, every control character, and any line of another shape. A manifest that
-lists `SHA256SUMS` or `SHA256SUMS.sigstore` is refused as well, since fetching
-either would replace the file you just verified. On refusal nothing is fetched,
-a message goes to stderr, and the command returns non-zero rather than exiting,
-so pasting it into a terminal does not close the terminal.
+digit or `_` and do not end in `.`. That one test rules out `..`, a leading `/`,
+`-` or `.`, a trailing `.`, a `:`, a backslash, a space, every control
+character other than NUL, and any line of another shape. A NUL byte is refused
+by a separate byte-level test first, because `grep` and the shell split a line
+at a NUL differently and so would not see the same name. A manifest that lists
+`SHA256SUMS` or `SHA256SUMS.sigstore` is refused as well, since fetching either
+would replace the file you just verified.
+
+The manifest is read once, into a variable, and the checks and the fetch loop
+both read that copy. Nothing written into `site/` while the loop runs can change
+what the loop reads. The fetch branch is reached only when every check has
+passed, so a check that fails to run, such as a `grep` that errors, refuses
+rather than fetches. On refusal nothing is fetched, a message goes to stderr,
+and the command returns non-zero rather than exiting, so pasting it into a
+terminal does not close the terminal. The trailing-dot rule is for Windows,
+where a name ending in `.` is the same file without it.
 
 The signature check does not make this one redundant. It is only as good as the
 identity you give it ([below](#where-you-got-that-identity-is-the-whole-question)),
@@ -113,11 +126,19 @@ here whether the site links it or not.
 which is the point: that step needs no software you have to trust us about.
 
 Or, from a clone of this repository, run the script over the folder you just
-mirrored. It does both halves at once, file hashes *and* signature identity:
+mirrored. It does both halves at once, file hashes *and* signature identity.
+**Run it in the clone, and never inside the mirrored folder.** The recipe leaves
+your shell inside `site/`, which holds files the site chose, and names such as
+`package.json` and `scripts/verify-manifest.mjs` pass the path check. `npm ci`
+there would run the site's install scripts, and `node scripts/verify-manifest.mjs`
+there would run the site's own copy of the script, which can print whatever it
+likes. The `cd` is chained with `&&` so that nothing runs if it fails:
 
 ```bash
-npm ci
-node scripts/verify-manifest.mjs ./site
+# In your clone of this repository, not in the mirrored folder.
+cd /path/to/your/clone &&
+npm ci &&
+node scripts/verify-manifest.mjs /path/to/site
 ```
 
 ### The same check, against a tagged release
@@ -235,7 +256,7 @@ is to be explicit about which value carries the weight, and this is it.
 
 #### The form of the check that does not have this problem
 
-`node scripts/verify-manifest.mjs ./site`, shown above, is run from a clone with
+`node scripts/verify-manifest.mjs`, shown above, is run from a clone with
 no `KEYMAKER_CERT_IDENTITY` set. It uses the identity compiled into the script —
 the one in the source you cloned, not one handed to you by the site being
 tested. That makes it strictly stronger than pasting the `cosign` command out of
@@ -398,9 +419,9 @@ Do not use the deployment, and do not assume it is a bug in these instructions.
   signed.
 - `verify-manifest.mjs` reporting an **unsigned** file means something is being
   served from the same origin, under the same CSP, that nobody signed for.
-- The mirror step printing `refusing: SHA256SUMS has a line that is not a hash
-  and a plain relative path` means the manifest names a path that no honest
-  build produces. CI runs that step against every build, so it is not a quirk
+- The mirror step printing `refusing: SHA256SUMS is not a list of hashes and
+  plain relative paths` means the manifest holds something no honest build
+  produces. CI runs that step against every build, so it is not a quirk
   of the recipe. Do not loosen the check to get past it.
 - A signature failure with the correct identity flags means the manifest was not
   signed by this repository's workflow. Check first that the identity matches
