@@ -134,6 +134,7 @@ import {
   containerFromTextFile,
   validateAndSanitizeFile,
   triggerDownload,
+  KEY_FILE_MISSING_NOTICE,
   exportCanvasPng,
   paintedFrame,
   preparePaperParts,
@@ -2169,12 +2170,26 @@ export function useEncryptorState() {
     });
   }, [toast]);
 
+  /**
+   * Make a key file, hand it to the person, and select it.
+   *
+   * It used to download the bytes and select nothing, so with "Use key file"
+   * on the form went on sealing with the password alone while the page said
+   * "key file". The file that is downloaded and the file that is selected are
+   * now the one object, so the copy the person stores is the copy that seals.
+   */
   const generateKeyFile = useCallback(() => {
     const keyData = new Uint8Array(64);
     window.crypto.getRandomValues(keyData);
-    const blob = new Blob([keyData], { type: 'application/octet-stream' });
-    triggerDownload(blob, 'keymaker-key.bin');
-    toast({ title: "Key File Generated", description: "Your new key file has been downloaded." });
+    const generatedKeyFile = new File([keyData], 'keymaker-key.bin', { type: 'application/octet-stream' });
+    keyData.fill(0);
+    triggerDownload(generatedKeyFile, 'keymaker-key.bin');
+    setKeyFile(generatedKeyFile);
+    setUseKeyFile(true);
+    toast({
+      title: "Key File Generated",
+      description: "Your new key file has been downloaded and selected. Store the copy you downloaded apart from the password: both are needed to open the backup.",
+    });
   }, [toast]);
 
   // High-res QR download: renders at 900px (≈3" at 300 DPI) with quiet zone padding
@@ -2288,6 +2303,19 @@ export function useEncryptorState() {
     // Set when a legacy IttyBitz container is opened, so the completion toast
     // can mention it (see below).
     let legacyNotice = false;
+
+    // "Use key file" is on and no file is chosen: sealing now would write a
+    // backup the password alone opens, under a form that says otherwise. The
+    // button is disabled for this too; this is the guard for every route that
+    // does not go through the button.
+    if (mode === 'encrypt' && useKeyFile && keyFile === null) {
+      toast({
+        title: "Key File Required",
+        description: KEY_FILE_MISSING_NOTICE,
+        variant: "destructive",
+      });
+      return;
+    }
 
     const hasInput = inputType === 'file' ? !!file : !!textSecret;
     if (!hasInput) {
@@ -3359,7 +3387,7 @@ export function useEncryptorState() {
     // the render before the user touched any of them, so the share path took
     // the no-credential exit while every control leading to it looked live —
     // a click that did nothing at all, with no error to explain it.
-  }, [file, mode, keyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, workerAvailable, setPending]);
+  }, [file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, workerAvailable, setPending]);
 
   /**
    * Phase 2 of a streamed decrypt: "Save decrypted file…".
@@ -3535,6 +3563,14 @@ export function useEncryptorState() {
    */
   const blockedByPasswordPolicy = mode === "encrypt" && !!password && !passwordMeetsPolicy;
 
+  /**
+   * "Use key file" is on and nothing is chosen. Unlike the password rule this
+   * is not gated on typing: the switch is a deliberate act, the file picker
+   * sits in a collapsed panel, and the button is the one place that is always
+   * in view when it goes dark.
+   */
+  const blockedByMissingKeyFile = mode === "encrypt" && useKeyFile && keyFile === null;
+
   // Seed Phrase mode seals only a phrase it has finished checking: every
   // cell holding a word the list knows. The checksum is reported, not
   // enforced — see the grid's header comment — so a mismatch does not
@@ -3549,6 +3585,7 @@ export function useEncryptorState() {
     if (isLoading || !isCryptoAvailable) return true;
     const hasInput = inputType === 'file' ? !!file : !!textSecret;
     if (seedIncomplete) return true;
+    if (blockedByMissingKeyFile) return true;
     // §4.6. An heir holds shares and no password, so shares are a credential
     // in their own right — requiring a password here would leave the one flow
     // this feature exists for permanently unreachable.
@@ -3994,7 +4031,13 @@ export function useEncryptorState() {
         id: "generate-key-file", group: "Encrypt", label: "Generate a key file",
         hint: "64 bytes", icon: KeyRound,
         keywords: "second factor download",
-        run: generateKeyFile,
+        // Open Advanced first: the key file is selected there, and a
+        // download that selects something in a closed panel is a switch
+        // flipped out of sight.
+        run: () => {
+          setIsAdvancedOpen(true);
+          generateKeyFile();
+        },
       });
       items.push({
         id: "calibrate", group: "Encrypt", label: "Calibrate Argon2id for this device",
@@ -4306,6 +4349,7 @@ export function useEncryptorState() {
     handleUseKeyFileChange,
     getPasswordStrengthColor,
     blockedByPasswordPolicy,
+    blockedByMissingKeyFile,
     isProcessButtonDisabled,
     inspectorPlan,
     rehearsalStamp,

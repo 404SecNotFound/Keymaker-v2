@@ -159,6 +159,15 @@ export const SHARE_PRESETS: ReadonlyArray<readonly [number, number]> = [
 
 export const NOTHING_PASTED = "Nothing was pasted, so what you already had is still here.";
 
+/**
+ * Why Encrypt is unavailable while "Use key file" is on and no file is chosen.
+ * One sentence for the page and the toast: sealing then would write a backup
+ * that the password alone opens.
+ */
+export const KEY_FILE_MISSING_NOTICE =
+  'Encrypt stays disabled: "Use key file" is switched on but no key file is chosen. ' +
+  "Choose one, generate one, or switch it off.";
+
 export const MAX_SHARE_INPUT_CHARS = 8 * 1024;
 export const MAX_SHARE_LINES = 16;
 export const MAX_SHARE_LINE_CHARS = 200;

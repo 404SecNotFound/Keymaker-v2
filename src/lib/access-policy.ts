@@ -89,6 +89,13 @@ export function enrolsPasskey(policy: AccessPolicy): boolean {
   return policy.waysIn.some((w) => w.kind === "passkey");
 }
 
+/** Whether the backup this policy describes needs a key file to open. */
+export function usesKeyFile(policy: AccessPolicy): boolean {
+  return policy.waysIn.some(
+    (w) => (w.kind === "password" || w.kind === "password-and-shares") && w.keyFile
+  );
+}
+
 /**
  * The share part of the worker's encrypt request, derived from the policy so
  * the page cannot ask for a combination the policy did not describe.
