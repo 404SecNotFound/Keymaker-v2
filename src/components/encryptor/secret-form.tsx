@@ -63,6 +63,7 @@ import {
   formatBytes,
   CIPHER_OPTIONS,
   KEY_FILE_MISSING_NOTICE,
+  GENERATED_KEY_FILE_NOTE,
   SHARE_PRESETS,
   OFFSCREEN_STYLE,
   QR_MAX_BYTES,
@@ -106,7 +107,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
     handleTextSecretChange, handlePasswordChange, cancelOperation,
     hasSecretsOnScreen, keepOpen, handleInputTypeChange, handleQrImageFiles,
     isImageFile, handleSeedWordsChange, handleFileChange, generatePassword,
-    generatePassphrase, handleCopy, generateKeyFile, hiResQrRef,
+    generatePassphrase, handleCopy, generateKeyFile, keyFileGenerated, downloadKeyFileAgain, hiResQrRef,
     handleDownloadQrCode, decryptedQrHiResRef, handleDownloadDecryptedQr,
     processData, handleUseKeyFileChange, getPasswordStrengthColor,
     blockedByPasswordPolicy, blockedByMissingKeyFile, isProcessButtonDisabled, printPaperVault,
@@ -174,6 +175,8 @@ export function SecretForm({ mode }: { mode: Mode }) {
             icon={<KeyRound className="h-5 w-5" />}
             label="Select key file"
             description="Drag & drop or click to select an existing file"
+            onDownloadAgain={mode === "encrypt" && keyFileGenerated ? downloadKeyFileAgain : undefined}
+            note={mode === "encrypt" && keyFileGenerated ? GENERATED_KEY_FILE_NOTE : undefined}
           />
           <div className="flex items-center gap-3">
             <hr className="grow border-t border-border" />
@@ -2064,6 +2067,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           id="keyfile-missing"
           role="status"
           data-testid="keyfile-missing"
+          data-guide="review"
           className="mt-2 text-center text-[0.75rem] leading-snug text-muted-foreground"
         >
           {KEY_FILE_MISSING_NOTICE}

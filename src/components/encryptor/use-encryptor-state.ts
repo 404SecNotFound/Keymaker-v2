@@ -135,6 +135,9 @@ import {
   validateAndSanitizeFile,
   triggerDownload,
   KEY_FILE_MISSING_NOTICE,
+  GENERATED_KEY_FILE_NAME,
+  markGeneratedKeyFile,
+  isGeneratedKeyFile,
   exportCanvasPng,
   paintedFrame,
   preparePaperParts,
@@ -2171,26 +2174,45 @@ export function useEncryptorState() {
   }, [toast]);
 
   /**
-   * Make a key file, hand it to the person, and select it.
+   * Make a key file and hand it to the person.
    *
-   * It used to download the bytes and select nothing, so with "Use key file"
-   * on the form went on sealing with the password alone while the page said
-   * "key file". The file that is downloaded and the file that is selected are
-   * now the one object, so the copy the person stores is the copy that seals.
+   * On Encrypt it is also selected, with the switch left on. It used to
+   * download the bytes and select nothing, so with "Use key file" on the form
+   * went on sealing with the password alone while the page said "key file".
+   * The file that is downloaded and the file that is selected are the one
+   * object, so the copy the person stores is the copy that seals.
+   *
+   * On Decrypt it only downloads. A new key file cannot open a backup that
+   * already exists, and selecting it would replace the one the person chose.
    */
   const generateKeyFile = useCallback(() => {
     const keyData = new Uint8Array(64);
     window.crypto.getRandomValues(keyData);
-    const generatedKeyFile = new File([keyData], 'keymaker-key.bin', { type: 'application/octet-stream' });
+    const generatedKeyFile = new File([keyData], GENERATED_KEY_FILE_NAME, { type: 'application/octet-stream' });
     keyData.fill(0);
-    triggerDownload(generatedKeyFile, 'keymaker-key.bin');
+    triggerDownload(generatedKeyFile, GENERATED_KEY_FILE_NAME);
+    if (mode === 'decrypt') {
+      toast({
+        title: "Key File Generated",
+        description: "Your new key file has been downloaded. The key file selected here is unchanged, and a new one cannot open a backup that already exists.",
+      });
+      return;
+    }
+    markGeneratedKeyFile(generatedKeyFile);
     setKeyFile(generatedKeyFile);
     setUseKeyFile(true);
     toast({
       title: "Key File Generated",
-      description: "Your new key file has been downloaded and selected. Store the copy you downloaded apart from the password: both are needed to open the backup.",
+      description: `Your new key file has been downloaded and selected. The backup cannot be opened without that downloaded copy: check that ${GENERATED_KEY_FILE_NAME} is saved before you encrypt.`,
     });
-  }, [toast]);
+  }, [toast, mode]);
+
+  /** The selected key file, if this page made it, so a download that did not land can be repeated. */
+  const keyFileGenerated = isGeneratedKeyFile(keyFile);
+  const downloadKeyFileAgain = useCallback(() => {
+    if (keyFile === null || !isGeneratedKeyFile(keyFile)) return;
+    triggerDownload(keyFile, GENERATED_KEY_FILE_NAME);
+  }, [keyFile]);
 
   // High-res QR download: renders at 900px (≈3" at 300 DPI) with quiet zone padding
   const hiResQrRef = useRef<HTMLDivElement>(null);
@@ -4341,6 +4363,8 @@ export function useEncryptorState() {
     clearClipboardNow,
     handleCopy,
     generateKeyFile,
+    keyFileGenerated,
+    downloadKeyFileAgain,
     hiResQrRef,
     handleDownloadQrCode,
     decryptedQrHiResRef,

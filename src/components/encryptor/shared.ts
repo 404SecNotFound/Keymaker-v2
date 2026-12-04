@@ -162,11 +162,30 @@ export const NOTHING_PASTED = "Nothing was pasted, so what you already had is st
 /**
  * Why Encrypt is unavailable while "Use key file" is on and no file is chosen.
  * One sentence for the page and the toast: sealing then would write a backup
- * that the password alone opens.
+ * that the password alone opens. The switch is under Advanced, which may be
+ * closed, so it says so.
  */
 export const KEY_FILE_MISSING_NOTICE =
-  'Encrypt stays disabled: "Use key file" is switched on but no key file is chosen. ' +
-  "Choose one, generate one, or switch it off.";
+  'Encrypt is off because "Use key file" is switched on but no key file is chosen. ' +
+  "Choose one, generate one, or switch it off under Advanced.";
+
+/** The name a generated key file is downloaded under. */
+export const GENERATED_KEY_FILE_NAME = "keymaker-key.bin";
+
+/**
+ * The key files this page made itself. A WeakSet, so it holds nothing once the
+ * form lets go of the file, and so "was this one generated here" is a question
+ * about the object rather than about a name someone could also choose.
+ */
+const generatedKeyFiles = new WeakSet<File>();
+export const markGeneratedKeyFile = (file: File): void => void generatedKeyFiles.add(file);
+export const isGeneratedKeyFile = (file: File | null): boolean =>
+  file !== null && generatedKeyFiles.has(file);
+
+/** Beside a generated key file that is selected for a backup about to be sealed. */
+export const GENERATED_KEY_FILE_NOTE =
+  "Generated here. The backup cannot be opened without the downloaded copy, so check " +
+  "that it is saved before you encrypt.";
 
 export const MAX_SHARE_INPUT_CHARS = 8 * 1024;
 export const MAX_SHARE_LINES = 16;
