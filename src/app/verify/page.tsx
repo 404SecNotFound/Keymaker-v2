@@ -62,6 +62,7 @@ const APP_VERSION = process.env.KEYMAKER_APP_VERSION || "unknown";
 // Extracted from docs/VERIFYING.md at build time by next.config.js, so this
 // page cannot print a command that has drifted from the document. See
 // scripts/verifying-doc.cjs.
+const FETCH = process.env.KEYMAKER_VERIFY_FETCH || "";
 const COSIGN = process.env.KEYMAKER_VERIFY_COSIGN || "";
 const SHA256SUM = process.env.KEYMAKER_VERIFY_SHA256SUM || "";
 
@@ -167,10 +168,16 @@ export default function VerifyBuild() {
         )}
       </p>
 
-      {/* ---- Check 1 ---- */}
+      {/* ---- Check 1 ----
+
+          The order is the point. The manifest is written by the site being
+          checked and the mirror step turns each of its lines into a path to
+          write to, so the signature is checked before any path from it is
+          used. The recipe also refuses unsafe paths on its own, because a site
+          can sign its own manifest (see the identity note below). */}
 
       <h2 className="mt-10 text-lg font-medium tracking-tight">
-        1. Are these the files CI produced?
+        1. Who signed the manifest?
       </h2>
 
       <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted-foreground">
@@ -182,34 +189,16 @@ export default function VerifyBuild() {
         <a className="underline hover:no-underline" href={`${BASE}/SHA256SUMS.sigstore`}>
           Sigstore bundle
         </a>{" "}
-        signing it. Mirror the site and check the files against the manifest:
+        signing it. Fetch those two and nothing else yet:
       </p>
 
       <div className="mt-3">
-        <Command>{SHA256SUM}</Command>
+        <Command>{FETCH}</Command>
       </div>
 
-      <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
-        <code className="font-mono">sha256sum</code> is on every Unix machine and has nothing to do
-        with this project, which is the point: that step needs no software you have to trust us
-        about.
-      </p>
-
-      <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
-        The app can tell you which manifest it is running against. In the container inspector,
-        open the footer line <em>sealed · runs in this tab</em> and press <em>Check now</em>: it
-        hashes the files its service worker holds against the manifest cached beside them and
-        prints that manifest&rsquo;s sha256 — read back from the cache, not from this page. The
-        number should equal <code className="font-mono">sha256sum SHA256SUMS</code> on your
-        mirror. It proves the running set is consistent, not who made it; the commands here are
-        what settle that.
-      </p>
-
-      <h2 className="mt-10 text-lg font-medium tracking-tight">
-        2. Who signed that manifest?
-      </h2>
-
       <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted-foreground">
+        Check who signed the manifest before you use anything in it. The next check turns every
+        line of it into a file name on your disk, and the site you are checking wrote those lines.
         With <a className="underline hover:no-underline" href="https://docs.sigstore.dev/" target="_blank" rel="noopener noreferrer">cosign</a>:
       </p>
 
@@ -243,6 +232,38 @@ export default function VerifyBuild() {
         in the repository, or skip it entirely and run{" "}
         <code className="font-mono">node scripts/verify-manifest.mjs</code> from a clone — that
         script carries the identity in its own source and takes nothing from the site under test.
+      </p>
+
+      {/* ---- Check 2 ---- */}
+
+      <h2 className="mt-10 text-lg font-medium tracking-tight">
+        2. Are these the files CI produced?
+      </h2>
+
+      <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted-foreground">
+        Fetch exactly the files the manifest names and check them against it, in the same shell and
+        folder. The command refuses any manifest line that is not a SHA-256 and a plain relative
+        path, before it fetches anything:
+      </p>
+
+      <div className="mt-3">
+        <Command>{SHA256SUM}</Command>
+      </div>
+
+      <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
+        <code className="font-mono">sha256sum</code> is on every Unix machine and has nothing to do
+        with this project, which is the point: that step needs no software you have to trust us
+        about.
+      </p>
+
+      <p className="mt-3 text-[0.8125rem] leading-relaxed text-muted-foreground">
+        The app can tell you which manifest it is running against. In the container inspector,
+        open the footer line <em>sealed · runs in this tab</em> and press <em>Check now</em>: it
+        hashes the files its service worker holds against the manifest cached beside them and
+        prints that manifest&rsquo;s sha256 — read back from the cache, not from this page. The
+        number should equal <code className="font-mono">sha256sum SHA256SUMS</code> on your
+        mirror. It proves the running set is consistent, not who made it; the commands here are
+        what settle that.
       </p>
 
       {/* ---- Check 3 ---- */}

@@ -58,7 +58,7 @@ function readVerifyingDoc() {
 }
 
 /**
- * The two commands, as the deployed site should present them.
+ * The three commands, as the deployed site should present them.
  *
  * No substitution here, unlike the release notes: the running site *is* the
  * deployment, so the document's identity — deploy.yml on refs/heads/main — is
@@ -66,6 +66,9 @@ function readVerifyingDoc() {
  */
 function deploymentCommands(doc = readVerifyingDoc()) {
   return {
+    // In the order a reader runs them: fetch the manifest and its signature,
+    // check the signature, and only then use the manifest to fetch files.
+    fetch: extractBlock(doc, 'BASE=https://'),
     cosign: extractBlock(doc, 'cosign verify-blob'),
     sums: extractBlock(doc, 'sha256sum -c SHA256SUMS'),
   };

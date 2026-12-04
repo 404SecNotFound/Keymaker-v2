@@ -36,21 +36,66 @@ Every deployment publishes two extra files at its root:
 - `SHA256SUMS` — a SHA-256 for every file in the build
 - `SHA256SUMS.sigstore` — a Sigstore bundle signing that manifest
 
-Download the site and check it:
+Start with those two and nothing else, in a folder of their own:
 
 ```bash
-# Fetch the manifest, then exactly the files it names.
+# Fetch the manifest and its signature, and nothing else yet.
 mkdir -p site && cd site
 BASE=https://404secnotfound.github.io/Keymaker-v2
 curl -fsSL -o SHA256SUMS          "$BASE/SHA256SUMS"
 curl -fsSL -o SHA256SUMS.sigstore "$BASE/SHA256SUMS.sigstore"
-sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS |
-  while IFS= read -r path; do
-    curl -fsSL --create-dirs -o "$path" "$BASE/$path"
-  done
+```
 
+Then check who signed the manifest, before you use anything in it. The next step
+turns every line of `SHA256SUMS` into a file name on your disk, and the site you
+are checking wrote those lines. With [cosign](https://docs.sigstore.dev/):
+
+```bash
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity 'https://github.com/404SecNotFound/Keymaker-v2/.github/workflows/deploy.yml@refs/heads/main' \
+  SHA256SUMS
+```
+
+Then fetch exactly the files the manifest names and check them against it. Run
+this in the same shell and folder, because it uses `$BASE` from the first step:
+
+```bash
+# Use no path from the manifest until every line has been checked: a SHA-256,
+# two spaces, a plain relative path. A line that is anything else, or that
+# names the manifest or its signature, stops the recipe before any fetch.
+if LC_ALL=C grep -Evq '^[0-9a-f]{64}  [A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$' SHA256SUMS ||
+   LC_ALL=C grep -Eiq '^[0-9a-f]{64}  SHA256SUMS(\.sigstore)?$' SHA256SUMS
+then
+  echo "refusing: SHA256SUMS has a line that is not a hash and a plain relative path" >&2
+  false
+else
+  sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS |
+    while IFS= read -r path; do
+      curl -fsSL --create-dirs -o "$path" "$BASE/$path" || echo "not fetched: $path" >&2
+    done
+fi &&
 sha256sum -c SHA256SUMS
 ```
+
+**Why it refuses before it fetches.** The site chooses every line of
+`SHA256SUMS`, and each line becomes a path that `curl` writes to. A line such as
+`../../.bashrc` or `/home/you/.ssh/authorized_keys` would make the recipe
+overwrite a file outside `site/` with whatever the site serves, and
+`sha256sum -c` would then print `OK` for it, because the same site chose the
+hash. So every line has to be a SHA-256, two spaces and a plain relative path:
+letters, digits, `.`, `_` and `-`, in components that start with a letter, a
+digit or `_`. That one test rules out `..`, a leading `/` or `-`, a backslash, a
+space, every control character, and any line of another shape. A manifest that
+lists `SHA256SUMS` or `SHA256SUMS.sigstore` is refused as well, since fetching
+either would replace the file you just verified. On refusal nothing is fetched,
+a message goes to stderr, and the command returns non-zero rather than exiting,
+so pasting it into a terminal does not close the terminal.
+
+The signature check does not make this one redundant. It is only as good as the
+identity you give it ([below](#where-you-got-that-identity-is-the-whole-question)),
+and a site that signs its own manifest with its own workflow passes it.
 
 **Why this fetches a list instead of crawling.** `wget -r` follows links, and a
 deployment contains files nothing links to: the error page, the service worker,
@@ -67,18 +112,8 @@ here whether the site links it or not.
 `sha256sum` is on every Unix machine and has nothing to do with this project,
 which is the point: that step needs no software you have to trust us about.
 
-Then check who signed the manifest. With [cosign](https://docs.sigstore.dev/):
-
-```bash
-cosign verify-blob \
-  --bundle SHA256SUMS.sigstore \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity 'https://github.com/404SecNotFound/Keymaker-v2/.github/workflows/deploy.yml@refs/heads/main' \
-  SHA256SUMS
-```
-
-Or, from a clone of this repository, which does both halves at once — file
-hashes *and* signature identity:
+Or, from a clone of this repository, run the script over the folder you just
+mirrored. It does both halves at once, file hashes *and* signature identity:
 
 ```bash
 npm ci
@@ -363,13 +398,17 @@ Do not use the deployment, and do not assume it is a bug in these instructions.
   signed.
 - `verify-manifest.mjs` reporting an **unsigned** file means something is being
   served from the same origin, under the same CSP, that nobody signed for.
+- The mirror step printing `refusing: SHA256SUMS has a line that is not a hash
+  and a plain relative path` means the manifest names a path that no honest
+  build produces. CI runs that step against every build, so it is not a quirk
+  of the recipe. Do not loosen the check to get past it.
 - A signature failure with the correct identity flags means the manifest was not
   signed by this repository's workflow. Check first that the identity matches
   the artifact in front of you — `deploy.yml@refs/heads/main` for the live site,
   `release.yml@refs/tags/<tag>` for a release. Verifying one against the other's
   identity fails, and it fails in a way indistinguishable from a forgery.
 
-Any of the three is worth reporting through
+Any of these is worth reporting through
 [SECURITY.md](../SECURITY.md). Your existing `.keym` files are unaffected either
 way — they are decryptable with `reference/keym2.py` (or `reference/keym.py` for
 a v1 container) and the printed procedure

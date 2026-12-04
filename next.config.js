@@ -110,6 +110,7 @@ const nextConfig = {
     KEYMAKER_APP_VERSION: appVersion,
     KEYMAKER_RELEASE_CHANNEL: isTaggedRelease ? 'release' : 'development',
     KEYMAKER_COMMIT: resolveBuildId(),
+    KEYMAKER_VERIFY_FETCH: verifyCommands.fetch,
     KEYMAKER_VERIFY_COSIGN: verifyCommands.cosign,
     KEYMAKER_VERIFY_SHA256SUM: verifyCommands.sums,
   },
