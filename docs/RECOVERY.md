@@ -196,7 +196,9 @@ python3 keym.py  decrypt --in backup.keym --out recovered.txt     # v1
 ```
 
 You will be prompted for the password. Add `--key-file mykey.bin` if step 3
-reported one was required. Omit `--out` to print to the terminal.
+reported one was required. Omit `--out` to print to the terminal. Give `--out`
+a new file name: naming the backup itself is refused, so it cannot be replaced by
+its own plaintext.
 
 **Do not pass `--password` on the command line** unless you have a reason to.
 It lands in your shell history and is visible to every other user on the

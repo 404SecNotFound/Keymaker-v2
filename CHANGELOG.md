@@ -34,14 +34,27 @@
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
-- **`keym2.py` no longer overwrites a file it is reading, and an interrupted
-  write no longer damages the output.** `--out` naming `--in`, `--key-file` or
-  `--shares-from` (the same path, a relative or absolute spelling, a symlink or
-  a hard link) is refused before anything is read or written; before, `decrypt
-  --in X --out X` replaced the container with its plaintext. Output is written
-  to a temporary file and moved into place when complete, so a full disk or an
-  interrupt leaves an existing `--out` as it was. The directory of `--out` must
-  now be writable.
+- **`keym2.py` and `keym.py` no longer overwrite a file they are reading, and
+  an interrupted write no longer damages the output.** An `--out` that is the
+  same file as `--in`, `--key-file` or `--shares-from` is refused before
+  anything is read or written, whether it is the same path, a relative or
+  absolute spelling, a symlink or a hard link; so is a standard output
+  redirected to one of those files (`>>`, `<>`) and an `--out` that standard
+  output is redirected to. Before, `decrypt --in X --out X` replaced the
+  container with its plaintext and exited 0. **A pipe from the same file is not detected**
+  (`cat X | keym2.py decrypt --out X`): the script is given no file name to
+  compare. Output is now written to a hidden temporary file beside `--out` and
+  moved into place only when complete, so a full disk, an interrupt, SIGTERM or
+  SIGHUP leaves an existing `--out` as it was and removes the temporary file;
+  SIGKILL or a power cut can still strand one, still readable only by you.
+  Behaviour that changes with this: the directory of `--out` must be writable
+  even when the file is; a nearly full disk needs room for the old file and the
+  new one together; the result is a new file, so other hard links to the old
+  one keep the old bytes and its group, ACLs and extended attributes are the
+  defaults for a new file; a file that cannot be renamed over (a single file
+  that is bind-mounted) is refused with its reason, never written in place. A
+  device such as `/dev/null` is no longer given mode 0600 when the script is run
+  as root, and a write error in `keym.py` prints `error:` instead of a traceback.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB
