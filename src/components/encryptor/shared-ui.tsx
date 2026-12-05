@@ -79,6 +79,13 @@ interface FileSelectorProps {
   icon: React.ReactNode;
   label: string;
   description: string;
+  /**
+   * For a file the page made itself: a way to download it again and a line
+   * saying what depends on that copy. Both are drawn only beside a selected
+   * file.
+   */
+  onDownloadAgain?: (() => void) | undefined;
+  note?: string | undefined;
 }
 
 // Not memoized: callers pass fresh inline callbacks/icon each render, so
@@ -91,6 +98,8 @@ export const FileSelector = ({
   icon,
   label,
   description,
+  onDownloadAgain,
+  note,
 }: FileSelectorProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -148,12 +157,20 @@ export const FileSelector = ({
   return (
     <div>
       {selectedFile ? (
+        <>
         <div className="km-selected-file" data-testid="selected-file" onDrop={handleDrop} onDragOver={handleDragOver}>
           <span className="km-file-icon">{icon}</span>
           <div className="km-file-name"><span title={selectedFile.name}>{selectedFile.name}</span><small>{formatBytes(selectedFile.size)}</small></div>
+          {onDownloadAgain && (
+            <Button type="button" variant="ghost" size="sm" className="km-action" onClick={onDownloadAgain}>Download again</Button>
+          )}
           <Button type="button" variant="ghost" size="sm" className="km-action" onClick={handleContainerClick}>Replace</Button>
           <Button type="button" variant="ghost" size="icon" onClick={onClear} aria-label="Remove file"><X className="h-4 w-4" /></Button>
         </div>
+        {note && (
+          <p data-testid="selected-file-note" className="mt-1.5 text-[0.75rem] leading-snug text-muted-foreground">{note}</p>
+        )}
+        </>
       ) : (
       <div
         className={cn(

@@ -52,6 +52,7 @@ import { InheritancePlan } from "@/components/inheritance-plan";
 import { SelfExtractExport } from "@/components/self-extract-export";
 import { cn } from "@/lib/utils";
 import { PASSWORD_POLICY_HINT } from "@/lib/password-policy";
+import { usesKeyFile } from "@/lib/access-policy";
 import { MAX_PASSWORD_LENGTH, CipherId } from "@/lib/keymaker-crypto";
 import { predictArgon2Ms } from "@/lib/kdf-calibration";
 import { EFF_LARGE_WORDLIST_SIZE } from "@/lib/eff-wordlist";
@@ -61,6 +62,8 @@ import {
   bip39Module,
   formatBytes,
   CIPHER_OPTIONS,
+  KEY_FILE_MISSING_NOTICE,
+  GENERATED_KEY_FILE_NOTE,
   SHARE_PRESETS,
   OFFSCREEN_STYLE,
   QR_MAX_BYTES,
@@ -104,10 +107,10 @@ export function SecretForm({ mode }: { mode: Mode }) {
     handleTextSecretChange, handlePasswordChange, cancelOperation,
     hasSecretsOnScreen, keepOpen, handleInputTypeChange, handleQrImageFiles,
     isImageFile, handleSeedWordsChange, handleFileChange, generatePassword,
-    generatePassphrase, handleCopy, generateKeyFile, hiResQrRef,
+    generatePassphrase, handleCopy, generateKeyFile, keyFileGenerated, downloadKeyFileAgain, hiResQrRef,
     handleDownloadQrCode, decryptedQrHiResRef, handleDownloadDecryptedQr,
     processData, handleUseKeyFileChange, getPasswordStrengthColor,
-    blockedByPasswordPolicy, isProcessButtonDisabled, printPaperVault,
+    blockedByPasswordPolicy, blockedByMissingKeyFile, isProcessButtonDisabled, printPaperVault,
     rehearseFromPaper, downloadContainer, clipboardSecondsLeft,
     clipboardClearPending, clearClipboardNow, lockSecondsLeft, wipeAck,
     wipeNow, backupDiffers, accessRule, formatDetail, verifyDiffers,
@@ -172,6 +175,8 @@ export function SecretForm({ mode }: { mode: Mode }) {
             icon={<KeyRound className="h-5 w-5" />}
             label="Select key file"
             description="Drag & drop or click to select an existing file"
+            onDownloadAgain={mode === "encrypt" && keyFileGenerated ? downloadKeyFileAgain : undefined}
+            note={mode === "encrypt" && keyFileGenerated ? GENERATED_KEY_FILE_NOTE : undefined}
           />
           <div className="flex items-center gap-3">
             <hr className="grow border-t border-border" />
@@ -1350,7 +1355,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                         : cipherChoice === CipherId.CHACHA20_POLY1305
                           ? "ChaCha20-Poly1305"
                           : "AES-256-GCM"}
-                      {useKeyFile && " · key file"}
+                      {usesKeyFile(accessPolicy) && " · key file"}
                       {obscureFilename && " · obscure filename"}
                     </p>
                   </div>
@@ -1981,6 +1986,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
         aria-disabled={isLoading || undefined}
         aria-describedby={[
           mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : null,
+          blockedByMissingKeyFile ? "keyfile-missing" : null,
           failure ? `${mode}-process-error` : null,
         ].filter(Boolean).join(" ") || undefined}
         data-guide="review"
@@ -2053,6 +2059,18 @@ export function SecretForm({ mode }: { mode: Mode }) {
         >
           Encrypt stays disabled until the password meets the minimum policy:
           {' '}{PASSWORD_POLICY_HINT}
+        </p>
+      )}
+
+      {blockedByMissingKeyFile && (
+        <p
+          id="keyfile-missing"
+          role="status"
+          data-testid="keyfile-missing"
+          data-guide="review"
+          className="mt-2 text-center text-[0.75rem] leading-snug text-muted-foreground"
+        >
+          {KEY_FILE_MISSING_NOTICE}
         </p>
       )}
 
