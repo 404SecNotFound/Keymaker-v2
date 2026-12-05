@@ -4547,6 +4547,8 @@ def _selftest() -> int:
             _wmsg = ""
         except KdfMemoryUnavailable as short:
             _wmsg = str(short)
+        except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+            _wmsg = f"raised {type(exc).__name__}"
     check("§6.2 writing: the message says nothing was written and to lower the setting, "
           "and is not the reading message",
           "Nothing was written" in _wmsg and "Lower the memory setting" in _wmsg
@@ -4561,9 +4563,12 @@ def _selftest() -> int:
             _fh.write(b"x")
         _err = io.StringIO()
         with argon2_allocation_fails(MemoryError()), contextlib.redirect_stderr(_err):
-            _status = main(["encrypt", "--in", _src, "--out", _dst, "--password", pw,
-                            "--kdf", "argon2id", "--time-cost", "2", "--memory-kib", "19456",
-                            "--parallelism", "1"])
+            try:
+                _status = main(["encrypt", "--in", _src, "--out", _dst, "--password", pw,
+                                "--kdf", "argon2id", "--time-cost", "2", "--memory-kib", "19456",
+                                "--parallelism", "1"])
+            except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+                _status = f"raised {type(exc).__name__}"
         check("§6.2 writing: the CLI exits 3, says nothing was written, and left no output file",
               _status == 3 and "Nothing was written" in _err.getvalue()
               and not os.path.exists(_dst))

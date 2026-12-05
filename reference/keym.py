@@ -634,6 +634,8 @@ def _selftest() -> int:
             wmsg = ""
         except KdfMemoryUnavailable as short:
             wmsg = str(short)
+        except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+            wmsg = f"raised {type(exc).__name__}"
     finally:
         globals()["hash_secret_raw"] = real_kdf
     ok = ("Nothing was written" in wmsg and "Lower the memory setting" in wmsg
@@ -662,6 +664,8 @@ def _selftest() -> int:
             try:
                 with contextlib.redirect_stderr(err):
                     status = main()
+            except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+                status = f"raised {type(exc).__name__}"
             finally:
                 sys.argv = saved_argv
                 globals()["hash_secret_raw"] = real_kdf
