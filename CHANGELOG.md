@@ -38,9 +38,11 @@
   password is wrong.** A backup may ask for up to 256 MiB to check a password.
   On a phone or in a tab that cannot allocate that much, Keymaker used to give
   the same answer as for a wrong password. It now says the device could not
-  provide the memory and that the password was not tested, and a backup with
-  another way in still opens through it. `keym2.py` and `keym.py` say the same
-  and exit with status 3.
+  provide the memory and that what you entered could not be fully checked
+  there, and a backup with another way in still opens through it. Making a
+  backup with a setting the device cannot run says that nothing was made and to
+  lower the memory setting. `keym2.py` and `keym.py` say the same and exit with
+  status 3, also when the failure is that threads could not be started.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB

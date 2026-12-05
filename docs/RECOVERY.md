@@ -297,11 +297,20 @@ a tool that distinguished them would help an attacker who has your file but
 not your password. It does mean you have to diagnose it yourself.
 
 One failure is not vague, because it is not about your password at all. If the
-script says *"this machine could not provide the … MiB of memory this backup
-needs"* and exits with status 3, the backup asks for more memory than this
-machine could give, and the password was never tried. Nothing is known to be
-wrong with it or with the file. Run the same command on a machine with more
-free memory.
+script says *"this machine could not provide the resources (about … MiB of
+memory)"* and exits with status 3, the backup asks for more memory, or for more
+threads to use it, than this machine could give, so what you supplied could not
+be fully checked here. That does not mean the password is wrong or that the file
+is damaged. Run the same command on a machine with more free memory. If a backup
+has more than one way in, this message is given only when none of them opened
+it, and not when one of them did and the file then failed to open.
+
+The exit status says which kind of failure it was: 0 means it worked, 1 means the
+script refused (a wrong password, a damaged file, a missing input), 2 means the
+command line itself was wrong or the script hit an internal error it has no
+message for, and 3 is the one above. Writing a new backup with `keym2.py` or
+`keym.py` can end in status 3 too, with a message that says nothing was written;
+lower `--memory-kib`, or use another machine.
 
 Work through these in order:
 
