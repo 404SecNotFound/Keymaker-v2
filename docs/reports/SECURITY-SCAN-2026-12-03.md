@@ -2,8 +2,8 @@
 
 A findings register. It records what an automated scan found so the owner can
 decide what to fix and in what order. Two findings, S-01 and S-02, have since
-been fixed in pull requests that were open and not yet merged when this note was
-added on 4 December 2026. Every other finding is unfixed.
+been fixed, and the fixes are merged into `main`. Every other finding is
+unfixed.
 
 **Read this first.** Every finding below was produced by automated review agents
 and then checked by one or two further agents told to refute it. No human has
@@ -54,15 +54,14 @@ Limits that affect how far to trust the result.
 "Earlier records" means `SECURITY-AUDIT.md`, `docs/reports/*.md` and
 `docs/ROADMAP.md`.
 
-| Fix status, as of 4 December 2026 | Count |
+| Fix status | Count |
 |---|---|
-| Fixed in an open pull request, not yet merged (S-01, S-02) | 2 |
+| Fixed and merged into `main` (S-01, S-02) | 2 |
 | Not fixed | 71 |
 | Total | 73 |
 
 The counts above describe the scan result and have not been changed. S-01 is
-fixed by [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331) and S-02 by [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332). Both were open with all 15 CI checks
-passing and were not yet merged into `main` when this was written.
+fixed by pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331) and S-02 by pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), both merged into `main`.
 
 What the scan did not find. No path was reported that lets someone holding only
 a container file read the secret, forge a container that authenticates, or
@@ -82,8 +81,8 @@ places.
 
 | ID | Severity | Status | Run | Location | Finding |
 |---|---|---|---|---|---|
-| [S-01](#s-01) | high / medium | New. Fixed in [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), open | yes | `docs/VERIFYING.md:47` | The documented verification recipe writes server-chosen paths to disk before any signature is checked |
-| [S-02](#s-02) | medium | New. Fixed in [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), open | no | `src/components/encryptor/use-encryptor-state.ts:3548` | "Use key file" can be on with no file selected, so the backup is sealed with the password only while the summary says "key file" |
+| [S-01](#s-01) | high / medium | New. Fixed in [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), merged | yes | `docs/VERIFYING.md:47` | The documented verification recipe writes server-chosen paths to disk before any signature is checked |
+| [S-02](#s-02) | medium | New. Fixed in [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), merged | no | `src/components/encryptor/use-encryptor-state.ts:3548` | "Use key file" can be on with no file selected, so the backup is sealed with the password only while the summary says "key file" |
 | [S-03](#s-03) | medium | New | yes | `scripts/verify-pq-signature.mjs:555` | PQ release verifier does not tie the tarball to the Sigstore-signed manifest, so the SLH-DSA key alone can vouch for a swapped tarball |
 | [S-04](#s-04) | medium | Partly recorded | yes | `src/lib/keym-v2.ts:2633` | Printout check reports genuine strips of a password-and-shares backup as belonging to a different backup |
 | [S-05](#s-05) | medium / low | Partly recorded | yes | `src/components/encryptor/use-encryptor-state.ts:1750` | Switching Text to Seed phrase rewrites the typed secret irreversibly and the rewritten text is what gets sealed |
@@ -164,7 +163,7 @@ places.
 
 - Kind. vulnerability
 - Severity. high / medium
-- Status. New. Fixed in pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), open and not yet merged into `main`.
+- Status. New. Fixed in pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), merged into `main`.
 - Location. `docs/VERIFYING.md:47`
 - Demonstrated by running code. yes
 - Reported by 1 finder(s), checked by 2 verifier(s). All verdicts were "confirmed".
@@ -187,7 +186,7 @@ None found in SECURITY-AUDIT.md, docs/reports or docs/ROADMAP.md.
 
 **Resolution**
 
-Fixed in pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331) (branch `claude/s-01-verify-recipe-paths`, head commit `81c7636`). At the time of this note the pull request is open, all 15 CI checks pass, and it is not yet merged into `main`. The finding was reproduced on unmodified `main` against a local hostile server before fixing. A manifest with a `../../` entry, an absolute path and an unhashed line wrote three files outside `site/`, and the recipe exited 0. The recipe in `docs/VERIFYING.md` now fetches the manifest and bundle, checks the signature, and only then fetches files. Before any fetch the whole manifest must be `<64 hex>  <plain relative path>` lines, entries naming the manifest or its signature are refused, and a NUL byte is refused. The checks and the loop read one snapshot of the manifest, and the fetch branch is reached only when every check reports clean. The loop variable was renamed from `path` to `file`. The step after the recipe now says to run `npm ci` and `verify-manifest.mjs` in the clone and never inside the mirrored folder. The `/verify` page follows the same order. `scripts/verify-recipe-test.mjs` gained 37 hostile or refusal cases, each shown to fail with the relevant part of the fix removed. `scripts/verify-manifest.mjs` was read and left unchanged, because it never uses a manifest path for file I/O. Not verified: macOS, zsh and BSD tools (reasoned only), `cosign verify-blob` itself (cosign is not installed), and Windows (emulated with a curl wrapper).
+Fixed in pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331) (branch `claude/s-01-verify-recipe-paths`, head commit `81c7636`). The pull request is merged into `main`, and all 15 CI checks passed on its head commit before merging. The finding was reproduced on unmodified `main` against a local hostile server before fixing. A manifest with a `../../` entry, an absolute path and an unhashed line wrote three files outside `site/`, and the recipe exited 0. The recipe in `docs/VERIFYING.md` now fetches the manifest and bundle, checks the signature, and only then fetches files. Before any fetch the whole manifest must be `<64 hex>  <plain relative path>` lines, entries naming the manifest or its signature are refused, and a NUL byte is refused. The checks and the loop read one snapshot of the manifest, and the fetch branch is reached only when every check reports clean. The loop variable was renamed from `path` to `file`. The step after the recipe now says to run `npm ci` and `verify-manifest.mjs` in the clone and never inside the mirrored folder. The `/verify` page follows the same order. `scripts/verify-recipe-test.mjs` gained 37 hostile or refusal cases, each shown to fail with the relevant part of the fix removed. `scripts/verify-manifest.mjs` was read and left unchanged, because it never uses a manifest path for file I/O. Not verified: macOS, zsh and BSD tools (reasoned only), `cosign verify-blob` itself (cosign is not installed), and Windows (emulated with a curl wrapper).
 
 ### S-02
 
@@ -195,7 +194,7 @@ Fixed in pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/
 
 - Kind. bug
 - Severity. medium
-- Status. New. Fixed in pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), open and not yet merged into `main`.
+- Status. New. Fixed in pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), merged into `main`.
 - Location. `src/components/encryptor/use-encryptor-state.ts:3548`
 - Demonstrated by running code. no, code reading only
 - Reported by 1 finder(s), checked by 2 verifier(s). All verdicts were "confirmed".
@@ -218,7 +217,7 @@ None found in SECURITY-AUDIT.md, docs/reports or docs/ROADMAP.md.
 
 **Resolution**
 
-Fixed in pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332) (branch `claude/s-02-keyfile-gate`, head commit `bf50f99`). At the time of this note the pull request is open, all 15 CI checks pass, and it is not yet merged into `main`. The scan marked this finding as code reading only. It was later reproduced in Chromium on unmodified `main`, driving the real UI. Encrypt was enabled with the switch on and no file, the summary said key file, the backup opened with the password alone, and the password plus the generated key file failed to open it. The fix has these parts. On Encrypt the generator selects the file it downloads and leaves the switch on. Encrypt is blocked while the switch is on and no key file is chosen, with a sentence saying why, and `processData` refuses the same state. The Effective configuration line reads the access policy. On Decrypt the generator only downloads. A generated key file can be downloaded again while it is selected. The new spec `tests/browser/keyfile-gate.spec.ts` has 12 tests, and each fix part was shown to fail a test when removed. Known limits that remain open: a lost download can still cost a backup, because the generated file is selected whether or not the browser saved it; removing the key file while encryption is running leaves the summary disagreeing with the receipt (the receipt is correct); and the optional Decrypt-side hint from the suggested fix is not implemented.
+Fixed in pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332) (branch `claude/s-02-keyfile-gate`, head commit `bf50f99`). The pull request is merged into `main`, and all 15 CI checks passed on its head commit before merging. The scan marked this finding as code reading only. It was later reproduced in Chromium on unmodified `main`, driving the real UI. Encrypt was enabled with the switch on and no file, the summary said key file, the backup opened with the password alone, and the password plus the generated key file failed to open it. The fix has these parts. On Encrypt the generator selects the file it downloads and leaves the switch on. Encrypt is blocked while the switch is on and no key file is chosen, with a sentence saying why, and `processData` refuses the same state. The Effective configuration line reads the access policy. On Decrypt the generator only downloads. A generated key file can be downloaded again while it is selected. The new spec `tests/browser/keyfile-gate.spec.ts` has 12 tests, and each fix part was shown to fail a test when removed. Known limits that remain open: a lost download can still cost a backup, because the generated file is selected whether or not the browser saved it; removing the key file while encryption is running leaves the summary disagreeing with the receipt (the receipt is correct); and the optional Decrypt-side hint from the suggested fix is not implemented.
 
 ### S-03
 
