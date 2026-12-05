@@ -24,12 +24,21 @@ export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex'
 
 const octalField = (value, width) => `${value.toString(8).padStart(width - 1, '0')}\0`;
 
+/** A numeric field: a number written as GNU tar writes it, or bytes written as given. */
+function putNumber(h, at, width, value) {
+  if (Buffer.isBuffer(value)) value.copy(h, at);
+  else h.write(typeof value === 'string' ? value : octalField(value, width), at, 'latin1');
+}
+
 /**
  * One 512-byte tar header.
  *
  * `magic` is 'gnu' ("ustar  \0"), 'posix' ("ustar\0" "00") or a raw string.
- * `badChecksum` writes a wrong checksum. `size` may be a string, written as
- * given, so a test can put base-256 or non-octal bytes there.
+ * `badChecksum` writes a wrong checksum. `size`, `mode`, `uid`, `gid` and
+ * `mtime` may each be a string or a Buffer, written as given, so a test can
+ * put base-256 or non-octal bytes there. `uname`, `gname`, `devmajor` and
+ * `devminor` are written as text at their offsets, zero by default (what GNU
+ * tar writes with --owner=0 --group=0 --numeric-owner).
  */
 export function tarHeader({
   name = '',
@@ -39,6 +48,13 @@ export function tarHeader({
   magic = 'gnu',
   prefix = '',
   mode = 0o644,
+  uid = 0,
+  gid = 0,
+  mtime = 0,
+  uname = '',
+  gname = '',
+  devmajor = '',
+  devminor = '',
   badChecksum = false,
   tail = null,
 } = {}) {
@@ -46,15 +62,18 @@ export function tarHeader({
   const nameBytes = Buffer.isBuffer(name) ? name : Buffer.from(name, 'utf8');
   if (nameBytes.length > 100) throw new Error('tarHeader: name over 100 bytes, use tarMember');
   nameBytes.copy(h, 0);
-  h.write(octalField(mode, 8), 100, 'latin1');
-  h.write(octalField(0, 8), 108, 'latin1');
-  h.write(octalField(0, 8), 116, 'latin1');
-  if (Buffer.isBuffer(size)) size.copy(h, 124);
-  else h.write(typeof size === 'string' ? size : octalField(size, 12), 124, 'latin1');
-  h.write(octalField(0, 12), 136, 'latin1');
+  putNumber(h, 100, 8, mode);
+  putNumber(h, 108, 8, uid);
+  putNumber(h, 116, 8, gid);
+  putNumber(h, 124, 12, size);
+  putNumber(h, 136, 12, mtime);
   h.write('        ', 148, 'latin1');
   h.write(type, 156, 'latin1');
   h.write(linkname, 157, 'latin1');
+  h.write(uname, 265, 'latin1');
+  h.write(gname, 297, 'latin1');
+  h.write(devmajor, 329, 'latin1');
+  h.write(devminor, 337, 'latin1');
   h.write(magic === 'gnu' ? 'ustar  \0' : magic === 'posix' ? 'ustar\x0000' : magic, 257, 'latin1');
   if (prefix !== '') h.write(prefix, 345, 'latin1');
   if (tail !== null) tail.copy(h, 345);
@@ -78,12 +97,12 @@ export function tarMember(name, data = Buffer.alloc(0), options = {}) {
   let headerName = nameBytes;
   if (nameBytes.length > 100 && options.longName !== false) {
     const longData = Buffer.concat([nameBytes, Buffer.from([0])]);
-    parts.push(tarHeader({ name: '././@LongLink', type: 'L', size: longData.length, mode: 0 }), longData, pad512(longData));
+    parts.push(tarHeader({ name: '././@LongLink', type: 'L', size: longData.length, mode: 0, ...options.longOptions }), longData, pad512(longData));
     headerName = nameBytes.subarray(0, 99);
   }
   const padding = pad512(body);
   if (options.dirtyPad && padding.length > 0) padding[padding.length - 1] = 1;
-  const { dirtyPad, longName, ...headerOptions } = options;
+  const { dirtyPad, longName, longOptions, ...headerOptions } = options;
   parts.push(tarHeader({ ...headerOptions, name: headerName, size: options.size ?? body.length }), body, padding);
   return Buffer.concat(parts);
 }

@@ -20,12 +20,14 @@
  * verifier to refuse it.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
+  MAX_BUNDLE_BYTES,
   MAX_DECOMPRESSED_BYTES,
+  NEVER_LISTED,
   TarballError,
   checkReleaseTarball,
   gunzipStrict,
@@ -71,6 +73,19 @@ function thrownBy(fn) {
   }
 }
 
+/**
+ * What `fn` returns, or the error it threw. A positive control that calls the
+ * reader unguarded would crash the whole file with a traceback if the reader
+ * started refusing a genuine release, and the failure would not name the check.
+ */
+function ran(fn) {
+  try {
+    return fn();
+  } catch (error) {
+    return error;
+  }
+}
+
 /** The binding check of a packed release against `manifest`, with the good defaults. */
 const bind = (tarball, extra = {}) =>
   checkReleaseTarball({ tarball, manifest: MANIFEST, tag: TAG, sigstoreBundle: BUNDLE_BYTES, ...extra });
@@ -89,16 +104,16 @@ function refuses(name, fn, fragment) {
 console.log('Good releases are accepted\n');
 
 const good = packRelease();
-check('the good release is accepted and reports its file count', bind(good) === FILES.size, `got ${thrownBy(() => bind(good))}`);
+check('the good release is accepted and reports its file count', ran(() => bind(good)) === FILES.size, `got ${thrownBy(() => bind(good))}`);
 check('it holds a name over 100 bytes, so the GNU long-name path is exercised', [...FILES.keys()].some((n) => `${ROOT}/${n}`.length > 100));
-check('accepted with no Sigstore bundle given (the --no-sigstore case)', bind(good, { sigstoreBundle: null }) === FILES.size);
-check('accepted without the optional SHA256SUMS.sigstore member', bind(packRelease({ bundle: null })) === FILES.size);
-check('accepted without the optional .nojekyll member', bind(packRelease({ nojekyll: null })) === FILES.size);
-check('accepted with no directory entries', bind(packRelease({ dirs: false })) === FILES.size);
-check('accepted without the 10 KiB record padding', bind(packRelease({ record: false })) === FILES.size);
+check('accepted with no Sigstore bundle given (the --no-sigstore case)', ran(() => bind(good, { sigstoreBundle: null })) === FILES.size);
+check('accepted without the optional SHA256SUMS.sigstore member', ran(() => bind(packRelease({ bundle: null }))) === FILES.size);
+check('accepted without the optional .nojekyll member', ran(() => bind(packRelease({ nojekyll: null }))) === FILES.size);
+check('accepted with no directory entries', ran(() => bind(packRelease({ dirs: false }))) === FILES.size);
+check('accepted without the 10 KiB record padding', ran(() => bind(packRelease({ record: false }))) === FILES.size);
 check(
   'a different SHA256SUMS.sigstore is not compared when no bundle was given',
-  bind(packRelease({ bundle: Buffer.from('other') }), { sigstoreBundle: null }) === FILES.size
+  ran(() => bind(packRelease({ bundle: Buffer.from('other') }), { sigstoreBundle: null })) === FILES.size
 );
 
 // A member written in POSIX ustar form, with a prefix field, is joined and read.
@@ -106,45 +121,146 @@ check(
   const withDir = new Map(FILES).set('dir/f.js', Buffer.from('x\n'));
   const member = tarMember('f.js', Buffer.from('x\n'), { magic: 'posix', prefix: `${ROOT}/dir` });
   const tarball = packRelease({ files: withDir, omit: ['dir/f.js'], raw: [member] });
-  check('a ustar member whose name is split across prefix and name is read as one path', bind(tarball, { manifest: manifestOf(withDir) }) === withDir.size);
+  check('a ustar member whose name is split across prefix and name is read as one path', ran(() => bind(tarball, { manifest: manifestOf(withDir) })) === withDir.size);
 }
 
-// The real thing: GNU tar with the flags of release.yml's Package step.
+// The real thing: GNU tar with the flags of release.yml's Package step. This
+// is the check that matters most: a reader that refuses every genuine release
+// is a failed fix, so what the workflow writes must be accepted, and then the
+// same tree with one hostile change must not.
 {
   const gnu = spawnSync('tar', ['--version'], { encoding: 'utf8' });
   const gzip = spawnSync('gzip', ['--version'], { encoding: 'utf8' });
   if (gnu.status === 0 && /GNU tar/.test(gnu.stdout) && gzip.status === 0) {
     const dir = mkdtempSync(join(tmpdir(), 'release-tarball-'));
-    try {
-      for (const [name, data] of FILES) {
-        mkdirSync(join(dir, ROOT, ...name.split('/').slice(0, -1)), { recursive: true });
-        writeFileSync(join(dir, ROOT, name), data);
+    const top = join(dir, ROOT);
+    const place = (name, data = '') => {
+      mkdirSync(join(top, ...name.split('/').slice(0, -1)), { recursive: true });
+      writeFileSync(join(top, name), data);
+    };
+    // Modes are set outright, so the result does not depend on this machine's umask.
+    const setModes = (fileMode, dirMode, at = top) => {
+      for (const entry of readdirSync(at, { withFileTypes: true })) {
+        const path = join(at, entry.name);
+        if (entry.isDirectory()) {
+          setModes(fileMode, dirMode, path);
+          chmodSync(path, dirMode);
+        } else if (entry.isFile()) {
+          chmodSync(path, fileMode);
+        }
       }
-      writeFileSync(join(dir, ROOT, 'SHA256SUMS'), MANIFEST);
-      writeFileSync(join(dir, ROOT, 'SHA256SUMS.sigstore'), BUNDLE_BYTES);
-      writeFileSync(join(dir, ROOT, '.nojekyll'), '');
-      const packed = spawnSync(
+      chmodSync(at, dirMode);
+    };
+    let serial = 0;
+    const pack = (more = '') => {
+      const out = `real-${serial++}.tar.gz`;
+      const run = spawnSync(
         'sh',
-        [
-          '-c',
-          `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01' -cf - ${ROOT} | gzip -n -9 > ${ROOT}.tar.gz`,
-        ],
+        ['-c', `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01' ${more} -cf - ${ROOT} | gzip -n -9 > ${out}`],
         { cwd: dir, encoding: 'utf8' }
       );
-      check('GNU tar and gzip packed the release with the flags of release.yml', packed.status === 0, packed.stderr);
-      const real = readFileSync(join(dir, `${ROOT}.tar.gz`));
+      if (run.status !== 0) throw new Error(`tar failed: ${run.stderr}`);
+      return readFileSync(join(dir, out));
+    };
+    const caseSensitive = () => {
+      writeFileSync(join(dir, 'probe-a'), '');
+      writeFileSync(join(dir, 'PROBE-A'), '');
+      const both = readdirSync(dir).filter((n) => n.toLowerCase() === 'probe-a').length === 2;
+      rmSync(join(dir, 'probe-a'), { force: true });
+      rmSync(join(dir, 'PROBE-A'), { force: true });
+      return both;
+    };
+    try {
+      for (const [name, data] of FILES) place(name, data);
+      place('SHA256SUMS', MANIFEST);
+      place('SHA256SUMS.sigstore', BUNDLE_BYTES);
+      place('.nojekyll', '');
+      setModes(0o644, 0o755);
+
+      const real = pack();
       const error = thrownBy(() => bind(real));
-      check('the tarball GNU tar wrote is accepted', error === null, String(error));
-      check('and it is not byte-identical to the builder\'s, so the two writers are independent', sha256(real) !== sha256(good));
-      // The same archive with one file changed in place must still be refused.
-      writeFileSync(join(dir, ROOT, 'index.html'), 'changed\n');
-      const repacked = spawnSync(
-        'sh',
-        ['-c', `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01' -cf - ${ROOT} | gzip -n -9 > changed.tar.gz`],
-        { cwd: dir, encoding: 'utf8' }
+      check('GNU tar and gzip packed the release with the flags of release.yml, and it is accepted', error === null, String(error));
+      check("and it is not byte-identical to the builder's, so the two writers are independent", sha256(real) !== sha256(good));
+      check(
+        'the real tarball carries the fields the reader pins: uid, gid, mtime 0, no names, no device numbers',
+        (() => {
+          const raw = gunzipStrict(real);
+          for (let at = 0; at + 512 <= raw.length; ) {
+            const header = raw.subarray(at, at + 512);
+            if (header.every((b) => b === 0)) return true;
+            const field = (from, to) => header.toString('latin1', from, to);
+            if (field(108, 116) !== '0000000\0' || field(116, 124) !== '0000000\0' || field(136, 148) !== '00000000000\0') return false;
+            if (!header.subarray(265, 345).every((b) => b === 0)) return false;
+            at += 512 + Math.ceil(parseInt(field(124, 136), 8) / 512) * 512;
+          }
+          return false;
+        })()
       );
-      check('GNU tar packed the changed release', repacked.status === 0, repacked.stderr);
-      refuses('and the real tarball with one file changed is refused', () => bind(readFileSync(join(dir, 'changed.tar.gz'))), '1 changed');
+
+      // Modes. The workflow does not fix them, so what is bound is only what can hurt.
+      chmodSync(join(top, 'index.html'), 0o755);
+      chmodSync(join(top, 'licenses', 'NOTICE.txt'), 0o600);
+      chmodSync(join(top, 'licenses'), 0o700);
+      const spread = thrownBy(() => bind(pack()));
+      check('a release with some executable, private and read-only modes is accepted (those are not bound)', spread === null, String(spread));
+      setModes(0o664, 0o775);
+      refuses(
+        'a release packed under umask 002 (files 664, directories 775) is refused for its group-write bit',
+        () => bind(pack()),
+        'writable by its group'
+      );
+      const repaired = thrownBy(() => bind(pack('--mode=go-w')));
+      check(
+        'the same umask-002 tree packed with tar --mode=go-w (the remedy for release.yml, not applied there) is accepted',
+        repaired === null,
+        String(repaired)
+      );
+      setModes(0o644, 0o755);
+
+      // Each of these is the same genuine tree with one thing added, and the
+      // thing is something an unpack would turn into more than the manifest lists.
+      const hostile = (name, change, undo, fragment) => {
+        change();
+        try {
+          refuses(`real tar: ${name}`, () => bind(pack()), fragment);
+        } finally {
+          undo();
+        }
+      };
+      hostile('an unlisted empty directory', () => mkdirSync(join(top, 'empty')), () => rmSync(join(top, 'empty'), { recursive: true }), 'lies above no file');
+      hostile('a symbolic link', () => symlinkSync('index.html', join(top, 'link')), () => rmSync(join(top, 'link')), 'only regular files and directories');
+      hostile(
+        'a hard link',
+        () => linkSync(join(top, 'index.html'), join(top, 'hard')),
+        () => rmSync(join(top, 'hard')),
+        'only regular files and directories'
+      );
+      hostile(
+        'a set-user-ID file',
+        () => chmodSync(join(top, 'index.html'), 0o4755),
+        () => chmodSync(join(top, 'index.html'), 0o644),
+        'above the permission bits'
+      );
+      hostile('a file with one byte changed', () => place('index.html', 'changed\n'), () => place('index.html', FILES.get('index.html')), '1 changed');
+      if (caseSensitive()) {
+        hostile('a file whose name differs from a listed one only in case', () => place('INDEX.HTML', 'x'), () => rmSync(join(top, 'INDEX.HTML')), 'one name once case and Unicode form are ignored');
+        hostile(
+          'a directory whose name differs from a listed one only in case',
+          () => place('LICENSES/NOTICE.txt', 'notices\n'),
+          () => rmSync(join(top, 'LICENSES'), { recursive: true }),
+          'one name once case and Unicode form are ignored'
+        );
+      } else {
+        skips++;
+        console.log('  SKIP real tar: the case-collision archives (this file system is case-insensitive)');
+      }
+      hostile('a name with a trailing dot', () => place('x.', 'x'), () => rmSync(join(top, 'x.')), 'ending in a dot or a space');
+      hostile(
+        'a name in decomposed Unicode form (NFD)',
+        () => place('café.html', 'x'),
+        () => rmSync(join(top, 'café.html')),
+        'not in Unicode normalisation form C'
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -333,7 +449,7 @@ const tarOf = (options = {}) => packRelease({ ...options, compress: false });
   refuses('a header whose checksum is wrong', () => bind(gz(flipped)), 'a header checksum is');
   const garbled = Buffer.from(t);
   garbled.fill(0x41, 148, 156);
-  refuses('a checksum field that is not octal', () => bind(gz(garbled)), 'checksum field is not an octal number');
+  refuses('a checksum field that is not octal', () => bind(gz(garbled)), 'checksum field is not');
   refuses('a header with the wrong magic', () => bind(packRelease({ add: [['x', Buffer.from('x'), { magic: 'notustar' }]] })), 'not ustar or GNU tar');
   refuses('an old V7 header with no magic', () => bind(packRelease({ add: [['x', Buffer.from('x'), { magic: '\0\0\0\0\0\0\0\0' }]] })), 'not ustar or GNU tar');
   refuses(
@@ -351,7 +467,7 @@ const tarOf = (options = {}) => packRelease({ ...options, compress: false });
     () => bind(packRelease({ add: [['x', Buffer.from('hello'), { size: Buffer.from([0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5]) }]] })),
     'base-256 form'
   );
-  refuses('a size that is not octal', () => bind(packRelease({ add: [['x', Buffer.from('hello'), { size: '0000000abcd\0' }]] })), 'size field is not an octal number');
+  refuses('a size that is not octal', () => bind(packRelease({ add: [['x', Buffer.from('hello'), { size: '0000000abcd\0' }]] })), 'size field is not');
   refuses('a size that runs past the archive', () => bind(packRelease({ add: [['x', Buffer.from('hello'), { size: '77777777777\0' }]] })), 'ends inside a member');
   refuses('non-zero padding after a member', () => bind(packRelease({ add: [['x', Buffer.from('hello'), { dirtyPad: true }]] })), 'padding after a member is not zero');
   refuses('an archive with no end marker', () => bind(packRelease({ blocks: 0 })), 'no end-of-archive marker');
@@ -364,7 +480,7 @@ const tarOf = (options = {}) => packRelease({ ...options, compress: false });
     () => bind(gz(Buffer.concat([tarOf(), tarOf({ tag: 'v9.9.8' })]))),
     'bytes other than zeros follow'
   );
-  check('zero padding after the end marker is accepted (the 10 KiB record)', bind(packRelease({ record: true })) === FILES.size);
+  check('zero padding after the end marker is accepted (the 10 KiB record)', ran(() => bind(packRelease({ record: true }))) === FILES.size);
   check('readTar returns files and directories apart', (() => {
     const members = readTar(tarOf());
     return members.some((m) => m.dir && m.path === ROOT) && members.some((m) => !m.dir && m.path === `${ROOT}/index.html`);
@@ -440,6 +556,403 @@ refuses(
   () => checkReleaseTarball({ tarball: good, manifest: Buffer.from(`${h}  index.html`), tag: TAG }),
   'does not end with a line feed'
 );
+
+// ---- Directories ----
+
+console.log('\nDirectories: the top one and those above a file, and no others\n');
+
+const dirAt = (name, options) => tarDir(`${ROOT}/${name}`, options);
+refuses('an empty directory at the top level', () => bind(packRelease({ rawEnd: [dirAt('empty')] })), 'the directory "empty" lies above no file');
+refuses('an empty directory below a real one', () => bind(packRelease({ rawEnd: [dirAt('licenses/empty')] })), '"licenses/empty" lies above no file');
+refuses('a directory named like a repository, .git', () => bind(packRelease({ rawEnd: [dirAt('.git')] })), 'the directory ".git" lies above no file');
+refuses('a directory that no listed file lies under, though a sibling path is listed', () => bind(packRelease({ rawEnd: [dirAt('_next/static/other')] })), 'lies above no file');
+refuses('a directory named like the packed .nojekyll file', () => bind(packRelease({ rawEnd: [dirAt('.nojekyll')] })), 'occurs twice');
+refuses('a directory named like the packed SHA256SUMS.sigstore file', () => bind(packRelease({ rawEnd: [dirAt('SHA256SUMS.sigstore')] })), 'occurs twice');
+refuses(
+  'a directory above only an unlisted file: the file is what is refused',
+  () => bind(packRelease({ add: [['evil/x.js', Buffer.from('x')]] })),
+  '1 unlisted (first "evil/x.js")'
+);
+refuses(
+  'a chain of directories with no file at the bottom',
+  () => bind(packRelease({ rawEnd: [dirAt('a'), dirAt('a/b')] })),
+  'lies above no file'
+);
+check('the top directory alone is not an unlisted directory', ran(() => bind(packRelease({ dirs: false }))) === FILES.size);
+check('every directory above a listed file is accepted, however deep', ran(() => bind(packRelease())) === FILES.size);
+check(
+  'a directory entry that comes after the files inside it is accepted',
+  ran(() => bind(packRelease({ dirs: false, rawEnd: [dirAt('licenses')] }))) === FILES.size
+);
+
+// ---- Names that collide ----
+
+console.log('\nNames that would unpack onto one another\n');
+
+const ONE_NAME = 'are one name once case and Unicode form are ignored';
+const X = Buffer.from('x');
+const extra = (name) => () => bind(packRelease({ add: [[name, X]] }));
+const extras = (...names) => () => bind(packRelease({ add: names.map((name) => [name, X]) }));
+refuses('a file that differs from a listed file only in case', extra('INDEX.HTML'), ONE_NAME);
+refuses('a file whose directory differs in case from a real one', extra('Licenses/other.txt'), ONE_NAME);
+refuses('a deep path that differs only in the case of a middle directory', extra('_next/Static/chunks/x.js'), ONE_NAME);
+refuses('a directory entry that differs in case from a file', () => bind(packRelease({ rawEnd: [dirAt('INDEX.html')] })), ONE_NAME);
+refuses('a directory entry that differs in case from a directory', () => bind(packRelease({ rawEnd: [dirAt('LICENSES')] })), ONE_NAME);
+refuses('a ligature that folds onto letters (U+FB01 and "fi")', extras('file.js', 'ﬁle.js'), ONE_NAME);
+refuses('fullwidth letters that fold onto ASCII', extras('file.js', 'ｆｉｌｅ.js'), ONE_NAME);
+refuses('a sharp s that case-folds onto "ss"', extras('strasse.js', 'straße.js'), ONE_NAME);
+refuses('a dotless i that upper-cases onto I and so onto i', extras('i.js', 'ı.js'), ONE_NAME);
+refuses('a Greek final sigma against the ordinary one', extras('σ.js', 'ς.js'), ONE_NAME);
+refuses(
+  'a precomposed and a decomposed e-acute: the decomposed one is not NFC',
+  extras('café.js', 'café.js'),
+  'is not in Unicode normalisation form C'
+);
+refuses('a name that is not NFC on its own (the Kelvin sign, which normalises to K)', extra('K.js'), 'is not in Unicode normalisation form C');
+refuses('a name that is not NFC on its own (a decomposed Angstrom, A and a ring)', extra('Å.js'), 'is not in Unicode normalisation form C');
+{
+  const accepted = new Map(FILES);
+  for (const name of ['café.js', 'a b.js', 'console.js', 'com10.js', 'aux1.js', 'My.File.js', '.well-known/x', 'dir.name/x', 'über/été.js']) {
+    accepted.set(name, Buffer.from(`${name}\n`));
+  }
+  check(
+    'plain names are accepted: NFC accents, inner spaces and dots, near-misses of device names',
+    ran(() => bind(packRelease({ files: accepted }), { manifest: manifestOf(accepted) })) === accepted.size
+  );
+}
+
+// ---- Names that mean something else somewhere else ----
+
+console.log('\nNames that mean something else on another system\n');
+
+for (const name of ['a.', 'a ', 'dir./x', 'index.html.', 'dir /x']) {
+  refuses(`a part ending in a dot or a space: ${JSON.stringify(name)}`, extra(name), 'a part ending in a dot or a space');
+}
+for (const device of ['CON', 'con', 'PRN', 'AUX', 'NUL', 'COM1', 'com9', 'LPT1', 'lpt9', 'Con.txt', 'aux.tar.gz', 'COM¹', 'LPT².js', 'dir/NUL/x']) {
+  refuses(`device name ${JSON.stringify(device)}`, extra(device), 'a Windows device name');
+}
+for (const ch of [':', '<', '>', '"', '|', '?', '*']) {
+  refuses(`reserved character ${JSON.stringify(ch)}`, extra(`a${ch}b`), 'a character Windows reserves');
+}
+refuses('an alternate data stream name', extra('index.html:evil'), 'a character Windows reserves');
+refuses('a zero-width space (U+200B)', extra('a​b.js'), 'a format or separator character');
+refuses('a right-to-left override (U+202E)', extra('a‮b.js'), 'a format or separator character');
+refuses('a byte order mark inside a name (U+FEFF)', extra('a﻿b.js'), 'a format or separator character');
+refuses('a left-to-right isolate (U+2066)', extra('a⁦b.js'), 'a format or separator character');
+refuses('a line separator (U+2028)', extra('a b.js'), 'a format or separator character');
+refuses('a paragraph separator (U+2029)', extra('a b.js'), 'a format or separator character');
+refuses('a DEL character', extra('a\u007fb.js'), 'has a control character');
+
+// ---- The manifest's own names ----
+
+console.log('\nThe manifest is held to the same names\n');
+
+function entry0(name) {
+  return `${sha256('x')}  ${name}\n`;
+}
+for (const [name, text, fragment] of [
+  ['two names that differ only in case', entry0('a.js') + entry0('A.js'), 'SHA256SUMS line 2: '],
+  ['a file and a directory that differ in case', entry0('a') + entry0('A/b'), 'SHA256SUMS line 2: '],
+  ['a ligature name and its letters', entry0('file.js') + entry0('ﬁle.js'), ONE_NAME],
+  ['a file that is also a parent, parent first', entry0('a') + entry0('a/b'), 'is both a file and the parent of'],
+  ['a file that is also a parent, parent last', entry0('a/b') + entry0('a'), 'is both a file and the parent of'],
+  ['a name not in NFC', entry0('café.js'), 'is not in Unicode normalisation form C'],
+  ['a trailing dot', entry0('a.'), 'a part ending in a dot or a space'],
+  ['a trailing space', entry0('a '), 'a part ending in a dot or a space'],
+  ['a Windows device name', entry0('dir/NUL.txt'), 'a Windows device name'],
+  ['a reserved character', entry0('a:b'), 'a character Windows reserves'],
+  ['a zero-width character', entry0('a​b'), 'a format or separator character'],
+  ['SHA256SUMS.sigstore.json', entry0('index.html') + entry0('SHA256SUMS.sigstore.json'), 'which is never listed'],
+]) {
+  refuses(`manifest refused: ${name}`, () => parseManifestStrict(Buffer.from(text)), fragment);
+}
+check(
+  'the manifest check names the line when names collide',
+  (() => {
+    const error = thrownBy(() => parseManifestStrict(Buffer.from(entry0('a.js') + entry0('b.js') + entry0('B.JS'))));
+    return error instanceof TarballError && error.message.startsWith('SHA256SUMS line 3: ');
+  })()
+);
+refuses(
+  'a collision between the manifest names is reported through the full check, before the tarball is read',
+  () => checkReleaseTarball({ tarball: Buffer.from('not even gzip'), manifest: Buffer.from(entry0('a.js') + entry0('A.js')), tag: TAG }),
+  'SHA256SUMS line 2: '
+);
+refuses(
+  'a tarball may not hold SHA256SUMS.sigstore.json either, listed or not',
+  () => bind(packRelease({ add: [['SHA256SUMS.sigstore.json', Buffer.from('{}')]] })),
+  '1 unlisted (first "SHA256SUMS.sigstore.json")'
+);
+
+// ---- Metadata ----
+
+console.log('\nOwner, time and mode\n');
+
+// A listed file packed with one header field changed, so the only thing wrong is the field.
+const listedWith = (options) => () => {
+  const files = new Map(FILES).set('x.js', X);
+  return bind(packRelease({ files, omit: ['x.js'], add: [['x.js', X, options]] }), { manifest: manifestOf(files) });
+};
+// The directory `licenses`, which holds a listed file, with one header field changed.
+const dirWith = (options) => () => bind(packRelease({ dirs: false, raw: [tarDir(ROOT), dirAt('licenses', options)] }));
+check('the control for the next checks: a listed file added by hand is accepted', thrownBy(listedWith({})) === null, String(thrownBy(listedWith({}))));
+for (const [mode, label] of [
+  [0o644, 'rw-r--r--'],
+  [0o755, 'rwxr-xr-x'],
+  [0o600, 'rw-------'],
+  [0o400, 'r--------'],
+  [0o444, 'r--r--r--'],
+  [0o700, 'rwx------'],
+  [0o640, 'rw-r-----'],
+  [0o705, 'rwx---r-x'],
+]) {
+  check(`file mode ${mode.toString(8)} (${label}) is accepted`, thrownBy(listedWith({ mode })) === null, String(thrownBy(listedWith({ mode }))));
+}
+for (const [mode, fragment, label] of [
+  [0o664, 'writable by its group', 'group write'],
+  [0o646, 'writable by its group or by others', 'other write'],
+  [0o666, 'writable by its group or by others', 'world write'],
+  [0o620, 'writable by its group', 'group write only'],
+  [0o602, 'writable by its group or by others', 'other write only'],
+  [0o4755, 'above the permission bits', 'set-user-ID'],
+  [0o2755, 'above the permission bits', 'set-group-ID'],
+  [0o1755, 'above the permission bits', 'sticky'],
+  [0o4644, 'above the permission bits', 'set-user-ID on a 644 file'],
+  [0o10644, 'above the permission bits', 'a bit above the set-ID bits (0o10000)'],
+  [0o0, 'its owner cannot read', 'mode 0'],
+  [0o200, 'its owner cannot read', 'write-only'],
+  [0o044, 'its owner cannot read', 'group and other read, none for the owner'],
+  [0o100, 'its owner cannot read', 'execute-only'],
+  [0o777, 'writable by its group or by others', 'mode 777'],
+]) {
+  refuses(`file mode ${mode.toString(8)} (${label})`, listedWith({ mode }), fragment);
+}
+for (const mode of [0o755, 0o700, 0o500, 0o555, 0o750, 0o705]) {
+  check(`directory mode ${mode.toString(8)} is accepted`, thrownBy(dirWith({ mode })) === null, String(thrownBy(dirWith({ mode }))));
+}
+for (const [mode, fragment, label] of [
+  [0o775, 'writable by its group', 'group write'],
+  [0o757, 'writable by its group or by others', 'other write'],
+  [0o4755, 'above the permission bits', 'set-user-ID'],
+  [0o2755, 'above the permission bits', 'set-group-ID'],
+  [0o1777, 'above the permission bits', 'sticky and world-writable (/tmp)'],
+  [0o644, 'cannot read and enter', 'no search bit'],
+  [0o444, 'cannot read and enter', 'read only'],
+  [0o455, 'cannot read and enter', 'no owner read'],
+  [0o055, 'cannot read and enter', 'owner has nothing'],
+  [0o0, 'cannot read and enter', 'mode 0'],
+  [0o300, 'cannot read and enter', 'owner write and search but not read'],
+  [0o600, 'cannot read and enter', 'owner read and write but not search'],
+]) {
+  refuses(`directory mode ${mode.toString(8)} (${label})`, dirWith({ mode }), fragment);
+}
+refuses('the top directory with a bad mode', () => bind(packRelease({ dirs: false, raw: [tarDir(ROOT, { mode: 0o777 })] })), 'writable by its group or by others');
+refuses('a mode that is not octal digits', listedWith({ mode: '00000x4\0' }), 'mode field is not 7 octal digits and a NUL');
+refuses('a mode ended by a space instead of a NUL', listedWith({ mode: '0000644 ' }), 'mode field is not 7 octal digits and a NUL');
+refuses('a mode with leading spaces', listedWith({ mode: '  644\0\0\0' }), 'mode field is not 7 octal digits and a NUL');
+refuses('a mode of six digits and two NULs', listedWith({ mode: '000644\0\0' }), 'mode field is not 7 octal digits and a NUL');
+refuses('a base-256 mode', listedWith({ mode: Buffer.from([0x80, 0, 0, 0, 0, 0x01, 0xa4, 0]) }), 'base-256 form');
+refuses('an owner uid of 1000', listedWith({ uid: 1000 }), 'owner uid other than 0');
+refuses('an owner gid of 1000', listedWith({ gid: 1000 }), 'owner gid other than 0');
+refuses('an owner uid that is not octal', listedWith({ uid: '000x000\0' }), 'uid field is not 7 octal digits and a NUL');
+refuses('a base-256 uid', listedWith({ uid: Buffer.from([0x80, 0, 0, 0, 0, 0, 0, 1]) }), 'base-256 form');
+refuses('a gid ended by a space', listedWith({ gid: '0000000 ' }), 'gid field is not 7 octal digits and a NUL');
+refuses('a modification time of one second', listedWith({ mtime: 1 }), 'modification time other than 0');
+refuses('a modification time in 2026', listedWith({ mtime: 1796000000 }), 'modification time other than 0');
+refuses('a modification time that is not octal', listedWith({ mtime: '0000000000z\0' }), 'mtime field is not 11 octal digits and a NUL');
+refuses('a modification time ended by a space', listedWith({ mtime: '00000000000 ' }), 'mtime field is not 11 octal digits and a NUL');
+refuses('a user name', listedWith({ uname: 'root' }), 'carries a user or group name');
+refuses('a group name', listedWith({ gname: 'staff' }), 'carries a user or group name');
+refuses('device major numbers written as zero digits', listedWith({ devmajor: '0000000\0' }), 'carries device numbers');
+refuses('a device minor number', listedWith({ devminor: '0000001\0' }), 'carries device numbers');
+refuses('a size with the field ended by a space', listedWith({ size: '00000000001 ' }), 'size field is not 11 octal digits and a NUL');
+refuses('a size with leading spaces', listedWith({ size: '          1\0' }), 'size field is not 11 octal digits and a NUL');
+refuses('a directory with an owner uid of 1000', () => bind(packRelease({ dirs: false, raw: [tarDir(ROOT, { uid: 1000 })] })), 'owner uid other than 0');
+refuses('a directory with a modification time', () => bind(packRelease({ dirs: false, raw: [tarDir(ROOT, { mtime: 5 })] })), 'modification time other than 0');
+{
+  const longName = `${'d'.repeat(120)}/x.js`;
+  const longFiles = new Map(FILES).set(longName, X);
+  const longWith = (longOptions) => () =>
+    bind(packRelease({ files: longFiles, omit: [longName], add: [[longName, X, { longOptions }]] }), { manifest: manifestOf(longFiles) });
+  check('the control for the long-name checks: a listed long name is accepted', thrownBy(longWith({})) === null, String(thrownBy(longWith({}))));
+  refuses('a long-name header with an owner uid of 1000', longWith({ uid: 1000 }), 'owner uid other than 0');
+  refuses('a long-name header with a user name', longWith({ uname: 'root' }), 'carries a user or group name');
+  refuses('a long-name header with a modification time', longWith({ mtime: 9 }), 'modification time other than 0');
+  check('the long-name header is not bound to a mode, only to owner, time and names', thrownBy(longWith({ mode: 0o777 })) === null, String(thrownBy(longWith({ mode: 0o777 }))));
+}
+
+// ---- The text fields and the reserved bytes ----
+
+console.log('\nText fields and reserved bytes\n');
+
+refuses(
+  'a name field with bytes after its terminating NUL',
+  () => bind(packRelease({ raw: [tarMember(Buffer.concat([Buffer.from(`${ROOT}/a\0`), Buffer.from('junk')]), X)] })),
+  'name field has bytes after its terminator'
+);
+refuses(
+  'a ustar prefix field with bytes after its terminating NUL',
+  () => bind(packRelease({ add: [['x', X, { magic: 'posix', tail: Buffer.from(`${ROOT}\0junk`) }]] })),
+  'prefix field has bytes after its terminator'
+);
+{
+  // The checksum is summed with its own eight bytes read as spaces, so the
+  // byte after the NUL does not change the sum and only the form check sees it.
+  const headerPatched = (patch) => {
+    const t = Buffer.from(packRelease({ compress: false }));
+    patch(t);
+    return gz(t);
+  };
+  refuses('a checksum field whose last byte is not a space', () => bind(headerPatched((t) => { t[155] = 0x58; })), 'checksum field is not 6 octal digits, a NUL and a space');
+  refuses('a checksum field whose last byte is a NUL', () => bind(headerPatched((t) => { t[155] = 0; })), 'checksum field is not 6 octal digits, a NUL and a space');
+  refuses(
+    'a checksum field written space then NUL',
+    () => bind(headerPatched((t) => { t[154] = 0x20; t[155] = 0; })),
+    'checksum field is not 6 octal digits, a NUL and a space'
+  );
+  check('the control for those three: an unpatched header is accepted', ran(() => bind(headerPatched(() => {}))) === FILES.size);
+}
+refuses(
+  'a file made the name of a directory that already has files under it (no directory entries written)',
+  () => bind(packRelease({ dirs: false, add: [['licenses', X]] })),
+  '"licenses" is both a file and the parent of'
+);
+refuses('a link name on a directory', () => bind(packRelease({ raw: [tarDir(`${ROOT}/d`, { linkname: 'x' })] })), 'has a link name');
+refuses('a typeflag that is a digit other than 0 or 5 (7, contiguous)', () => bind(packRelease({ add: [['x', X, { type: '7' }]] })), 'only regular files and directories');
+refuses(
+  'a GNU header with a byte in the reserved area at offset 500',
+  () => bind(packRelease({ add: [['x', X, { tail: Buffer.concat([Buffer.alloc(155), Buffer.from([7])]) }]] })),
+  'uses its extended fields'
+);
+refuses(
+  'a long name of one byte (no name, only the NUL)',
+  () => bind(packRelease({ raw: [Buffer.concat([tarHeader({ name: '././@LongLink', type: 'L', size: 1, mode: 0 }), Buffer.alloc(512)])] })),
+  'a GNU long-name header of 1 bytes'
+);
+refuses(
+  'a long name of 4097 bytes',
+  () => bind(packRelease({ raw: [Buffer.concat([tarHeader({ name: '././@LongLink', type: 'L', size: 4097, mode: 0 }), Buffer.alloc(4608)])] })),
+  'a GNU long-name header of 4097 bytes'
+);
+check(
+  'a long name of exactly 4096 bytes is read (and then refused for what it names, not for its size)',
+  (() => {
+    const name = `${ROOT}/${'a/'.repeat(2039)}x`;
+    const bytes = Buffer.concat([Buffer.from(name), Buffer.from([0])]);
+    const long = tarHeader({ name: '././@LongLink', type: 'L', size: bytes.length, mode: 0 });
+    const body = Buffer.alloc((512 - (bytes.length % 512)) % 512);
+    const member = Buffer.concat([tarHeader({ name: name.slice(0, 99), size: 1 }), X, Buffer.alloc(511)]);
+    const error = thrownBy(() => bind(packRelease({ raw: [Buffer.concat([long, bytes, body, member])] })));
+    return bytes.length === 4096 && error instanceof TarballError && error.message.includes('1 unlisted');
+  })()
+);
+
+// ---- The embedded Sigstore bundle ----
+
+console.log('\nThe packed SHA256SUMS.sigstore is size-limited, and not otherwise checked\n');
+
+{
+  const atLimit = Buffer.alloc(MAX_BUNDLE_BYTES, 0x61);
+  const overLimit = Buffer.alloc(MAX_BUNDLE_BYTES + 1, 0x61);
+  check('the limit is 64 KiB', MAX_BUNDLE_BYTES === 64 * 1024);
+  check('a bundle of exactly the limit is accepted with no bundle given (--no-sigstore)', ran(() => bind(packRelease({ bundle: atLimit }), { sigstoreBundle: null })) === FILES.size);
+  check('and with the same bytes given as the bundle', ran(() => bind(packRelease({ bundle: atLimit }), { sigstoreBundle: atLimit })) === FILES.size);
+  refuses('a bundle one byte over the limit, with no bundle given', () => bind(packRelease({ bundle: overLimit }), { sigstoreBundle: null }), 'is 65537 bytes, over the 65536 allowed');
+  refuses('a bundle one byte over the limit, even when it is the bundle given', () => bind(packRelease({ bundle: overLimit }), { sigstoreBundle: overLimit }), 'over the 65536 allowed');
+  refuses('a 10 MiB bundle', () => bind(packRelease({ bundle: Buffer.alloc(10 * 1024 * 1024, 0x61) }), { sigstoreBundle: null }), 'over the 65536 allowed');
+  check(
+    'without Sigstore the packed bundle is any bytes within the limit (the limit of the guarantee, stated in the design text)',
+    ran(() => bind(packRelease({ bundle: Buffer.from([0x6e, 0x6f, 0x74, 0x20, 0x6a, 0x73, 0x6f, 0x6e, 0x00, 0xff]) }), { sigstoreBundle: null })) === FILES.size
+  );
+  refuses(
+    'with Sigstore, a bundle that differs by one byte from the given one is still refused',
+    () => bind(packRelease({ bundle: Buffer.concat([BUNDLE_BYTES, Buffer.from(' ')]) })),
+    'is not the given Sigstore bundle'
+  );
+}
+
+// ---- Hostile size: deep and wide archives ----
+
+console.log('\nA deep or a wide archive costs time in proportion to its size\n');
+
+{
+  // The first version checked every name against the set of files once per
+  // ancestor, which is quadratic in depth. The archives here are small enough
+  // to build in a moment and large enough that such a check would show.
+  const timed = (fn) => {
+    const start = process.hrtime.bigint();
+    let result = null;
+    let error = null;
+    try {
+      result = fn();
+    } catch (e) {
+      error = e;
+    }
+    return { result, error, ms: Number(process.hrtime.bigint() - start) / 1e6 };
+  };
+  const LIMIT_MS = 20000;
+  const refusedWith = (run, fragment) => run.error instanceof TarballError && run.error.message.includes(fragment) && run.ms < LIMIT_MS;
+
+  const deepDir = Array.from({ length: 1900 }, () => 'a').join('/');
+  const deepFiles = new Map(FILES);
+  for (let i = 0; i < 1200; i++) deepFiles.set(`${deepDir}/f${String(i).padStart(4, '0')}.js`, Buffer.from(`${i}\n`));
+  const deepManifest = manifestOf(deepFiles);
+  const deepTarball = packRelease({ files: deepFiles, manifest: deepManifest, dirs: false });
+  const deep = timed(() => bind(deepTarball, { manifest: deepManifest }));
+  check(`a path of 1900 parts under 1200 files is accepted when listed (${deep.ms.toFixed(0)} ms)`, deep.error === null && deep.result === deepFiles.size, String(deep.error));
+  check(`and that took under ${LIMIT_MS / 1000} s`, deep.ms < LIMIT_MS, `${deep.ms.toFixed(0)} ms`);
+
+  const parent = timed(() =>
+    bind(packRelease({ files: deepFiles, manifest: deepManifest, dirs: false, add: [[`${deepDir}/f0000.js/x`, X]] }), { manifest: deepManifest })
+  );
+  check(`a file made the parent of another at the bottom of the deep path is refused, within the bound (${parent.ms.toFixed(0)} ms)`, refusedWith(parent, 'is both a file and the parent of'), String(parent.error));
+
+  const collide = timed(() =>
+    bind(packRelease({ files: deepFiles, manifest: deepManifest, dirs: false, add: [[`${deepDir.slice(0, -1)}A/f0000.js`, X]] }), { manifest: deepManifest })
+  );
+  check(`a case collision at the last directory of the deep path is found, within the bound (${collide.ms.toFixed(0)} ms)`, refusedWith(collide, ONE_NAME), String(collide.error));
+
+  const wideFiles = new Map(FILES);
+  for (let i = 0; i < 20000; i++) wideFiles.set(`wide/f${String(i).padStart(6, '0')}.js`, Buffer.from(`${i}`));
+  const wideManifest = manifestOf(wideFiles);
+  const wideTarball = packRelease({ files: wideFiles, manifest: wideManifest });
+  const wide = timed(() => bind(wideTarball, { manifest: wideManifest }));
+  check(`20000 files in one directory are accepted when listed (${wide.ms.toFixed(0)} ms)`, wide.error === null && wide.result === wideFiles.size, String(wide.error));
+  check(`and that took under ${LIMIT_MS / 1000} s`, wide.ms < LIMIT_MS, `${wide.ms.toFixed(0)} ms`);
+  const wideRefused = timed(() => bind(packRelease({ files: wideFiles, manifest: wideManifest, add: [['wide/F000019.JS', X]] }), { manifest: wideManifest }));
+  check(`a case collision among 20000 names is found (${wideRefused.ms.toFixed(0)} ms)`, refusedWith(wideRefused, ONE_NAME), String(wideRefused.error));
+
+  const manyDirs = new Map(FILES);
+  for (let i = 0; i < 4000; i++) manyDirs.set(`d${i}/e/f.js`, Buffer.from(`${i}`));
+  const manyManifest = manifestOf(manyDirs);
+  const many = timed(() => bind(packRelease({ files: manyDirs, manifest: manyManifest }), { manifest: manyManifest }));
+  check(`4000 directories of two levels are accepted when listed (${many.ms.toFixed(0)} ms)`, many.error === null && many.result === manyDirs.size && many.ms < LIMIT_MS, String(many.error));
+
+  const listing = [...wideFiles.keys()].sort().map((n) => `${sha256(wideFiles.get(n))}  ${n}\n`).join('');
+  const manifestRun = timed(() => parseManifestStrict(Buffer.from(`${listing}${entry0('wide/F000019.JS')}`)));
+  check(`a manifest of 20000 names with a case collision at the end is refused (${manifestRun.ms.toFixed(0)} ms)`, refusedWith(manifestRun, ONE_NAME), String(manifestRun.error));
+}
+
+// ---- The names the manifest never lists ----
+
+console.log('\nThe reader and scripts/build-manifest.mjs leave out the same names\n');
+
+{
+  // Two lists, in two files, that have to say the same thing: the names the
+  // builder leaves out of SHA256SUMS and the names the reader refuses in it.
+  const source = readFileSync(new URL('./build-manifest.mjs', import.meta.url), 'utf8');
+  const setOf = (name) => {
+    const m = new RegExp(`const ${name} = new Set\\(\\[([^\\]]*)\\]\\)`).exec(source);
+    return m === null ? null : [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
+  };
+  const builder = [...(setOf('SELF') ?? []), ...(setOf('DEPLOY_CONTROL') ?? [])].sort();
+  check('both lists were found in build-manifest.mjs', setOf('SELF') !== null && setOf('DEPLOY_CONTROL') !== null);
+  check(
+    `the builder leaves out ${JSON.stringify(builder)} and the reader refuses exactly those`,
+    JSON.stringify(builder) === JSON.stringify([...NEVER_LISTED].sort()),
+    `reader: ${JSON.stringify([...NEVER_LISTED].sort())}`
+  );
+}
 
 console.log('');
 if (skips) console.log(`${skips} check(s) SKIPPED.`);

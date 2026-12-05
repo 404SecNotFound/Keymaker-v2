@@ -21,11 +21,17 @@
  *    `keymaker-<tag>/`, with every header checksum correct and nothing after
  *    the end-of-archive marker but zeros;
  *  - the member SHA256SUMS is byte-identical to the given SHA256SUMS;
- *  - the other files are exactly the files the manifest lists, each with its
- *    listed SHA-256: none unlisted, none missing, none changed;
- *  - only SHA256SUMS.sigstore (identical to the given bundle, when one was
- *    given) and an empty .nojekyll may be packed without being listed, because
- *    release.yml packs `out/` after it signs.
+ *  - the other regular files are exactly the files the manifest lists, each
+ *    with its listed SHA-256: none unlisted, none missing, none changed;
+ *  - only SHA256SUMS.sigstore (at most MAX_BUNDLE_BYTES, and identical to the
+ *    given bundle when one was given) and an empty .nojekyll may be packed
+ *    without being listed, because release.yml packs `out/` after it signs;
+ *  - a directory is allowed only above a regular file, so unpacking cannot
+ *    create anything the manifest does not describe, and no two names collide
+ *    once case and Unicode form are ignored, so unpacking cannot put one
+ *    member on another on a case-insensitive or normalising file system;
+ *  - the metadata is what release.yml writes (uid, gid, mtime, names), and the
+ *    mode cannot carry a set-ID, sticky, group-write or other-write bit.
  *
  * It fails closed. A link, a device node, a pax header, a name that repeats,
  * a path form the manifest cannot match, a sparse or base-256 header, trailing
@@ -42,11 +48,20 @@ export const MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024;
 /** Longest GNU long name accepted. The path limit on common systems. */
 const MAX_LONG_NAME = 4096;
 
+/** Largest SHA256SUMS.sigstore that may be packed. A real bundle is a few KiB. */
+export const MAX_BUNDLE_BYTES = 64 * 1024;
+
 /** Names packed beside the manifest's files without being listed in it. */
 export const MANIFEST_NAME = 'SHA256SUMS';
 export const BUNDLE_NAME = 'SHA256SUMS.sigstore';
 export const DEPLOY_CONTROL_NAME = '.nojekyll';
-const NEVER_LISTED = new Set([MANIFEST_NAME, BUNDLE_NAME, DEPLOY_CONTROL_NAME]);
+const PACKED_UNLISTED = new Set([MANIFEST_NAME, BUNDLE_NAME, DEPLOY_CONTROL_NAME]);
+/**
+ * Names the manifest never lists: the same four scripts/build-manifest.mjs
+ * leaves out. The last is not a name the tarball may hold, since nothing
+ * writes it today and a release that packed it would carry an unlisted file.
+ */
+export const NEVER_LISTED = new Set([...PACKED_UNLISTED, 'SHA256SUMS.sigstore.json']);
 
 /** The tarball is not the tarball of the manifest, or cannot be read strictly. */
 export class TarballError extends Error {}
@@ -128,16 +143,97 @@ export function gunzipStrict(bytes, maxBytes = MAX_DECOMPRESSED_BYTES) {
  * `what` names the place in messages. A directory may end in one slash, which
  * the caller strips first.
  */
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])$/i;
+
 function checkPath(path, what) {
   if (path === '') throw new TarballError(`${what} is empty`);
   if (path.startsWith('/')) throw new TarballError(`${what} ${quote(path)} is absolute`);
   if (path.includes('\\')) throw new TarballError(`${what} ${quote(path)} has a backslash`);
   if (/[\x00-\x1f\x7f-\x9f]/.test(path)) throw new TarballError(`${what} ${quote(path)} has a control character`);
+  // Already NFC, not repaired: a name that changes under normalisation is two
+  // names to two file systems.
+  if (path.normalize('NFC') !== path) throw new TarballError(`${what} ${quote(path)} is not in Unicode normalisation form C`);
   for (const part of path.split('/')) {
     if (part === '') throw new TarballError(`${what} ${quote(path)} has an empty part`);
     if (part === '.' || part === '..') throw new TarballError(`${what} ${quote(path)} has a "${part}" part`);
+    // Zero-width and bidirectional marks (Cf) and line and paragraph
+    // separators make a name read as something it is not.
+    if (/[\p{Cf}\p{Zl}\p{Zp}]/u.test(part)) throw new TarballError(`${what} ${quote(path)} has a format or separator character`);
+    // Characters Windows reserves, one of which (:) names an alternate data stream.
+    if (/[:<>"|?*]/.test(part)) throw new TarballError(`${what} ${quote(path)} has a character Windows reserves`);
+    // Windows drops a trailing dot or space, so "index.html." is index.html there.
+    if (part.endsWith('.') || part.endsWith(' ')) throw new TarballError(`${what} ${quote(path)} has a part ending in a dot or a space`);
+    if (WINDOWS_DEVICE.test(part.split('.')[0].replace(/ +$/, ''))) {
+      throw new TarballError(`${what} ${quote(path)} has a part that is a Windows device name`);
+    }
   }
   return path;
+}
+
+/**
+ * What a part is compared as when asking whether two names collide: NFKC
+ * normalised and case folded (upper then lower, so that "ss" and the German
+ * sharp s are one). The stricter of the usual readings.
+ */
+const foldPart = (part) => part.normalize('NFKC').toUpperCase().toLowerCase().normalize('NFKC');
+
+/**
+ * The names of a tree of files and directories, checked as they are added.
+ *
+ * One node per path part, found by its folded form, so two names that differ
+ * only by case or Unicode form land on the same node and are refused. The work
+ * is linear in the bytes of the names: a deep path is walked once, and nothing
+ * is rebuilt per ancestor.
+ */
+class NameTree {
+  constructor() {
+    this.root = { name: '', path: '', children: new Map(), kind: null, hasFile: false };
+    this.directories = [];
+  }
+
+  /** Add `path` ('' is the top) as a 'file' or a 'dir'. Throws TarballError. */
+  add(path, kind) {
+    const parts = path === '' ? [] : path.split('/');
+    const chain = [this.root];
+    let node = this.root;
+    let prefix = '';
+    for (const part of parts) {
+      if (node.kind === 'file') {
+        throw new TarballError(`${quote(node.path)} is both a file and the parent of ${quote(path)}`);
+      }
+      prefix = prefix === '' ? part : `${prefix}/${part}`;
+      const key = foldPart(part);
+      let child = node.children.get(key);
+      if (child === undefined) {
+        child = { name: part, path: prefix, children: new Map(), kind: null, hasFile: false };
+        node.children.set(key, child);
+      } else if (child.name !== part) {
+        throw new TarballError(
+          `${quote(child.path)} and ${quote(prefix)} are one name once case and Unicode form are ignored, ` +
+            'and would unpack onto one another on some file systems'
+        );
+      }
+      node = child;
+      chain.push(node);
+    }
+    if (node.kind !== null) throw new TarballError(`the name ${quote(path === '' ? '(the top directory)' : path)} occurs twice`);
+    if (kind === 'file' && node.children.size > 0) {
+      throw new TarballError(`${quote(path)} is both a file and the parent of ${quote([...node.children.values()][0].path)}`);
+    }
+    node.kind = kind;
+    if (kind === 'dir') {
+      if (node !== this.root) this.directories.push(node);
+    } else {
+      for (let i = chain.length - 1; i >= 0 && !chain[i].hasFile; i--) chain[i].hasFile = true;
+    }
+  }
+
+  /** Every directory must lie above a regular file. */
+  finish() {
+    for (const dir of this.directories) {
+      if (!dir.hasFile) throw new TarballError(`the directory ${quote(dir.path)} lies above no file, so it is not described by SHA256SUMS`);
+    }
+  }
 }
 
 function decodeName(raw, what) {
@@ -156,6 +252,7 @@ export function parseManifestStrict(manifest) {
   if (text === '') throw new TarballError('SHA256SUMS is empty');
   if (!text.endsWith('\n')) throw new TarballError('SHA256SUMS does not end with a line feed');
   const entries = new Map();
+  const tree = new NameTree();
   const lines = text.slice(0, -1).split('\n');
   for (const [i, line] of lines.entries()) {
     const m = /^([0-9a-f]{64}) {2}([^\n]+)$/.exec(line);
@@ -164,6 +261,12 @@ export function parseManifestStrict(manifest) {
     if (name.endsWith('/')) throw new TarballError(`SHA256SUMS line ${i + 1} names a directory`);
     if (NEVER_LISTED.has(name)) throw new TarballError(`SHA256SUMS lists ${quote(name)}, which is never listed`);
     if (entries.has(name)) throw new TarballError(`SHA256SUMS lists ${quote(name)} twice`);
+    try {
+      tree.add(name, 'file');
+    } catch (error) {
+      if (error instanceof TarballError) throw new TarballError(`SHA256SUMS line ${i + 1}: ${error.message}`);
+      throw error;
+    }
     entries.set(name, m[1]);
   }
   return entries;
@@ -178,18 +281,22 @@ const isZero = (buf, from, to) => {
   return true;
 };
 
-/** An octal field: optional leading spaces, digits, then NULs or spaces. */
-function octal(buf, from, to, what) {
-  let end = to;
-  while (end > from && (buf[end - 1] === 0 || buf[end - 1] === 0x20)) end--;
-  let start = from;
-  while (start < end && buf[start] === 0x20) start++;
-  const digits = buf.toString('latin1', start, end);
-  if (!/^[0-7]+$/.test(digits)) {
-    if (buf[from] & 0x80) throw new TarballError(`the ${what} field uses the base-256 form, which is not accepted`);
-    throw new TarballError(`the ${what} field is not an octal number`);
+/**
+ * A numeric field the way GNU tar writes it: `width` - 1 octal digits and a
+ * NUL. No spaces, no other terminator, no base-256 form.
+ */
+function octal(buf, from, width, what) {
+  const end = from + width - 1;
+  let n = 0;
+  for (let i = from; i < end; i++) {
+    const c = buf[i];
+    if (c < 0x30 || c > 0x37) {
+      if (i === from && c & 0x80) throw new TarballError(`the ${what} field uses the base-256 form, which is not accepted`);
+      throw new TarballError(`the ${what} field is not ${width - 1} octal digits and a NUL`);
+    }
+    n = n * 8 + (c - 0x30);
   }
-  const n = parseInt(digits, 8);
+  if (buf[end] !== 0) throw new TarballError(`the ${what} field is not ${width - 1} octal digits and a NUL`);
   if (!Number.isSafeInteger(n)) throw new TarballError(`the ${what} field is too large`);
   return n;
 }
@@ -224,8 +331,10 @@ export function readTar(tar) {
       return members;
     }
 
-    // Checksum: the sum of all 512 bytes with the checksum field read as spaces.
-    const recorded = octal(header, 148, 156, 'checksum');
+    // Checksum: six octal digits, a NUL and a space, and the sum of all 512
+    // bytes with the field read as spaces.
+    if (header[154] !== 0 || header[155] !== 0x20) throw new TarballError('the checksum field is not 6 octal digits, a NUL and a space');
+    const recorded = octal(header.subarray(148, 155), 0, 7, 'checksum');
     let sum = 0;
     for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 0x20 : header[i];
     if (sum !== recorded) throw new TarballError(`a header checksum is ${recorded}, the bytes sum to ${sum}`);
@@ -244,7 +353,15 @@ export function readTar(tar) {
     }
 
     const type = String.fromCharCode(header[156]);
-    const size = octal(header, 124, 136, 'size');
+    const size = octal(header, 124, 12, 'size');
+    const mode = octal(header, 100, 8, 'mode');
+    // What release.yml fixes with --owner=0 --group=0 --numeric-owner
+    // --mtime='UTC 1970-01-01', in every header including a long-name one.
+    if (octal(header, 108, 8, 'uid') !== 0) throw new TarballError('a header has an owner uid other than 0');
+    if (octal(header, 116, 8, 'gid') !== 0) throw new TarballError('a header has an owner gid other than 0');
+    if (octal(header, 136, 12, 'mtime') !== 0) throw new TarballError('a header has a modification time other than 0');
+    if (!isZero(header, 265, 329)) throw new TarballError('a header carries a user or group name');
+    if (!isZero(header, 329, 345)) throw new TarballError('a header carries device numbers');
     const nameField = cString(header, 0, 100, 'name');
     offset += BLOCK;
 
@@ -293,6 +410,13 @@ export function readTar(tar) {
       throw new TarballError(`file ${quote(path)} has a name that ends in a slash`);
     }
     checkPath(path, 'a member name');
+    // The mode is not fixed by the workflow (it follows what `cp -r` gave the
+    // files), so it is bound only as far as unpacking can be harmed.
+    const shown = mode.toString(8).padStart(4, '0');
+    if (mode & ~0o777) throw new TarballError(`${quote(path)} has mode ${shown}, with a set-ID, sticky or other bit above the permission bits`);
+    if (mode & 0o022) throw new TarballError(`${quote(path)} has mode ${shown}, which is writable by its group or by others`);
+    if (type === '0' && (mode & 0o400) === 0) throw new TarballError(`${quote(path)} has mode ${shown}, which its owner cannot read`);
+    if (type === '5' && (mode & 0o500) !== 0o500) throw new TarballError(`${quote(path)} has mode ${shown}, which its owner cannot read and enter`);
     members.push({ path, dir: type === '5', data });
   }
 }
@@ -313,7 +437,7 @@ export function checkReleaseTarball({ tarball, manifest, tag, sigstoreBundle = n
 
   const root = `keymaker-${tag}`;
   const files = new Map();
-  const seen = new Set();
+  const tree = new NameTree();
   for (const { path, dir, data } of members) {
     let relative;
     if (path === root) {
@@ -324,19 +448,10 @@ export function checkReleaseTarball({ tarball, manifest, tag, sigstoreBundle = n
     } else {
       throw new TarballError(`member ${quote(path)} is outside the top directory ${quote(root)}`);
     }
-    if (seen.has(relative)) throw new TarballError(`the name ${quote(relative === '' ? root : relative)} occurs twice`);
-    seen.add(relative);
+    tree.add(relative, dir ? 'dir' : 'file');
     if (!dir) files.set(relative, data);
   }
-  // A name that is a file and also the parent of another name cannot be
-  // extracted, and two readers could disagree about which one wins.
-  for (const name of seen) {
-    const parts = name.split('/');
-    for (let i = 1; i < parts.length; i++) {
-      const parent = parts.slice(0, i).join('/');
-      if (files.has(parent)) throw new TarballError(`${quote(parent)} is both a file and the parent of ${quote(name)}`);
-    }
-  }
+  tree.finish();
 
   // The embedded manifest is the one Sigstore vouches for, or this is some
   // other release.
@@ -348,6 +463,9 @@ export function checkReleaseTarball({ tarball, manifest, tag, sigstoreBundle = n
     );
   }
   const embeddedBundle = files.get(BUNDLE_NAME);
+  if (embeddedBundle !== undefined && embeddedBundle.length > MAX_BUNDLE_BYTES) {
+    throw new TarballError(`the SHA256SUMS.sigstore inside the tarball is ${embeddedBundle.length} bytes, over the ${MAX_BUNDLE_BYTES} allowed`);
+  }
   if (sigstoreBundle !== null && embeddedBundle !== undefined && !Buffer.from(embeddedBundle).equals(Buffer.from(sigstoreBundle))) {
     throw new TarballError('the SHA256SUMS.sigstore inside the tarball is not the given Sigstore bundle');
   }
@@ -359,7 +477,7 @@ export function checkReleaseTarball({ tarball, manifest, tag, sigstoreBundle = n
   const unlisted = [];
   const altered = [];
   for (const [name, data] of files) {
-    if (NEVER_LISTED.has(name)) continue;
+    if (PACKED_UNLISTED.has(name)) continue;
     const want = listed.get(name);
     if (want === undefined) unlisted.push(name);
     else if (sha256Hex(data) !== want) altered.push(name);

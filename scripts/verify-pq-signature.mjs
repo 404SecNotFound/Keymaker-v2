@@ -17,11 +17,12 @@
  *  7. SHA-256 of the given SHA256SUMS must match the statement;
  *  8. SHA-256 of the given tarball must match the statement, and the tarball
  *     must be the tarball of the given SHA256SUMS: the SHA256SUMS packed
- *     inside it is byte-identical to the given one, and every file in it
- *     matches that manifest with none unlisted and none missing
- *     (scripts/release-tarball.mjs). Without this the Sigstore half would vouch
- *     for a manifest and the SLH-DSA key alone for a tarball, and one stolen
- *     key would be enough;
+ *     inside it is byte-identical to the given one, its regular files are the
+ *     files that manifest lists (each with its listed hash, none unlisted,
+ *     none missing) and its directories, names and modes cannot unpack into
+ *     anything else (scripts/release-tarball.mjs). Without this the Sigstore
+ *     half would vouch for a manifest and the SLH-DSA key alone for a tarball,
+ *     and one stolen key would be enough;
  *  9. the Sigstore bundle for SHA256SUMS must verify with the identity of
  *     release.yml at the expected tag. The rule is both signatures, not either.
  *     --no-sigstore skips this step for use with no network, and the success
@@ -565,8 +566,8 @@ export async function verifyRelease(input) {
   }
   // The hash above binds the tarball to the statement, which the SLH-DSA key
   // alone can write for any tarball. What binds it to the Sigstore half is
-  // the manifest: the tarball must hold exactly the files of the SHA256SUMS
-  // that step 9 verifies.
+  // the manifest: the tarball's regular files must be the files of the
+  // SHA256SUMS that step 9 verifies.
   let filesChecked;
   try {
     filesChecked = checkReleaseTarball({ tarball, manifest, tag: fields.tag, sigstoreBundle });
@@ -583,7 +584,8 @@ export async function verifyRelease(input) {
   const passed =
     `${fields.repository} ${fields.tag} at commit ${fields.commit}: key fingerprint ${key.fingerprint} is the ` +
     `expected one, the ${ALGORITHM} signature over the statement is valid, SHA256SUMS and the tarball match it, ` +
-    `and the tarball holds exactly the ${filesChecked} files of SHA256SUMS`;
+    `and the tarball's regular files are the ${filesChecked} files of SHA256SUMS, the packed SHA256SUMS, and at most ` +
+    'a SHA256SUMS.sigstore and an empty .nojekyll';
   const scope = 'A pass covers the release tarball run locally, not the deployed site.';
 
   if (noSigstore) {

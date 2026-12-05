@@ -90,6 +90,14 @@ function skip(name, why) {
 }
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+/** What `fn` returns or the error it threw, so a refused genuine input fails one check and does not crash the file. */
+const ranGuarded = (fn) => {
+  try {
+    return fn();
+  } catch (error) {
+    return error;
+  }
+};
 const fixture = (name) => join(FIXTURES, name);
 const readFixture = (name) => readFileSync(fixture(name));
 
@@ -121,6 +129,12 @@ const EXPECTED_FIXTURES = [
   'release-v9.9.8.statement.c.slhdsa',
   'slhdsa-shake-256s-e.pub.pem',
   'release-v9.9.9.statement.e-shake.slhdsa',
+  // The frozen full-success vector: a real GNU tar tarball that passes step 8.
+  'release-v9.9.7-SHA256SUMS.txt',
+  'keymaker-v9.9.7.tar.gz',
+  'release-v9.9.7.statement',
+  'slhdsa-sha2-256s-f.pub.pem',
+  'release-v9.9.7.statement.f.slhdsa',
 ];
 const NOT_FIXTURES = new Set(['SHA256SUMS', 'README.md']);
 
@@ -628,8 +642,8 @@ const goodRun = await expectRel('the good vector passes all nine steps with an a
 check('the OK line names the fingerprint, the tag and the commit', goodRun.line.includes(R.fingerprint) && goodRun.line.includes('v9.9.9') && goodRun.line.includes('9'.repeat(40)));
 check('the OK line says what a pass covers', goodRun.line.includes('not the deployed site'));
 check(
-  'the OK line says the tarball holds exactly the files of SHA256SUMS',
-  goodRun.line.includes(`the tarball holds exactly the ${REL_FILES.size} files of SHA256SUMS`),
+  'the OK line says which regular files the tarball holds',
+  goodRun.line.includes(`the tarball's regular files are the ${REL_FILES.size} files of SHA256SUMS`),
   goodRun.line
 );
 check('the OK result carries the parsed statement', goodRun.fields?.tag === 'v9.9.9' && goodRun.fields?.commit === '9'.repeat(40));
@@ -954,7 +968,7 @@ const genuineRun = await expectRelease('the genuine release passes with the genu
   step: 9,
   fragment: 'all 9 steps passed',
 });
-check('  and its OK line says the tarball holds exactly the files of SHA256SUMS', genuineRun.line.includes('the tarball holds exactly the 4 files of SHA256SUMS'), genuineRun.line);
+check('  and its OK line says which regular files the tarball holds', genuineRun.line.includes("the tarball's regular files are the 4 files of SHA256SUMS"), genuineRun.line);
 
 // The attack: a self-consistent backdoored tarball, with its own manifest packed inside it.
 const evilFiles = swapped('index.html', BACKDOOR);
@@ -962,7 +976,7 @@ const evilManifest = manifestOf(evilFiles);
 const attackTarball = packRelease({ files: evilFiles, manifest: evilManifest, bundle: BUNDLE_MEMBER });
 check(
   'the swapped tarball is internally consistent: its own SHA256SUMS matches its own files (so sha256sum -c inside it would pass)',
-  checkReleaseTarball({ tarball: attackTarball, manifest: evilManifest, tag: 'v9.9.9' }) === evilFiles.size
+  ranGuarded(() => checkReleaseTarball({ tarball: attackTarball, manifest: evilManifest, tag: 'v9.9.9' })) === evilFiles.size
 );
 check('  and its SHA256SUMS is not the genuine one', sha256(evilManifest) !== sha256(REL_MANIFEST));
 
@@ -1352,7 +1366,68 @@ try {
     '--statement': temp(REL.statement, 'full.statement'),
     '--signature': temp(REL.signature, 'full.slhdsa'),
     '--tarball': temp(REL.tarball, 'full.tar.gz'),
-  }), 0, 'the tarball holds exactly the 4 files of SHA256SUMS');
+  }), 0, "the tarball's regular files are the 4 files of SHA256SUMS");
+  // The frozen full-success vector (tag v9.9.7). Its tarball was written by GNU
+  // tar 1.35 and gzip 1.12 with the flags of release.yml and has been committed
+  // as bytes, so it is a promise that a container written on that day still
+  // passes the reading of step 8 however the reader changes. The tests above
+  // build their releases in memory; this is the one that was not.
+  {
+    const PF = {
+      statement: fixture('release-v9.9.7.statement'),
+      signature: fixture('release-v9.9.7.statement.f.slhdsa'),
+      key: fixture('slhdsa-sha2-256s-f.pub.pem'),
+      manifest: fixture('release-v9.9.7-SHA256SUMS.txt'),
+      tarball: fixture('keymaker-v9.9.7.tar.gz'),
+    };
+    const FP_F = sha256(rawKeyFromPem(readFixture('slhdsa-sha2-256s-f.pub.pem'), 64).der);
+    const frozen = (overrides = {}) =>
+      args(
+        {
+          '--statement': PF.statement,
+          '--signature': PF.signature,
+          '--key': PF.key,
+          '--fingerprint': FP_F,
+          '--tag': 'v9.9.7',
+          '--manifest': PF.manifest,
+          '--tarball': PF.tarball,
+          ...overrides,
+        },
+        ['--no-sigstore']
+      );
+    check(
+      'the frozen v9.9.7 tarball is a real gzip of a GNU tar (magic 1f 8b, no stored name) and holds a name over 100 bytes',
+      (() => {
+        const bytes = readFixture('keymaker-v9.9.7.tar.gz');
+        return bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[3] === 0 && readFixture('release-v9.9.7-SHA256SUMS.txt').toString().split('\n').some((l) => l.length > 64 + 2 + 100 - 16);
+      })()
+    );
+    check(
+      'the frozen signature is valid under its own key by the library and by node:crypto (when node can)',
+      slh_dsa_sha2_256s.verify(
+        readFixture('release-v9.9.7.statement.f.slhdsa'),
+        readFixture('release-v9.9.7.statement'),
+        rawKeyFromPem(readFixture('slhdsa-sha2-256s-f.pub.pem'), 64).key,
+        { context: new Uint8Array(0) }
+      ) === true &&
+        (!NODE_SLH_DSA || nodeVerdict(readFixture('slhdsa-sha2-256s-f.pub.pem'), readFixture('release-v9.9.7.statement'), readFixture('release-v9.9.7.statement.f.slhdsa')) === true)
+    );
+    check(
+      'the frozen tarball is read to the 5 files of its manifest',
+      ranGuarded(() => checkReleaseTarball({ tarball: readFixture('keymaker-v9.9.7.tar.gz'), manifest: readFixture('release-v9.9.7-SHA256SUMS.txt'), tag: 'v9.9.7' })) === 5
+    );
+    expectCli(
+      'the frozen v9.9.7 release passes every step but Sigstore, step 8 included (exit 0)',
+      frozen(),
+      0,
+      "the tarball's regular files are the 5 files of SHA256SUMS"
+    );
+    const flippedTar = Buffer.from(readFixture('keymaker-v9.9.7.tar.gz'));
+    flippedTar[flippedTar.length - 12] ^= 1;
+    expectCli('the frozen release with one byte of its tarball flipped fails at step 8 (exit 1)', frozen({ '--tarball': temp(flippedTar, 'flipped-v977.tar.gz') }), 1, 'verify-pq: FAILED, step 8 (tarball)');
+    expectCli('the frozen release with the v9.9.9 manifest fails at step 7 (exit 1)', frozen({ '--manifest': P.manifest }), 1, 'verify-pq: FAILED, step 7 (SHA256SUMS)');
+    expectCli('the frozen release under the wrong expected fingerprint fails (exit 1)', frozen({ '--fingerprint': FP_C }), 1, 'verify-pq: FAILED, step 2 (fingerprint)');
+  }
   expectCli('a flipped statement byte fails at step 3 (exit 1)', args({ '--statement': temp(flippedST9) }), 1, 'verify-pq: FAILED, step 3 (signature)');
   expectCli('a wrong key (D\'s signature under C) fails at step 3', args({ '--signature': fixture('release-v9.9.9.statement.d.slhdsa') }), 1, 'verify-pq: FAILED, step 3 (signature)');
   expectCli('the same-length SHAKE signature fails at step 3', args({ '--signature': fixture('release-v9.9.9.statement.e-shake.slhdsa') }), 1, 'verify-pq: FAILED, step 3 (signature)');
