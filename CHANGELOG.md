@@ -38,23 +38,37 @@
   an interrupted write no longer damages the output.** An `--out` that is the
   same file as `--in`, `--key-file` or `--shares-from` is refused before
   anything is read or written, whether it is the same path, a relative or
-  absolute spelling, a symlink or a hard link; so is a standard output
-  redirected to one of those files (`>>`, `<>`) and an `--out` that standard
-  output is redirected to. Before, `decrypt --in X --out X` replaced the
-  container with its plaintext and exited 0. **A pipe from the same file is not detected**
-  (`cat X | keym2.py decrypt --out X`): the script is given no file name to
-  compare. Output is now written to a hidden temporary file beside `--out` and
-  moved into place only when complete, so a full disk, an interrupt, SIGTERM or
-  SIGHUP leaves an existing `--out` as it was and removes the temporary file;
-  SIGKILL or a power cut can still strand one, still readable only by you.
+  absolute spelling, a symlink or a hard link. So is a standard output or a
+  standard error redirected to one of those files (`>>`, `<>`, `>`), and an
+  `--out` that either is redirected to; `cmd < X > X` is refused too, because
+  standard input and output are then one file (the shell had already emptied X,
+  so the refusal can only stop the command writing more). Before, `decrypt --in
+  X --out X` replaced the container with its plaintext and exited 0. **A pipe
+  from the same file is not detected** (`cat X | keym2.py decrypt --out X`): the
+  script is given no file name to compare. When standard error is itself one of
+  the files being protected, the refusal is not written into it: it is printed
+  on standard output instead, and if that is protected too nothing is printed
+  and the exit status 1 is all there is.
+  Output is now written to a hidden temporary file beside `--out`
+  (`.<name>.<random>.tmp`, mode 0600) and moved into place only when complete.
+  A full disk, Ctrl-C, SIGTERM or SIGHUP leaves an existing `--out` as it was
+  and removes the temporary file, and the command then ends as the signal would
+  have ended it. Only those signals are handled. SIGTERM or SIGHUP is left alone
+  if the command was started ignoring it, as `nohup` does for SIGHUP: it then
+  carries on to the end as it did before. Any other signal that terminates a
+  process (SIGQUIT, SIGABRT, SIGUSR1, SIGUSR2, SIGALRM, SIGKILL), a power cut or
+  a crash cannot be handled and can strand the temporary file, which is still
+  readable only by you. If the temporary file cannot be removed, a warning names
+  it.
   Behaviour that changes with this: the directory of `--out` must be writable
-  even when the file is; a nearly full disk needs room for the old file and the
-  new one together; the result is a new file, so other hard links to the old
-  one keep the old bytes and its group, ACLs and extended attributes are the
-  defaults for a new file; a file that cannot be renamed over (a single file
-  that is bind-mounted) is refused with its reason, never written in place. A
-  device such as `/dev/null` is no longer given mode 0600 when the script is run
-  as root, and a write error in `keym.py` prints `error:` instead of a traceback.
+  and searchable even when the file is, and need not be readable; a nearly full
+  disk needs room for the old file and the new one together; the result is a new
+  file, so other hard links to the old one keep the old bytes and its group,
+  ACLs and extended attributes are the defaults for a new file; a file that
+  cannot be renamed over (a single file that is bind-mounted) is refused with
+  its reason, never written in place. A device such as `/dev/null` is no longer
+  given mode 0600 when the script is run as root, and a write error in
+  `keym.py` prints `error:` instead of a traceback.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB

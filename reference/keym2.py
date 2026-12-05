@@ -5603,6 +5603,7 @@ def _selftest() -> int:
     # is the only thing between an heir's seed phrase and every other account.
     import stat as _stat
     import tempfile as _tempfile
+    import shutil
 
     with _tempfile.TemporaryDirectory() as _d:
         _fresh = os.path.join(_d, "fresh.txt")
@@ -6285,18 +6286,27 @@ def _selftest() -> int:
         import time as _time
         _s7_self = os.path.abspath(__file__)
 
-        def _s7_proc(argv, stdout_path=None, stdout_mode="wb", stdin_path=None):
+        def _s7_proc(argv, stdout_path=None, stdout_mode="wb", stdin_path=None,
+                     stderr_path=None, stderr_mode="wb", stderr_to_stdout=False):
+            # stderr_path redirects standard error into a file the way `2>>f`
+            # does; its text is then not captured and "" is returned for it.
+            # stderr_to_stdout is `2>&1`: the same open file description.
             so = open(stdout_path, stdout_mode) if stdout_path else _subprocess.PIPE
             si = open(stdin_path, "rb") if stdin_path else _subprocess.DEVNULL
+            se = (open(stderr_path, stderr_mode) if stderr_path
+                  else _subprocess.STDOUT if stderr_to_stdout else _subprocess.PIPE)
             try:
                 done = _subprocess.run([sys.executable, _s7_self, *argv], stdin=si,
-                                       stdout=so, stderr=_subprocess.PIPE, timeout=180)
+                                       stdout=so, stderr=se, timeout=180)
             finally:
                 if stdout_path:
                     so.close()
                 if stdin_path:
                     si.close()
-            return done.returncode, (done.stdout or b""), done.stderr.decode("utf-8", "replace")
+                if stderr_path:
+                    se.close()
+            return (done.returncode, (done.stdout or b""),
+                    (done.stderr or b"").decode("utf-8", "replace"))
 
         def _s7_dir(tag: str, **files) -> str:
             sub = os.path.join(_d, tag)
@@ -6351,6 +6361,80 @@ def _selftest() -> int:
         _rc, _so, _err = _s7_proc(["inspect", "--in", _X], stdout_path=_X, stdout_mode="ab")
         check("inspect --in X >> X is refused and X is byte-identical",
               _rc == 1 and open(_X, "rb").read() == subset)
+
+        # Standard error is the same: it carries the warnings and the errors, and
+        # `2>> X` appends them to the container. The refusal itself must not be
+        # written into the file it protects, so it goes to standard output
+        # instead (and nowhere, with exit status 1, if that is protected too).
+        # `--share` is used where a warning is wanted because
+        # warn_argv_secrets prints it before anything else, which is the
+        # order that has to stay behind the check.
+        for _mode, _sym in (("ab", "2>>"), ("r+b", "2<>"), ("wb", "2>")):
+            _sub = _s7_dir(f"se-in-{_mode}", **{"X": _s7_ct})
+            _X = os.path.join(_sub, "X")
+            _ino = os.stat(_X).st_ino
+            _want = b"" if _mode == "wb" else _s7_ct
+            for _extra in ([], ["--share", "KMSHARE1:AAAA"], ["--prf-output", "00" * 32]):
+                _rc, _so, _err = _s7_proc(
+                    ["decrypt", "--password", pw, "--in", _X, *_extra],
+                    stderr_path=_X, stderr_mode=_mode)
+                check(f"decrypt --in X {' '.join(_extra[:1] + [_sym])} X is refused, X is "
+                      f"byte-identical and the refusal is not written into it",
+                      _rc == 1 and open(_X, "rb").read() == _want
+                      and os.stat(_X).st_ino == _ino
+                      and b"standard error" in _so and _s7_ls(_sub) == ["X"])
+
+        for _mode, _sym in (("ab", "2>>"), ("r+b", "2<>"), ("wb", "2>")):
+            _o_old = b"the previous output" * 9
+            _sub = _s7_dir(f"se-out-{_mode}", **{"in.dat": _s7_ct, "O": _o_old})
+            _O = os.path.join(_sub, "O")
+            _ino = os.stat(_O).st_ino
+            _rc, _so, _err = _s7_proc(
+                ["decrypt", "--password", pw, "--in", os.path.join(_sub, "in.dat"),
+                 "--out", _O], stderr_path=_O, stderr_mode=_mode)
+            check(f"decrypt --out O {_sym} O is refused: O is not replaced and the "
+                  f"refusal is not written into it",
+                  _rc == 1 and open(_O, "rb").read() == (b"" if _mode == "wb" else _o_old)
+                  and os.stat(_O).st_ino == _ino and b"standard error" in _so
+                  and _s7_ls(_sub) == ["O", "in.dat"])
+
+        _sub = _s7_dir("se-both", **{"X": _s7_ct})
+        _X = os.path.join(_sub, "X")
+        _rc, _so, _err = _s7_proc(["decrypt", "--password", pw, "--in", _X],
+                                  stdout_path=_X, stdout_mode="ab", stderr_to_stdout=True)
+        check("decrypt --in X >> X 2>&1 is refused and prints nothing anywhere: both "
+              "streams are the container",
+              _rc == 1 and _so == b"" and open(_X, "rb").read() == _s7_ct)
+
+        # `cmd < X > X` and its stderr twin: the shell has already emptied X
+        # for `>`, so only "nothing more is done" can be promised.
+        _sub = _s7_dir("se-stdin", **{"X": _s7_ct})
+        _X, _Y = os.path.join(_sub, "X"), os.path.join(_sub, "Y")
+        _rc, _so, _err = _s7_proc(["decrypt", "--password", pw, "--out", _Y],
+                                  stdin_path=_X, stdout_path=_X, stdout_mode="ab")
+        check("decrypt --out Y < X >> X is refused: standard input and output are one file",
+              _rc == 1 and "standard output" in _err and open(_X, "rb").read() == _s7_ct
+              and not os.path.exists(_Y))
+        _rc, _so, _err = _s7_proc(["decrypt", "--password", pw, "--out", _Y],
+                                  stdin_path=_X, stdout_path=_X, stdout_mode="wb")
+        check("decrypt --out Y < X > X is refused too, and writes nothing more",
+              _rc == 1 and open(_X, "rb").read() == b"" and not os.path.exists(_Y))
+        open(_X, "wb").write(_s7_ct)
+        _rc, _so, _err = _s7_proc(["decrypt", "--password", pw, "--out", _Y],
+                                  stdin_path=_X, stderr_path=_X, stderr_mode="ab")
+        check("decrypt --out Y < X 2>> X is refused: standard input and error are one file",
+              _rc == 1 and b"standard error" in _so and open(_X, "rb").read() == _s7_ct
+              and not os.path.exists(_Y))
+
+        # What must keep working: standard error in a file of its own.
+        _sub = _s7_dir("se-fine", **{"X": _s7_ct})
+        _log = os.path.join(_sub, "log.txt")
+        _rc, _so, _err = _s7_proc(
+            ["decrypt", "--password", pw, "--in", os.path.join(_sub, "X"),
+             "--share", "KMSHARE1:AAAA"], stderr_path=_log, stderr_mode="ab")
+        check("standard error in a different file is not refused and still gets the warning",
+              b"--share was read from the command line" in open(_log, "rb").read()
+              and b"refusing" not in open(_log, "rb").read())
 
         # What must keep working: standard output in some other file.
         _sub = _s7_dir("so-fine", **{"in.dat": subset})
@@ -6565,8 +6649,302 @@ def _selftest() -> int:
                       _temp_existed and _p.returncode == -_sig
                       and _s7_snapshot(_tgt) == _snap and _s7_ls(_sub) == _listing
                       and _so == b"")
+
+            # A signal the process was started ignoring stays ignored. `nohup`
+            # starts a command with SIGHUP ignored so that closing the terminal
+            # does not end it; a handler that exited would defeat that. The
+            # signal is sent mid-run, while the temporary file exists, and the
+            # run must go on to finish, exit 0 and leave the complete output.
+            _go_wrapper = os.path.join(_wrapper_dir, "stall_go.py")
+            with open(_go_wrapper, "w") as fh:
+                fh.write(
+                    "import os, runpy, sys, time\n"
+                    "marker, go, script = sys.argv[1:4]\n"
+                    "real, fired = os.fsync, []\n"
+                    "def stall(fd):\n"
+                    "    if not fired:\n"
+                    "        fired.append(1)\n"
+                    "        open(marker, 'w').close()\n"
+                    "        t0 = time.monotonic()\n"
+                    "        while not os.path.exists(go) and time.monotonic() - t0 < 120:\n"
+                    "            time.sleep(0.02)\n"
+                    "    return real(fd)\n"
+                    "os.fsync = stall\n"
+                    "sys.argv = [script] + sys.argv[4:]\n"
+                    "runpy.run_path(script, run_name='__main__')\n")
+            for _sig in (_signal.SIGHUP, _signal.SIGTERM):
+                _sub = _s7_dir(f"ign-{_sig.name}", **{"in.dat": _s7_ct})
+                _tgt = os.path.join(_sub, "out.dat")
+                _marker = os.path.join(_wrapper_dir, f"ign-stalled-{_sig.name}")
+                _go = os.path.join(_wrapper_dir, f"ign-go-{_sig.name}")
+
+                def _start_ignoring(_s=_sig):
+                    _signal.signal(_s, _signal.SIG_IGN)
+
+                _p = _subprocess.Popen(
+                    [sys.executable, _go_wrapper, _marker, _go, _s7_self, "decrypt",
+                     "--password", pw, "--in", os.path.join(_sub, "in.dat"), "--out", _tgt],
+                    stdin=_subprocess.DEVNULL, stdout=_subprocess.PIPE,
+                    stderr=_subprocess.PIPE, preexec_fn=_start_ignoring)
+                _t0 = _time.monotonic()
+                while (not os.path.exists(_marker) and _p.poll() is None
+                       and _time.monotonic() - _t0 < 120):
+                    _time.sleep(0.02)
+                _temp_existed = any(n.endswith(".tmp") for n in _s7_ls(_sub))
+                if _p.poll() is None:
+                    _p.send_signal(_sig)
+                    _time.sleep(0.3)
+                _alive = _p.poll() is None
+                open(_go, "w").close()
+                try:
+                    _p.wait(timeout=60)
+                except _subprocess.TimeoutExpired:
+                    _p.kill()
+                    _p.wait()
+                _so, _se = _p.communicate()
+                check(f"{_sig.name} sent to a process that was started ignoring it is "
+                      f"ignored: it finishes, exits 0 and the output is complete",
+                      _temp_existed and _alive and _p.returncode == 0
+                      and open(_tgt, "rb").read() == _s7_plain
+                      and _s7_ls(_sub) == ["in.dat", "out.dat"])
+
+            _saved_handlers = {_s: _signal.getsignal(_s)
+                               for _s in (_signal.SIGTERM, _signal.SIGHUP)}
+            try:
+                _signal.signal(_signal.SIGHUP, _signal.SIG_IGN)
+                _signal.signal(_signal.SIGTERM, _signal.SIG_DFL)
+                _install_termination_handlers()
+                _kept_ignored = _signal.getsignal(_signal.SIGHUP) == _signal.SIG_IGN
+                _handled = _signal.getsignal(_signal.SIGTERM) == _on_termination
+            finally:
+                for _s, _h in _saved_handlers.items():
+                    _signal.signal(_s, _h)
+            check("installing the handlers leaves an ignored signal ignored and handles "
+                  "the other", _kept_ignored and _handled)
+
+            # A second signal arriving while the first is being cleaned up. The
+            # first handler is unlinking the temporary file when the unlink
+            # itself delivers SIGHUP. Whatever order they run in, no temporary
+            # file may be left, the target must be as it was, and the handled
+            # signals must not stay blocked afterwards.
+            _sub = _s7_dir("sig-reentrant")
+            _tgt = os.path.join(_sub, "out.dat")
+            with open(_tgt, "wb") as fh:
+                fh.write(b"the file that must survive" * 20)
+            _snap = _s7_snapshot(_tgt)
+            _listing = _s7_ls(_sub)
+            _real_unlink = os.unlink
+            _fired = []
+
+            def _unlink_then_second_signal(p, *a, **k):
+                if str(p).endswith(".tmp") and not _fired:
+                    _fired.append(1)
+                    os.kill(os.getpid(), _signal.SIGHUP)
+                return _real_unlink(p, *a, **k)
+
+            _caught = None
+            try:
+                for _s in _saved_handlers:
+                    _signal.signal(_s, _on_termination)
+                os.unlink = _unlink_then_second_signal
+                try:
+                    with open_private(_tgt) as _fh:
+                        _fh.write(b"half of the new bytes")
+                        os.kill(os.getpid(), _signal.SIGTERM)
+                        _time.sleep(5)
+                except _Terminated as _t:
+                    _caught = _t
+            finally:
+                os.unlink = _real_unlink
+                for _s, _h in _saved_handlers.items():
+                    _signal.signal(_s, _h)
+            check("a second signal during the cleanup of the first leaves no temporary "
+                  "file and the target as it was",
+                  bool(_fired) and _caught is not None
+                  and _s7_snapshot(_tgt) == _snap and _s7_ls(_sub) == _listing)
+            _blocked_now = _signal.pthread_sigmask(_signal.SIG_BLOCK, [])
+            check("and the handled signals are not left blocked",
+                  _signal.SIGTERM not in _blocked_now and _signal.SIGHUP not in _blocked_now)
         else:
             print("  skip the signal tests (needs POSIX signals)")
+
+        # --- the directory need not be readable ------------------------------
+        # A directory that is writable and searchable but not readable (0333)
+        # cannot be opened O_RDONLY. The writer falls back to O_PATH, and then
+        # to paths. Injected here so it runs as root and off Linux too; the real
+        # thing, as an unprivileged account, follows.
+        _ro_open = os.open
+        for _only_path in (False, True):
+            _sub = _s7_dir(f"dir-unreadable-{'paths' if _only_path else 'opath'}")
+            _tgt = os.path.join(_sub, "out.dat")
+            _dir_opens = []
+
+            def _dir_not_readable(p, flags, *a, _sub=_sub, _only_path=_only_path, **k):
+                if p == _sub and flags & getattr(os, "O_DIRECTORY", 0):
+                    _dir_opens.append(flags)
+                    if _only_path or not (flags & getattr(os, "O_PATH", 0)):
+                        raise OSError(errno.EACCES, os.strerror(errno.EACCES))
+                return _ro_open(p, flags, *a, **k)
+
+            os.open = _dir_not_readable
+            try:
+                with open_private(_tgt) as _fh:
+                    _fh.write(b"written without reading the directory")
+                _wrote = True
+            except (OSError, UsageError):
+                _wrote = False
+            finally:
+                os.open = _ro_open
+            check(f"a directory that cannot be opened for reading "
+                  f"({'and cannot be opened at all' if _only_path else 'O_PATH works'}) "
+                  f"still gets the output",
+                  _wrote and open(_tgt, "rb").read() == b"written without reading the directory"
+                  and _s7_ls(_sub) == ["out.dat"])
+            if _DIR_FD and hasattr(os, "O_PATH") and not _only_path:
+                check("and it was opened O_PATH to do so",
+                      any(f & os.O_PATH for f in _dir_opens))
+
+        _can_drop = False
+        if (sys.platform.startswith("linux") and hasattr(os, "geteuid")
+                and os.geteuid() == 0 and shutil.which("setpriv")
+                and os.path.isdir("/var/tmp")):
+            # The unprivileged account has to be able to run this interpreter and
+            # import its libraries (not true of a virtualenv under a private
+            # home), or the run below would fail for a reason that is not the
+            # writer's.
+            _can_drop = _subprocess.run(
+                ["setpriv", "--reuid", "1001", "--regid", "1001", "--clear-groups",
+                 sys.executable, "-c", "import argon2, cryptography"],
+                stdin=_subprocess.DEVNULL, capture_output=True, timeout=60,
+            ).returncode == 0
+        if _can_drop:
+            _base = _tempfile.mkdtemp(prefix="keym2-s07-", dir="/var/tmp")
+            try:
+                os.chmod(_base, 0o755)
+                _k = os.path.join(_base, "k.py")
+                shutil.copy(_s7_self, _k)
+                os.chmod(_k, 0o644)
+                _in = os.path.join(_base, "in.dat")
+                with open(_in, "wb") as fh:
+                    fh.write(_s7_ct)
+                os.chmod(_in, 0o644)
+                _wd = os.path.join(_base, "wd")
+                os.mkdir(_wd)
+                os.chmod(_wd, 0o333)
+                _drop = ["setpriv", "--reuid", "1001", "--regid", "1001",
+                         "--clear-groups", "--bounding-set=-all", "--inh-caps=-all"]
+                _outs = []
+                for _round in (1, 2):
+                    _done = _subprocess.run(
+                        [*_drop, sys.executable, _k, "split", "--in", _in,
+                         "--out", os.path.join(_wd, "parts.txt")],
+                        stdin=_subprocess.DEVNULL, capture_output=True, timeout=120)
+                    _outs.append((_done.returncode, _done.stderr.decode("utf-8", "replace")))
+                try:
+                    _st = os.stat(os.path.join(_wd, "parts.txt"))
+                    _ok = (_outs == [(0, ""), (0, "")] and os.listdir(_wd) == ["parts.txt"]
+                           and _st.st_uid == 1001 and _stat.S_IMODE(_st.st_mode) == 0o600)
+                except OSError:
+                    _ok = False
+                if not _ok:
+                    print(f"      setpriv run: {_outs} {os.listdir(_wd)}")
+                check("an account with no read permission on the output directory (mode "
+                      "0333, no capabilities) can write, and then replace, --out there",
+                      _ok)
+                _nx = os.path.join(_base, "nx")
+                os.mkdir(_nx)
+                os.chmod(_nx, 0o000)
+                _done = _subprocess.run(
+                    [*_drop, sys.executable, _k, "split", "--in", _in,
+                     "--out", os.path.join(_nx, "parts.txt")],
+                    stdin=_subprocess.DEVNULL, capture_output=True, timeout=120)
+                _text = _done.stderr.decode("utf-8", "replace")
+                check("a directory that cannot be searched is refused, and the error names "
+                      "the directory as what to fix",
+                      _done.returncode == 1 and f"the directory {_nx}" in _text
+                      and "Traceback" not in _text)
+            finally:
+                os.chmod(_base, 0o755)
+                for _sub_d in ("wd", "nx"):
+                    try:
+                        os.chmod(os.path.join(_base, _sub_d), 0o755)
+                    except OSError:
+                        pass
+                shutil.rmtree(_base, ignore_errors=True)
+        else:
+            print("  skip the unprivileged unreadable-directory write (needs Linux, root, "
+                  "setpriv, and an interpreter that account can run)")
+
+        # --- a temporary file that cannot be removed is reported, by name -------
+        # Run once with descriptors and once forced onto paths, where there is
+        # nothing pinning the directory and a failed unlink is more plausible.
+        _real_unlink, _real_replace = os.unlink, os.replace
+        _saved_dir_fd = globals()["_DIR_FD"]
+        try:
+            for _forced_paths in (False, True):
+                globals()["_DIR_FD"] = False if _forced_paths else _saved_dir_fd
+                _mode_name = "paths" if _forced_paths else "descriptors"
+                _sub = _s7_dir(f"strand-{_mode_name}")
+                _tgt = os.path.join(_sub, "t.keym")
+                with open(_tgt, "wb") as fh:
+                    fh.write(b"the only copy" * 50)
+                _snap = _s7_snapshot(_tgt)
+
+                def _no_unlink(p, *a, **k):
+                    if str(p).endswith(".tmp"):
+                        raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+                    return _real_unlink(p, *a, **k)
+
+                def _bad_replace(*a, **k):
+                    raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+                _err = _io.StringIO()
+                _msg = ""
+                os.unlink, os.replace = _no_unlink, _bad_replace
+                try:
+                    with _contextlib.redirect_stderr(_err):
+                        with open_private(_tgt) as _fh:
+                            _fh.write(b"new bytes")
+                except UsageError as _e:
+                    _msg = str(_e)
+                finally:
+                    os.unlink, os.replace = _real_unlink, _real_replace
+                _left = [n for n in _s7_ls(_sub) if n.endswith(".tmp")]
+                check(f"[{_mode_name}] a temporary file that cannot be removed is named in "
+                      f"a warning",
+                      len(_left) == 1 and os.path.join(_sub, _left[0]) in _err.getvalue()
+                      and "warning" in _err.getvalue() and _s7_snapshot(_tgt) == _snap)
+                check(f"[{_mode_name}] and the error says the target was not changed, "
+                      f"not that nothing was written",
+                      "was not changed" in _msg and "Nothing was written" not in _msg)
+                for _n in _left:
+                    _real_unlink(os.path.join(_sub, _n))
+
+                # The same writer, building and not entering: it holds nothing.
+                _sub = _s7_dir(f"unentered-{_mode_name}")
+                _tgt = os.path.join(_sub, "t.keym")
+
+                def _fd_count() -> int:
+                    try:
+                        return len(os.listdir("/proc/self/fd"))
+                    except OSError:
+                        return -1
+
+                _fds0, _live0 = _fd_count(), len(_live_writers)
+                _loop_ok = True
+                try:
+                    for _ in range(1100):
+                        _w = open_private(_tgt)
+                        del _w
+                except (OSError, UsageError):
+                    _loop_ok = False
+                check(f"[{_mode_name}] 1100 writers built and never entered leave no "
+                      f"descriptor, no temporary file and nothing registered",
+                      _loop_ok and _s7_ls(_sub) == [] and len(_live_writers) == _live0
+                      and _fd_count() == _fds0)
+        finally:
+            globals()["_DIR_FD"] = _saved_dir_fd
+            os.unlink, os.replace = _real_unlink, _real_replace
 
     # A crash anywhere in the v3 section would leave every check below it
     # unrecorded and print nothing at all, which is how a broken implementation
@@ -7171,10 +7549,24 @@ def _selftest() -> int:
     return 0
 
 
-# Writers that are open and own a temporary file. The termination handler below
-# removes their files, because a signal can arrive between any two statements,
-# including the one between creating a temporary file and entering `with`.
+# Writers that are entered and own a temporary file. The termination handler
+# below removes their files, because a signal can arrive between any two
+# statements, including the one between creating a temporary file and the
+# `try` that would have guarded it. A writer that was never entered is not in
+# the set: it holds nothing.
 _live_writers: set = set()
+
+# The signals `_install_termination_handlers` takes over. SIGINT is not one of
+# them (Python already unwinds it as KeyboardInterrupt), and nothing else is:
+# SIGQUIT, SIGABRT, SIGUSR1 and SIGUSR2, SIGALRM and SIGKILL keep their default
+# action, which ends the process with no cleanup, so any of them arriving while
+# a temporary file exists can strand it.
+_HANDLED_SIGNAL_NAMES = ("SIGTERM", "SIGHUP")
+
+
+def _handled_signals() -> list:
+    found = (getattr(signal, name, None) for name in _HANDLED_SIGNAL_NAMES)
+    return [sig for sig in found if sig is not None]
 
 
 class _Terminated(BaseException):
@@ -7197,21 +7589,34 @@ def _on_termination(signum, frame) -> None:
 
 def _install_termination_handlers() -> None:
     """
-    Make SIGTERM and SIGHUP unwind instead of killing the process on the spot.
+    Make SIGTERM and SIGHUP unwind instead of killing the process on the spot,
+    except where the process was started ignoring them.
 
     Their default action ends the process with no cleanup, which strands the
-    hidden temporary file `open_private` made, and that file holds the whole
+    hidden temporary file the writer made, and that file holds the whole
     output, plaintext included, mode 0600 in a directory the person may not
-    look in. SIGINT already unwinds as KeyboardInterrupt. Called from the
-    `__main__` guard and nowhere else: a library caller that imports this
-    module keeps the handlers it set. Where the platform has no SIGHUP, only
-    SIGTERM is handled.
+    look in. SIGINT already unwinds as KeyboardInterrupt.
+
+    A signal whose disposition is already SIG_IGN is left alone. `nohup cmd &`
+    starts the command ignoring SIGHUP so that closing the terminal does not
+    kill it, and replacing that with a handler that exits would turn a
+    long-running recovery into one that dies when the terminal does. Ignored
+    stays ignored: the command carries on, finishes and renames as usual.
+
+    Only SIGTERM and SIGHUP are handled. Any other signal whose default action
+    terminates the process (SIGQUIT, SIGABRT, SIGUSR1 and SIGUSR2, SIGALRM, and
+    SIGKILL, which cannot be caught at all) can still strand a temporary file;
+    it is then still mode 0600, named `.<target>.<random>.tmp`, in the target's
+    directory.
+
+    Called from the `__main__` guard and nowhere else: a library caller that
+    imports this module keeps the handlers it set. Where the platform has no
+    SIGHUP, only SIGTERM is handled.
     """
-    for name in ("SIGTERM", "SIGHUP"):
-        sig = getattr(signal, name, None)
-        if sig is None:
-            continue
+    for sig in _handled_signals():
         try:
+            if signal.getsignal(sig) == signal.SIG_IGN:
+                continue
             signal.signal(sig, _on_termination)
         except (ValueError, OSError):  # not the main thread, or not allowed
             pass
@@ -7220,9 +7625,14 @@ def _install_termination_handlers() -> None:
 def _die_by_signal(signum: int) -> None:
     """
     Finish as the signal would have: restore its default action and raise it
-    again, so the parent sees the status it always saw (terminated by that
-    signal, 143 in a shell for SIGTERM). The exit is the fallback where raising
-    a signal at oneself does not end the process.
+    again. Only reached for a signal `_install_termination_handlers` handled,
+    that is one that was not ignored, and for those the default action ends the
+    process, so the parent sees "terminated by that signal" (143 in a shell for
+    SIGTERM), the status it would have seen with no handler installed. A signal
+    that was ignored never gets here: the process is not interrupted by it and
+    runs to its normal end. The `sys.exit` is the fallback for a platform where
+    raising a signal at oneself does not end the process; the status is then
+    128 plus the signal number.
     """
     try:
         signal.signal(signum, signal.SIG_DFL)
@@ -7230,6 +7640,27 @@ def _die_by_signal(signum: int) -> None:
     except (ValueError, OSError):
         pass
     sys.exit(128 + signum)
+
+
+def _block_signals():
+    """
+    Block the handled signals for this thread and return the mask to restore,
+    or None where the platform cannot (no `pthread_sigmask`, as on Windows).
+    A signal that arrives meanwhile stays pending and is delivered on restore.
+    """
+    mask = getattr(signal, "pthread_sigmask", None)
+    sigs = _handled_signals()
+    if mask is None or not sigs:
+        return None
+    try:
+        return mask(signal.SIG_BLOCK, sigs)
+    except (ValueError, OSError):
+        return None
+
+
+def _restore_signals(old) -> None:
+    if old is not None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, old)
 
 
 # `dir_fd` support: with it the writer holds the target's directory open and
@@ -7251,7 +7682,7 @@ def _refuse_protected(path: str, st: os.stat_result, protected) -> None:
             raise UsageError(
                 f"refusing to write {path}: it is the same file as {label}. "
                 f"It was not when this command started, so something changed "
-                f"it while the command ran. Nothing was written."
+                f"it while the command ran. The target was not changed."
             )
 
 
@@ -7259,6 +7690,12 @@ class _AtomicPrivateWriter:
     """
     What `open_private` returns for a regular file or a path with nothing at it:
     a context manager over a 0600 temporary file in the target's own directory.
+
+    Constructing one touches nothing. The directory descriptor and the
+    temporary file are acquired in `__enter__`, so a writer that is built and
+    never entered holds no descriptor and leaves no file, and a failure while
+    acquiring them is cleaned up there, since `__exit__` is not called when
+    `__enter__` raises.
 
     Leaving the block cleanly flushes, fsyncs, closes and `os.replace`s the
     temporary file over the target, so the target is either the old bytes or
@@ -7270,8 +7707,19 @@ class _AtomicPrivateWriter:
     only atomic within one filesystem. It is named `.<target>.<random>.tmp`.
     SIGINT, SIGTERM and SIGHUP unwind and remove it: the first by Python's own
     KeyboardInterrupt, the other two through `_install_termination_handlers`,
-    which only the command line installs. SIGKILL, a power cut or a kernel
-    crash cannot be handled and can strand one; it is then still mode 0600.
+    which only the command line installs, and which leaves a signal alone that
+    the process was started ignoring. Any other signal that terminates the
+    process (SIGQUIT, SIGABRT, SIGUSR1 and SIGUSR2, SIGALRM, SIGKILL), a power
+    cut or a kernel crash cannot be handled and can strand one; it is then
+    still mode 0600. If the temporary file cannot be removed, a warning on
+    standard error names it.
+
+    The directory is opened O_RDONLY, else O_PATH (Linux, which needs no read
+    permission on it, so a directory that is only writable and searchable, mode
+    0333, works), else the writer falls back to paths. The fallback has no
+    descriptor to pin the directory with, so it is the weaker of the three; and
+    an O_PATH descriptor cannot be fsynced, so the rename is then not forced to
+    disk by this tool.
 
     Just before the rename the target is looked at once more, and the write is
     abandoned, temporary file removed, if it has become one of the files this
@@ -7279,30 +7727,59 @@ class _AtomicPrivateWriter:
     can swap the target for an input after `main` checked; it does not close
     it, because nothing in the filesystem API makes "check, then rename" one
     step. What the descriptor-relative calls below do close is the swap of the
-    target's parent directory after the writer opened it.
+    target's parent directory after the writer was entered.
     """
 
-    def __init__(self, path: str, directory: str, name: str,
-                 dirfd: Optional[int], protected) -> None:
+    def __init__(self, path: str, directory: str, name: str, protected) -> None:
         self._path = path
+        self._directory = directory
         self._name = name
-        self._dirfd = dirfd
         self._protected = list(protected)
+        self._dirfd: Optional[int] = None
         self._fh = None
+        self._tmpname = ""
         self._tmp_ref: Optional[str] = None
+        self._tmp_display = ""
+        self.stranded: Optional[str] = None
+
+    def __enter__(self):
+        _live_writers.add(self)
+        try:
+            self._dirfd = self._open_dir()
+            self._create_temp()
+        except BaseException:
+            self._abort()
+            raise
+        return self._fh
+
+    def _open_dir(self) -> Optional[int]:
+        if not _DIR_FD:
+            return None
+        for access in (os.O_RDONLY, getattr(os, "O_PATH", None)):
+            if access is None:
+                continue
+            try:
+                return os.open(self._directory, access | os.O_DIRECTORY
+                               | getattr(os, "O_CLOEXEC", 0))
+            except OSError:
+                continue
+        return None
+
+    def _create_temp(self) -> None:
+        path, directory = self._path, self._directory
         flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL
                  | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
-        prefix = "." + name[:100] + "."
+        prefix = "." + self._name[:100] + "."
         fd = -1
-        _live_writers.add(self)
         try:
             for _ in range(64):
                 tmpname = prefix + secrets.token_hex(6) + ".tmp"
                 self._tmpname = tmpname
-                self._tmp_ref = (tmpname if dirfd is not None
-                                 else os.path.join(directory, tmpname))
+                self._tmp_display = os.path.join(directory, tmpname)
+                self._tmp_ref = (tmpname if self._dirfd is not None
+                                 else self._tmp_display)
                 try:
-                    fd = os.open(self._tmp_ref, flags, 0o600, dir_fd=dirfd)
+                    fd = os.open(self._tmp_ref, flags, 0o600, dir_fd=self._dirfd)
                     break
                 except FileExistsError:
                     continue
@@ -7320,22 +7797,13 @@ class _AtomicPrivateWriter:
                     ) from None
             self._fh = os.fdopen(fd, "wb")
         except OSError as e:
-            self._release(fd)
             raise UsageError(_cannot_create_message(path, directory, e)) from None
-        except BaseException:
-            self._release(fd)
-            raise
-
-    def _release(self, fd: int) -> None:
-        if fd >= 0 and self._fh is None:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-        self._discard_temp()
-
-    def __enter__(self):
-        return self._fh
+        finally:
+            if fd >= 0 and self._fh is None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
     def __exit__(self, exc_type, exc, tb) -> bool:
         if exc_type is not None:
@@ -7351,8 +7819,9 @@ class _AtomicPrivateWriter:
             self._abort()
             raise
         # The rename is only durable once the directory entry is. Best effort:
-        # Windows cannot open a directory, and some filesystems refuse fsync on
-        # one. The file's own bytes were already synced above.
+        # Windows cannot open a directory, some filesystems refuse fsync on
+        # one, and an O_PATH descriptor cannot be fsynced at all. The file's
+        # own bytes were already synced above.
         try:
             if self._dirfd is not None:
                 os.fsync(self._dirfd)
@@ -7392,21 +7861,47 @@ class _AtomicPrivateWriter:
                         "a rename, and this tool will not fall back to "
                         "writing into it in place.")
             raise UsageError(
-                f"cannot replace {self._path}: {e.strerror}.{hint} Nothing "
-                f"was written and the file is unchanged. Write to another "
-                f"path."
+                f"cannot replace {self._path}: {e.strerror}.{hint} The target "
+                f"was not changed. Write to another path."
             ) from None
         self._tmp_ref = None
         _live_writers.discard(self)
 
     def _discard_temp(self) -> None:
-        ref, self._tmp_ref = self._tmp_ref, None
-        _live_writers.discard(self)
-        if ref is None:
-            return
+        """
+        Unlink the temporary file, safe to call from a signal handler that
+        interrupted another call to it. The handled signals are blocked for the
+        duration where the platform allows, so a second one waits until the
+        unlink is done; and the reference is cleared only after the unlink
+        succeeded, so where it cannot be blocked a second call still finds the
+        file and removes it (or finds it already gone, which is success).
+        """
+        old = _block_signals()
         try:
-            os.unlink(ref, dir_fd=self._dirfd)
-        except OSError:
+            ref = self._tmp_ref
+            if ref is not None:
+                try:
+                    os.unlink(ref, dir_fd=self._dirfd)
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    self._strand(e)
+                self._tmp_ref = None
+            _live_writers.discard(self)
+        finally:
+            _restore_signals(old)
+
+    def _strand(self, e: OSError) -> None:
+        self.stranded = self._tmp_display
+        try:
+            print(
+                f"warning: could not remove the temporary file "
+                f"{self._tmp_display}: {e.strerror}. It may hold the output, "
+                f"plaintext included, and is readable only by you. Delete it "
+                f"yourself.",
+                file=sys.stderr,
+            )
+        except Exception:
             pass
 
     def _close_dir(self) -> None:
@@ -7418,10 +7913,11 @@ class _AtomicPrivateWriter:
                 pass
 
     def _abort(self) -> None:
-        try:
-            self._fh.close()
-        except (OSError, ValueError):
-            pass
+        if self._fh is not None:
+            try:
+                self._fh.close()
+            except (OSError, ValueError):
+                pass
         self._discard_temp()
         self._close_dir()
 
@@ -7434,7 +7930,7 @@ def _cannot_create_message(path: str, directory: str, e: OSError) -> str:
             f"place, so the directory must be writable even when the file "
             f"itself is. Nothing was written."
         )
-    return f"cannot write {path}: {e.strerror}"
+    return f"cannot write {path}: {e.strerror} (in the directory {directory})"
 
 
 def open_private(path: str, protected=()):
@@ -7471,12 +7967,14 @@ def open_private(path: str, protected=()):
 
     A regular file, or no file at all, is written through a temporary file and
     replaced atomically; see `_AtomicPrivateWriter`. The target is never opened
-    for writing, so it is never truncated: a write that fails part-way (a full
-    disk, a quota, Ctrl-C, SIGTERM) leaves an existing target as it was and
-    leaves no temporary file behind. The new file is 0600 whatever the old one
-    was, which is also what narrows an existing world-readable target. What
-    that costs, all of it deliberate:
-      * the target's directory must be writable, even when the file is;
+    for writing for real, so it is never truncated: a write that fails part-way
+    (a full disk, a quota, Ctrl-C, SIGTERM) leaves an existing target as it was
+    and leaves no temporary file behind, except after a signal that cannot be
+    handled (see `_install_termination_handlers`). The new file is 0600
+    whatever the old one was, which is also what narrows an existing
+    world-readable target. What that costs, all of it deliberate:
+      * the target's directory must be writable, even when the file is; it
+        need not be readable;
       * a nearly full filesystem needs room for the old file and the new one
         together until the rename;
       * the new file is a new inode: other hard links to the old target keep
@@ -7488,6 +7986,11 @@ def open_private(path: str, protected=()):
     A read-only existing target is still refused, as it was before, by probing
     it for write access first.
 
+    This function itself creates nothing and holds nothing when it returns the
+    writer: the directory descriptor and the temporary file are acquired when
+    the `with` block is entered, and an error there (an unwritable directory,
+    say) is raised from the `with` statement.
+
     `protected` is a list of (description, (st_dev, st_ino)) for the files the
     command reads or prints into. A target that is one of them is refused, once
     when it is probed and once more just before the rename.
@@ -7496,12 +7999,15 @@ def open_private(path: str, protected=()):
     strand the ordinary case of re-running a command after a typo, and this is
     a recovery tool. The temporary file does use it, so two runs never share one.
 
-    The probe is non-blocking so that the pipe check can happen at all: opening
-    a FIFO for writing with no reader blocks until one arrives, which would
-    hang the tool before `fstat` ever ran. With no reader the open fails
-    instead, and with one waiting it succeeds and `fstat` names the pipe. The
-    descriptor is closed again before this returns for a regular file, and has
-    the flag cleared first for a device.
+    The probe opens the target O_WRONLY, with neither O_CREAT nor O_TRUNC, so
+    it can fail for a read-only file but changes nothing about it; what it
+    gives is `fstat`, for the type, owner and identity checks. It is also
+    non-blocking so that the pipe check can happen at all: opening a FIFO for
+    writing with no reader blocks until one arrives, which would hang the tool
+    before `fstat` ever ran. With no reader the open fails instead, and with
+    one waiting it succeeds and `fstat` names the pipe. The descriptor is
+    closed again before this returns for a regular file, and has the flag
+    cleared first for a device.
 
     This function does not know what the command reads beyond `protected`.
     Refusing an `--out` that names one of the command's inputs is
@@ -7527,74 +8033,64 @@ def open_private(path: str, protected=()):
         f"through it would put the output somewhere chosen by whoever "
         f"created the link. Remove it, or pick another path."
     )
-    dirfd: Optional[int] = None
-    if _DIR_FD:
-        try:
-            dirfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-        except OSError as e:
-            raise UsageError(f"cannot write {path}: {e.strerror}") from None
-    handed_over = False
+    probe: Optional[int]
     try:
-        target = name if dirfd is not None else path
-        probe: Optional[int]
+        probe = os.open(path, flags)
+    except FileNotFoundError:
+        # Nothing there to probe. A dangling symlink looks the same to
+        # open() without O_CREAT on some platforms, so ask lstat before
+        # creating.
         try:
-            probe = os.open(target, flags, dir_fd=dirfd)
-        except FileNotFoundError:
-            # Nothing there to probe. A dangling symlink looks the same to
-            # open() without O_CREAT on some platforms, so ask lstat before
-            # creating.
-            try:
-                is_link = stat.S_ISLNK(os.lstat(target, dir_fd=dirfd).st_mode)
-            except OSError:
-                is_link = False
-            if is_link:
-                raise UsageError(symlink) from None
-            probe = None
-        except OSError as e:
-            # ELOOP here means O_NOFOLLOW did its job, and the generic strerror
-            # for it ("Too many levels of symbolic links") describes a
-            # completely different problem. ENXIO is a FIFO with nobody
-            # reading it, or a socket: "No such device or address" says
-            # nothing an heir can act on. Everything else — no write
-            # permission on an existing file, a read-only filesystem — is an
-            # ordinary mistake that was answering with a traceback.
-            if e.errno == errno.ELOOP:
-                raise UsageError(symlink) from None
-            if e.errno == errno.ENXIO:
-                raise UsageError(not_a_file) from None
-            raise UsageError(f"cannot write {path}: {e.strerror}") from None
+            is_link = stat.S_ISLNK(os.lstat(path).st_mode)
+        except OSError:
+            is_link = False
+        if is_link:
+            raise UsageError(symlink) from None
+        probe = None
+    except OSError as e:
+        # ELOOP here means O_NOFOLLOW did its job, and the generic strerror
+        # for it ("Too many levels of symbolic links") describes a
+        # completely different problem. ENXIO is a FIFO with nobody
+        # reading it, or a socket: "No such device or address" says
+        # nothing an heir can act on. Everything else — no write
+        # permission on an existing file, a read-only filesystem — is an
+        # ordinary mistake that was answering with a traceback.
+        if e.errno == errno.ELOOP:
+            raise UsageError(symlink) from None
+        if e.errno == errno.ENXIO:
+            raise UsageError(not_a_file) from None
+        hint = ""
+        if e.errno in (errno.EACCES, errno.EPERM):
+            hint = (f" (it needs write permission on the file and search "
+                    f"permission on the directory {directory})")
+        raise UsageError(f"cannot write {path}: {e.strerror}{hint}") from None
 
-        if probe is not None:
-            try:
-                st = os.fstat(probe)
-                if stat.S_ISCHR(st.st_mode):
-                    if hasattr(os, "O_NONBLOCK"):
-                        import fcntl
-                        fcntl.fcntl(probe, fcntl.F_SETFL,
-                                    fcntl.fcntl(probe, fcntl.F_GETFL)
-                                    & ~os.O_NONBLOCK)
-                    return os.fdopen(probe, "wb")
-                if not stat.S_ISREG(st.st_mode):
-                    raise UsageError(not_a_file)
-                if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
-                    raise UsageError(
-                        f"refusing to write {path}: it already exists and belongs "
-                        f"to another user. On a shared machine that is a file "
-                        f"someone else put there, and writing into it would hand "
-                        f"them the output. Remove it, or pick another path."
-                    )
-                _refuse_protected(path, st, protected)
-            except BaseException:
-                os.close(probe)
-                raise
+    if probe is not None:
+        try:
+            st = os.fstat(probe)
+            if stat.S_ISCHR(st.st_mode):
+                if hasattr(os, "O_NONBLOCK"):
+                    import fcntl
+                    fcntl.fcntl(probe, fcntl.F_SETFL,
+                                fcntl.fcntl(probe, fcntl.F_GETFL)
+                                & ~os.O_NONBLOCK)
+                return os.fdopen(probe, "wb")
+            if not stat.S_ISREG(st.st_mode):
+                raise UsageError(not_a_file)
+            if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+                raise UsageError(
+                    f"refusing to write {path}: it already exists and belongs "
+                    f"to another user. On a shared machine that is a file "
+                    f"someone else put there, and writing into it would hand "
+                    f"them the output. Remove it, or pick another path."
+                )
+            _refuse_protected(path, st, protected)
+        except BaseException:
             os.close(probe)
+            raise
+        os.close(probe)
 
-        writer = _AtomicPrivateWriter(path, directory, name, dirfd, protected)
-        handed_over = True
-        return writer
-    finally:
-        if dirfd is not None and not handed_over:
-            os.close(dirfd)
+    return _AtomicPrivateWriter(path, directory, name, protected)
 
 
 def warn_argv_secrets(args: argparse.Namespace) -> None:
@@ -7799,6 +8295,8 @@ def _load_container(args) -> bytes:
 
 
 _STDOUT_LABEL = "standard output (redirected to a file)"
+_STDERR_LABEL = "standard error (redirected to a file)"
+_STD_LABELS = (_STDOUT_LABEL, _STDERR_LABEL)
 
 
 def _identity(path: str) -> Optional[tuple]:
@@ -7843,8 +8341,8 @@ def _reads_stdin(args: argparse.Namespace) -> bool:
 def _protected_files(args: argparse.Namespace) -> list:
     """
     [(description, (st_dev, st_ino))] for every file this command reads, and for
-    the file standard output goes to when that is a regular file. `--out` must
-    be none of them. Taken once, before anything is read, and handed to
+    the files standard output and standard error go to when those are regular
+    files. `--out` must be none of them. Taken once, before anything is read, and handed to
     `open_private` so it can check again just before the rename.
     """
     found = []
@@ -7863,6 +8361,9 @@ def _protected_files(args: argparse.Namespace) -> list:
     ident = _stream_identity(sys.stdout)
     if ident:
         found.append((_STDOUT_LABEL, ident))
+    ident = _stream_identity(sys.stderr)
+    if ident:
+        found.append((_STDERR_LABEL, ident))
     return found
 
 
@@ -7890,21 +8391,30 @@ def _refuse_output_aliasing(args: argparse.Namespace, protected: list) -> Option
     same mistake spelled with a redirect, so a standard input that is a regular
     file is checked too, for the commands and argument forms that read it.
 
-    Standard output is checked as well, when it is a regular file: it is where
-    `add-shares` prints the one-time shares and where every command writes
-    without `--out`. `add-shares --out B > B` would print them into the old
-    inode of B after the rename had unlinked it, and `decrypt --in X >> X` or
-    `1<>X` would write the plaintext into the container.
+    Standard output and standard error are checked as well, when they are
+    regular files. Standard output is where `add-shares` prints the one-time
+    shares and where every command writes without `--out`: `add-shares --out B
+    > B` would print them into the old inode of B after the rename had unlinked
+    it, and `decrypt --in X >> X` or `1<>X` would write the plaintext into the
+    container. Standard error is where the warnings and the one-line errors
+    go: `decrypt --in X 2>> X` would append them to the container, and `--out X
+    2> X` would lose them to the rename. Each is refused when it is the same
+    file as `--out` or as any input.
 
-    What this cannot see, and does not try to: a pipe. `cat X | keym2.py
-    decrypt --out X` and `--in <(cat X) --out X` hand this process an anonymous
-    pipe that says nothing about the file behind it. Nor `cmd < X > X`, whose
-    `>` the shell truncated before this process started.
+    What this can see: `cmd < X > X` and `cmd < X 2> X` are refused, because
+    standard input and standard output (or error) are then one file. The shell
+    truncated X before this process started, so the refusal cannot bring its
+    bytes back; it only stops the command from going on to write into it.
+
+    What it cannot see, and does not try to: a pipe. `cat X | keym2.py decrypt
+    --out X` and `--in <(cat X) --out X` hand this process an anonymous pipe
+    that says nothing about the file behind it.
     """
     out = getattr(args, "outfile", None)
     out_id = _identity(out) if out else None
     stdout_id = next((i for label, i in protected if label == _STDOUT_LABEL), None)
-    inputs = [(label, i) for label, i in protected if label != _STDOUT_LABEL]
+    stderr_id = next((i for label, i in protected if label == _STDERR_LABEL), None)
+    inputs = [(label, i) for label, i in protected if label not in _STD_LABELS]
     if out_id:
         for label, ident in inputs:
             if ident == out_id:
@@ -7922,16 +8432,49 @@ def _refuse_output_aliasing(args: argparse.Namespace, protected: list) -> Option
                 f"add-shares prints once, would be lost. Redirect standard "
                 f"output to a different file."
             )
-    if stdout_id:
-        for label, ident in inputs:
-            if ident == stdout_id:
-                return (
-                    f"refusing to run: standard output is redirected to the "
-                    f"same file as {label}. Writing there would overwrite the "
-                    f"input. (If the redirect truncated it, the file is "
-                    f"already empty.) Send the output to a different file."
-                )
+        if stderr_id == out_id:
+            return (
+                f"refusing to write {out}: standard error is redirected to "
+                f"the same file. The output would be moved over it and "
+                f"anything printed to standard error, such as warnings, "
+                f"would be lost. Redirect standard error to a different file."
+            )
+    for stream, ident, what in (("standard output", stdout_id, "Send the output"),
+                                ("standard error", stderr_id, "Send standard error")):
+        if ident:
+            for label, in_ident in inputs:
+                if in_ident == ident:
+                    return (
+                        f"refusing to run: {stream} is redirected to the "
+                        f"same file as {label}. Writing there would overwrite "
+                        f"the input. (If the redirect truncated it, the file "
+                        f"is already empty.) {what} to a different file."
+                    )
     return None
+
+
+def _report_refusal(message: str, args: argparse.Namespace, protected: list) -> None:
+    """
+    Print a refusal on standard error, unless standard error is one of the files
+    the refusal is protecting: then the message would be written into it, which
+    is the very thing being refused. It goes to standard output instead, and if
+    that is protected too nothing is printed and the exit status is all there
+    is. Stated plainly in the docs: a refusal is never written into a file this
+    command was refused for.
+    """
+    unsafe = {i for label, i in protected if label not in _STD_LABELS}
+    out = getattr(args, "outfile", None)
+    out_id = _identity(out) if out else None
+    if out_id:
+        unsafe.add(out_id)
+    for stream in (sys.stderr, sys.stdout):
+        ident = _stream_identity(stream)
+        if ident is None or ident not in unsafe:
+            try:
+                print(f"error: {message}", file=stream)
+            except (OSError, ValueError):
+                pass
+            return
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -8121,6 +8664,20 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     args = ap.parse_args(argv)
 
+    # Before anything is read, prompted for or created, and before the first
+    # thing is printed to standard error: a refused command must leave every
+    # file as it found it, and the warning below is written to standard error,
+    # which may itself be the container (`2>> X`). selftest and prf-salt take
+    # no container and no --out, so there is nothing for them to protect.
+    # See _refuse_output_aliasing.
+    protected: list = []
+    if args.cmd not in ("selftest", "prf-salt"):
+        protected = _protected_files(args)
+        aliasing = _refuse_output_aliasing(args, protected)
+        if aliasing:
+            _report_refusal(aliasing, args, protected)
+            return 1
+
     # Before any work, so the warning is on screen while the KDF runs rather
     # than after the secret has already been used.
     warn_argv_secrets(args)
@@ -8138,14 +8695,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"error: {e}", file=sys.stderr)
             return 1
         return 0
-
-    # Before anything is read, prompted for or created: a refused command must
-    # leave every file as it found it. See _refuse_output_aliasing.
-    protected = _protected_files(args)
-    aliasing = _refuse_output_aliasing(args, protected)
-    if aliasing:
-        print(f"error: {aliasing}", file=sys.stderr)
-        return 1
 
     # `join --part … --part …` is a complete command line that needs no input
     # stream: every part is already on it. Reading stdin unconditionally made

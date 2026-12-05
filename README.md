@@ -808,14 +808,21 @@ process list to every other account on the machine while the KDF ran. Prefer
 the interactive prompt, or `--shares-from` with a file only you can read.
 
 **What it does so a recovery cannot overwrite the backup it is reading.** Both
-scripts write `--out` to a temporary file next to it and move that into place
-only when it is complete, so a full disk or an interrupt leaves an existing
-`--out` as it was. They refuse an `--out` that is the same file as `--in`,
-`--key-file` or `--shares-from` (the same path, a relative or absolute spelling,
-a symlink or a hard link), and a standard input or output redirected from or to
-one of those files. They do not detect a pipe: `cat backup.keym | python3
-keym2.py decrypt --out backup.keym` hands the script no file name to compare,
-so write the output to a new name. The directory of `--out` must be writable.
+scripts write `--out` to a temporary file next to it (`.<name>.<random>.tmp`,
+readable only by you) and move that into place only when it is complete, so a
+full disk, Ctrl-C, SIGTERM or SIGHUP leaves an existing `--out` as it was. A
+command started ignoring SIGTERM or SIGHUP (as `nohup` does for SIGHUP) keeps
+ignoring it and runs to the end. Any other signal that kills a process
+(SIGQUIT, SIGKILL, a power cut) can leave that temporary file behind; delete it.
+They refuse an `--out` that is the same file as `--in`, `--key-file` or
+`--shares-from` (the same path, a relative or absolute spelling, a symlink or a
+hard link), and a standard input, output or error redirected from or to one of
+those files, or an output or error redirected to `--out`. When standard error is
+one of those files the refusal goes to standard output rather than into it. They
+do not detect a pipe: `cat backup.keym | python3 keym2.py decrypt --out
+backup.keym` hands the script no file name to compare, so write the output to a
+new name. The directory of `--out` must be writable and searchable; it need not
+be readable.
 
 **Two scripts, because there are two container generations.** The app writes
 **KEYM v3**, and `keym2.py` reads v4, v3 and v2 alike — one command, whichever
