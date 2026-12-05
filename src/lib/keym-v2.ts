@@ -56,6 +56,7 @@ import {
   isUserFacingError,
   KdfId,
   kdfMemoryUnavailable,
+  type KdfMemoryOperation,
   KeymakerError,
   loadNoble,
   runArgon2id,
@@ -944,11 +945,12 @@ async function deriveBothSlotKey(
   kdfInput: Uint8Array,
   shareSecret: Uint8Array,
   salt: Uint8Array,
-  kdf: Keym2KdfParams
+  kdf: Keym2KdfParams,
+  operation: KdfMemoryOperation
 ): Promise<Uint8Array> {
   if (kdf.kdf === KEYM2_KDF_HKDF) reject();
   if (shareSecret.length !== MASTER_KEY_LEN) reject();
-  const passphraseKey = await deriveSlotKey(kdfInput, salt, kdf);
+  const passphraseKey = await deriveSlotKey(kdfInput, salt, kdf, operation);
   const bothInput = lpConcat([CTX_BOTH_INPUT, passphraseKey, shareSecret]);
   try {
     return await deriveSlotKey(bothInput, salt, { kdf: KEYM2_KDF_HKDF });
@@ -958,18 +960,33 @@ async function deriveBothSlotKey(
   }
 }
 
-/** §4.3 / §4.8. The slot key for a slot, from whichever secret it takes. */
+/**
+ * §4.3 / §4.8. The slot key for a slot, from whichever secret it takes. The
+ * reader's: `unwrapCandidates` is the only caller, and it rebuilds the message
+ * for a lack of memory itself from what the whole walk saw.
+ */
 async function deriveSlotKeyFor(slot: Keym2Slot, secret: SlotSecret): Promise<Uint8Array> {
   if (slot.slotType === KEYM2_SLOT_TYPE_BOTH) {
     if (secret instanceof Uint8Array) reject();
-    return deriveBothSlotKey(secret.kdfInput, secret.shareSecret, slot.salt, slot.kdf);
+    return deriveBothSlotKey(secret.kdfInput, secret.shareSecret, slot.salt, slot.kdf, "check");
   }
   if (!(secret instanceof Uint8Array)) reject();
-  return deriveSlotKey(secret, slot.salt, slot.kdf);
+  return deriveSlotKey(secret, slot.salt, slot.kdf, "check");
 }
 
-/** §4.3. The slot key, from that slot's own KDF, salt and parameters. */
-async function deriveSlotKey(kdfInput: Uint8Array, salt: Uint8Array, kdf: Keym2KdfParams): Promise<Uint8Array> {
+/**
+ * §4.3. The slot key, from that slot's own KDF, salt and parameters.
+ *
+ * `operation` is only the sentence a lack of memory carries (§6.2). The default
+ * is the writers', which are the callers that do not say: every writer derives
+ * for a setting it chose, and the one reader passes `"check"`.
+ */
+async function deriveSlotKey(
+  kdfInput: Uint8Array,
+  salt: Uint8Array,
+  kdf: Keym2KdfParams,
+  operation: KdfMemoryOperation = "write"
+): Promise<Uint8Array> {
   if (kdf.kdf === KEYM2_KDF_HKDF) {
     // §3.2. No cost parameters, because the secret this stretches is already 32
     // CSPRNG bytes and 2^256 does not get larger when multiplied by a work
@@ -999,6 +1016,7 @@ async function deriveSlotKey(kdfInput: Uint8Array, salt: Uint8Array, kdf: Keym2K
     memoryKiB: kdf.params.memoryKiB,
     parallelism: kdf.params.parallelism,
     hashLength: MASTER_KEY_LEN,
+    operation,
   });
 }
 
@@ -1446,6 +1464,12 @@ async function* unwrapCandidates(
   // §6.2: the most memory any slot declared and this device would not give.
   // Zero means no slot failed that way.
   let memoryShortKiB = 0;
+  // §6.2, Precedence: has any slot unwrapped? The wrap is an AEAD under the key
+  // derived from the secret supplied, so an unwrap proves the secret right for
+  // that slot. A consumer that then asks for the next candidate has found that
+  // the master key does not open the payload, which is the file's fault, and a
+  // lack of memory elsewhere must not be reported over that.
+  let unwrapped = false;
 
   for (const record of container.records) {
     const slot = parseKeym2Slot(record);
@@ -1523,6 +1547,7 @@ async function* unwrapCandidates(
       secureErase(slotKey);
     }
     if (master !== null && master.length === MASTER_KEY_LEN) {
+      unwrapped = true;
       yield { master, slot };
     } else if (master !== null) {
       secureErase(master);
@@ -1531,11 +1556,14 @@ async function* unwrapCandidates(
 
   // The table is exhausted, which only a consumer that has not found its slot
   // ever sees: one that stops at a candidate never reaches this line. §6.2: if a
-  // slot was not tried for want of memory, nothing has judged the secret or the
-  // file, so the ordinary "Decryption failed." its caller would raise next
-  // would be a verdict nobody reached. It depends on the slot's declared memory
-  // and this device only, and it is the same for a right secret and a wrong one.
-  if (memoryShortKiB > 0) throw kdfMemoryUnavailable(memoryShortKiB);
+  // slot was not tried for want of memory and no slot unwrapped, nothing has
+  // judged the file and the secret has not been checked against every way in, so
+  // the ordinary "Decryption failed." its caller would raise next would be a
+  // verdict nobody reached. If a slot did unwrap, the secret was right and the
+  // file is not, which is that ordinary failure. The report depends on the
+  // slot's declared memory, this device and which slots were attempted, never on
+  // the value of the secret.
+  if (memoryShortKiB > 0 && !unwrapped) throw kdfMemoryUnavailable(memoryShortKiB, "check");
 }
 
 /**
@@ -2236,7 +2264,7 @@ export async function encryptKeym2WithSharesRequiredToSink(
       async () => {
         const kdfInput = await buildKdfInput(password, keyFile);
         try {
-          return await deriveBothSlotKey(kdfInput, shareSecret, salt, options.kdf);
+          return await deriveBothSlotKey(kdfInput, shareSecret, salt, options.kdf, "write");
         } finally {
           secureErase(kdfInput);
         }

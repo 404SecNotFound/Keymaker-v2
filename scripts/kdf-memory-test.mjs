@@ -7,25 +7,39 @@
  * tab whose WebAssembly memory will not grow that far, hash-wasm throws instead
  * of deriving, and the readers used to swallow that and report the generic
  * failure. The owner then retyped a correct password, or discarded a sound
- * backup. This holds the fix to six things:
+ * backup. This holds the fix to these things:
  *
  *  1. **Typed.** An allocation failure from Argon2id, in either wording seen in
  *     the wild, surfaces as `kdf-memory-unavailable` on the v1 path and on the
  *     v2 path, for the right password and for a wrong one alike (it is not an
- *     oracle), naming the memory the container declares, saying the password
- *     was not tested, and never saying the password may be incorrect.
+ *     oracle), naming the memory the container declares, saying what was
+ *     entered could not be fully checked, and never saying the password may be
+ *     incorrect, and never saying it "was not tested" (another slot may have
+ *     tested and rejected it).
  *  2. **Still a walk.** A v2 container whose first slot cannot be allocated
  *     still opens through its second slot.
  *  3. **Still a failure.** With memory available, a wrong password gives the
  *     ordinary generic failure, and the right one opens.
  *  4. **Not over-claimed.** A slot the library refuses on its parameters (the
  *     "Memory size should be" refusal), a stack overflow that happens to be a
- *     RangeError, and an unrelated exception are all still ordinary, skipped
- *     slots, so a refused slot reads like a wrong password exactly as before.
- *  5. **The largest need is named** when several slots fail.
+ *     RangeError, an unrelated exception, and a failure raised by PBKDF2 are
+ *     all still ordinary, skipped slots, so a refused slot reads like a wrong
+ *     password exactly as before.
+ *  5. **The largest need is named** when several slots fail, whichever slot is
+ *     the larger.
  *  6. **Across the worker boundary.** The shipping worker answers with the typed
  *     code and the message, which is what the page shows; it does not collapse
  *     it to "Decryption failed.".
+ *  7. **Precedence.** A slot that unwrapped proves the secret right for it; if
+ *     the payload then does not open, the file is what is wrong and the answer is
+ *     the ordinary failure, not a lack of memory elsewhere, in either slot order.
+ *  8. **Writing says so in its own words.** Every writer (v1, v2, with strips,
+ *     with strips-and-password, streamed, and through the worker's encrypt and
+ *     encrypt-stream) keeps the typed code and says that no backup was made and
+ *     to lower the memory setting, not the reading sentence; nothing reaches the
+ *     sink.
+ *  9. **The rehearsal** lets that one failure through in the crypto core's own
+ *     words and keeps its "check the strips" text for every other.
  *
  * The allocator cannot be made to fail on demand, so hash-wasm's `argon2id` is
  * wrapped by a shim, and wrapped the way the library behaves: it checks the
@@ -93,7 +107,11 @@ const outfile = join(OUT, "kdf-memory.mjs");
 await esbuild.build({
   stdin: {
     contents: `import "./crypto-worker";
-      export { encryptData, decryptData, KdfId, CipherId, isUserFacingError, KeymakerError, isKdfAllocationFailure } from "./keymaker-crypto";
+      export {
+        encryptData, decryptData, KdfId, CipherId, isUserFacingError, KeymakerError, isKdfAllocationFailure,
+        encryptContainer, encryptContainerWithSlots, encryptContainerWithSharesRequired, encryptContainerToSink,
+      } from "./keymaker-crypto";
+      export { rehearsalFailureMessage } from "../components/encryptor/rehearsal-message";
       export {
         encryptKeym2WithSlots, decryptKeym2, keym2SlotTableOffset, keym2SlotLen, keym2SlotCountOffset,
         KEYM2_VERSION_V2, KEYM2_VERSION_V3,
@@ -147,8 +165,18 @@ const isMemoryError = (r, mib) =>
   (mib === undefined || r.error.message.includes(`${mib} MiB`));
 const isGeneric = (r) =>
   r.error !== undefined && !(r.error instanceof m.KeymakerError) && /^Decryption failed/.test(r.error.message);
+// The reading sentence: what was entered could not be fully checked here. Not "not
+// tested" (false when another slot ran and rejected it), and no verdict on either.
 const neverBlamesThePassword = (r) =>
-  r.error !== undefined && /not tested/.test(r.error.message) && !/may be incorrect|corrupted|Decryption failed/i.test(r.error.message);
+  r.error !== undefined && /could not be fully checked/.test(r.error.message) &&
+  /does not mean it is wrong/.test(r.error.message) &&
+  !/not tested|may be incorrect|corrupted|Decryption failed/i.test(r.error.message);
+// The writing sentence: no backup was made, and what to change. Not the reading one.
+const isWriteMemoryError = (r, mib) =>
+  r.error instanceof m.KeymakerError && r.error.code === "kdf-memory-unavailable" &&
+  r.error.message.includes(`${mib} MiB`) && /no backup was made/.test(r.error.message) &&
+  /Lower the Memory setting/.test(r.error.message) &&
+  !/fully checked|not tested|check a password|ways in/.test(r.error.message);
 const text = (u8) => new TextDecoder().decode(u8);
 
 // ---------------------------------------------------------------------------
@@ -245,6 +273,37 @@ ok(Object.values(ALLOCATION_FAILURES).every((make) => m.isKdfAllocationFailure(m
    !m.isKdfAllocationFailure("a string") && !m.isKdfAllocationFailure(undefined),
    "the classifier recognises exactly the allocation failures");
 
+// PBKDF2 raising what an allocation failure raises. The shim above is never reached for a
+// PBKDF2 slot, so it cannot show that the classification belongs to Argon2id alone; this
+// can, by making WebCrypto's PBKDF2 throw a RangeError of the same wording.
+{
+  const subtle = globalThis.crypto.subtle;
+  const realDeriveBits = subtle.deriveBits.bind(subtle);
+  const pb1 = await m.encryptData(ab(enc.encode(PLAINTEXT)), PASSWORD, null,
+    { kdf: { kdf: m.KdfId.PBKDF2, params: { iterations: 1000 } }, cipher: m.CipherId.AES_256_GCM, enforceWritePolicy: false });
+  const pb2 = (await m.encryptKeym2WithSlots(enc.encode(PLAINTEXT), PASSWORD, null,
+    { kdf: { kdf: m.KdfId.PBKDF2, params: { iterations: 1000 } }, cipher: m.CipherId.AES_256_GCM, enforceWritePolicy: false }, {})).container;
+  Object.defineProperty(subtle, "deriveBits", {
+    configurable: true,
+    value: (algorithm, ...rest) => {
+      if (algorithm?.name === "PBKDF2") throw new RangeError("Invalid typed array length: 268436480");
+      return realDeriveBits(algorithm, ...rest);
+    },
+  });
+  try {
+    const v1pb = await attempt(() => m.decryptData(pb1.slice(0), PASSWORD, null));
+    ok(v1pb.error !== undefined && !(v1pb.error instanceof m.KeymakerError) && /^Decryption failed/.test(v1pb.error.message),
+       "v1, a RangeError raised by PBKDF2: an ordinary failure, never a lack of memory", String(v1pb.error?.message ?? "opened"));
+    const v2pb = await attempt(() => m.decryptKeym2(pb2, PASSWORD, null));
+    ok(isGeneric(v2pb), "v2, a RangeError raised by PBKDF2: an ordinary failure, never a lack of memory",
+       String(v2pb.error?.message ?? "opened"));
+  } finally {
+    delete subtle.deriveBits;
+  }
+  const back = await attempt(() => m.decryptKeym2(pb2, PASSWORD, null));
+  ok(back.opened !== undefined, "...and with PBKDF2 restored the container opens", String(back.error?.message ?? ""));
+}
+
 // A slot the library itself refuses (memory_kib < 8 x parallelism: the F6 pair,
 // six rewritten bytes in slot 0) while the fault is armed. The shim lets the
 // library see it first, as the real thing does, so this is the refusal and not
@@ -292,6 +351,63 @@ ok(Object.values(ALLOCATION_FAILURES).every((make) => m.isKdfAllocationFailure(m
     const r = await attempt(() => m.decryptKeym2(two, PASSWORD, null));
     ok(isMemoryError(r, 32), "two slots cannot allocate: the larger need (32 MiB) is the one named", String(r.error?.message ?? "opened"));
   });
+  // The same two records with the larger one FIRST. Every fixture that puts the larger
+  // slot last is passed by a reader that keeps the last failure instead of the largest.
+  const twoLargestFirst = two.slice();
+  const dvFirst = new DataView(twoLargestFirst.buffer, twoLargestFirst.byteOffset, twoLargestFirst.byteLength);
+  dvFirst.setUint32(table + 42, 32 * 1024, false);
+  dvFirst.setUint32(table + width + 42, 19 * 1024, false);
+  await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], async () => {
+    const r = await attempt(() => m.decryptKeym2(twoLargestFirst, PASSWORD, null));
+    ok(isMemoryError(r, 32),
+       "two slots cannot allocate, the larger FIRST: the larger need (32 MiB) is still the one named",
+       String(r.error?.message ?? "opened"));
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. Precedence. A slot that unwrapped proves the secret right for it.
+  // -------------------------------------------------------------------------
+  const flipLast = (u8) => { const c = u8.slice(); c[c.length - 1] ^= 1; return c; };
+  const appendSlot = (container, record) => {
+    const w = record.length;
+    const t = m.keym2SlotTableOffset(container[4]);
+    const out = new Uint8Array(container.length + w);
+    out.set(container.subarray(0, t + w), 0);
+    out.set(record, t + w);
+    out.set(container.subarray(t + w), t + 2 * w);
+    out[m.keym2SlotCountOffset(container[4])] = 2;
+    return out;
+  };
+  const PBKDF2_OPTS = {
+    kdf: { kdf: m.KdfId.PBKDF2, params: { iterations: 1000 } },
+    cipher: m.CipherId.AES_256_GCM,
+    enforceWritePolicy: false,
+  };
+  const pbBase = (await m.encryptKeym2WithSlots(enc.encode(PLAINTEXT), PASSWORD, null, PBKDF2_OPTS, {}, m.KEYM2_VERSION_V2)).container;
+  // Slot 0 is this container's PBKDF2 passphrase slot; slot 1 is an Argon2id record from
+  // another container, which cannot unwrap here but whose KDF is run (and fails) all the same.
+  const mixed = appendSlot(pbBase, second);
+  const mixedBad = appendSlot(flipLast(pbBase), second);
+  const sharedBad = flipLast(shared.container);
+  const KIND = ALLOCATION_FAILURES["RangeError: Invalid typed array length"];
+  await withFault(KIND, async () => {
+    const intact = await attempt(() => m.decryptKeym2(mixed, PASSWORD, null));
+    ok(intact.opened !== undefined && text(intact.opened.data) === PLAINTEXT,
+       "precedence: an intact container whose slot 0 unwraps opens, with a later slot unable to allocate",
+       String(intact.error?.message ?? ""));
+    const slot0Unwraps = await attempt(() => m.decryptKeym2(mixedBad, PASSWORD, null));
+    ok(isGeneric(slot0Unwraps),
+       "precedence: slot 0 unwraps, the payload is damaged, slot 1 cannot allocate: the ordinary failure, not a lack of memory",
+       String(slot0Unwraps.error?.message ?? "opened"));
+    const slot1Unwraps = await attempt(() => m.decryptKeym2(sharedBad, PASSWORD, null, strips));
+    ok(isGeneric(slot1Unwraps),
+       "precedence: slot 0 cannot allocate, slot 1 unwraps through the strips, the payload is damaged: the ordinary failure",
+       String(slot1Unwraps.error?.message ?? "opened"));
+    const nothingUnwrapped = await attempt(() => m.decryptKeym2(sharedBad, PASSWORD, null));
+    ok(isMemoryError(nothingUnwrapped, 19),
+       "precedence: the same damaged container, but the secret reaches only the slot that cannot run: still a lack of memory",
+       String(nothingUnwrapped.error?.message ?? "opened"));
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -300,8 +416,8 @@ ok(Object.values(ALLOCATION_FAILURES).every((make) => m.isKdfAllocationFailure(m
 await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], async () => {
   for (const [label, data] of [["v1", v1.slice(0)], ["v2", ab(single.container)]]) {
     const res = await send({ op: "decrypt", data, password: PASSWORD, keyFile: null });
-    ok(res?.ok === false && res.code === "kdf-memory-unavailable" && /not tested/.test(res.message) &&
-       !/may be incorrect|corrupted|Decryption failed/i.test(res.message),
+    ok(res?.ok === false && res.code === "kdf-memory-unavailable" && /could not be fully checked/.test(res.message) &&
+       !/not tested|may be incorrect|corrupted|Decryption failed/i.test(res.message),
        `the worker answers a ${label} decrypt with the typed code and a message that does not blame the password`,
        JSON.stringify(res));
   }
@@ -310,6 +426,102 @@ await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], a
   const res = await send({ op: "decrypt", data: ab(single.container), password: "not the password", keyFile: null });
   ok(res?.ok === false && res.code === null && res.message === "Decryption failed.",
      "the worker still answers a wrong password with no code and the generic message", JSON.stringify(res));
+}
+
+// ---------------------------------------------------------------------------
+// 8. Writing. The same failure while *making* a backup says so in its own words.
+// ---------------------------------------------------------------------------
+{
+  const data = () => ab(enc.encode(PLAINTEXT));
+  const file = () => new Blob([enc.encode(PLAINTEXT)]);
+  const sinkWrites = [];
+  const sink = { write: async (bytes) => { sinkWrites.push(bytes.length); } };
+  const writers = {
+    "v1 encryptData": () => m.encryptData(data(), PASSWORD, null, OPTS),
+    "v2 encryptKeym2WithSlots, one slot": () => m.encryptKeym2WithSlots(enc.encode(PLAINTEXT), PASSWORD, null, OPTS, {}),
+    "v2 encryptKeym2WithSlots, with strips": () =>
+      m.encryptKeym2WithSlots(enc.encode(PLAINTEXT), PASSWORD, null, OPTS, { shamir: { threshold: 2, count: 3 } }),
+    "encryptContainer": () => m.encryptContainer(data(), PASSWORD, null, OPTS),
+    "encryptContainerWithSlots, with strips": () =>
+      m.encryptContainerWithSlots(data(), PASSWORD, null, OPTS, { shamir: { threshold: 2, count: 3 } }),
+    "encryptContainerWithSharesRequired (password and strips)": () =>
+      m.encryptContainerWithSharesRequired(data(), PASSWORD, null, OPTS, 2, 3),
+    "encryptContainerToSink (streamed)": () => m.encryptContainerToSink(file(), PASSWORD, null, OPTS, {}, sink),
+  };
+  for (const [wording, make] of Object.entries(ALLOCATION_FAILURES)) {
+    for (const [name, write] of Object.entries(writers)) {
+      sinkWrites.length = 0;
+      await withFault(make, async () => {
+        const r = await attempt(write);
+        ok(isWriteMemoryError(r, 19), `${name}, ${wording}: kdf-memory-unavailable, written for a write (no backup made, lower the setting)`,
+           String(r.error?.message ?? "opened"));
+      });
+      if (name.includes("Sink")) ok(sinkWrites.length === 0, `${name}, ${wording}: nothing reached the sink`, String(sinkWrites));
+    }
+  }
+  // An unrelated failure is still the writers' own generic one.
+  await withFault(NOT_MEMORY["an unrelated exception"], async () => {
+    const r1 = await attempt(writers["v1 encryptData"]);
+    ok(r1.error !== undefined && !(r1.error instanceof m.KeymakerError) && /^Encryption failed/.test(r1.error.message),
+       "v1 encryptData, an unrelated failure: still 'Encryption failed. Please try again.'", String(r1.error?.message ?? "opened"));
+    const r2 = await attempt(writers["encryptContainer"]);
+    ok(r2.error !== undefined && !(r2.error instanceof m.KeymakerError) && /^Encryption failed/.test(r2.error.message),
+       "encryptContainer, an unrelated failure: still 'Encryption failed. Please try again.'", String(r2.error?.message ?? "opened"));
+  });
+  // And with memory available every one of them writes.
+  for (const [name, write] of Object.entries(writers)) {
+    const r = await attempt(write);
+    ok(r.opened !== undefined, `${name}: with memory available it writes`, String(r.error?.message ?? ""));
+  }
+
+  // Through the worker, which is what the page calls: the typed code and the writing
+  // sentence cross the boundary, and the stream carries no chunk before it.
+  const workerRequests = {
+    "encrypt": { op: "encrypt", data: data(), password: PASSWORD, keyFile: null, options: OPTS },
+    "encrypt with strips": { op: "encrypt", data: data(), password: PASSWORD, keyFile: null, options: OPTS, shamir: { threshold: 2, count: 3 } },
+    "encrypt with password and strips": { op: "encrypt", data: data(), password: PASSWORD, keyFile: null, options: OPTS, shamir: { threshold: 2, count: 3, withPassword: true } },
+    "encrypt-stream": { op: "encrypt-stream", file: file(), password: PASSWORD, keyFile: null, options: OPTS },
+    "encrypt-stream with strips": { op: "encrypt-stream", file: file(), password: PASSWORD, keyFile: null, options: OPTS, shamir: { threshold: 2, count: 3 } },
+  };
+  for (const [name, req] of Object.entries(workerRequests)) {
+    await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], async () => {
+      posted.length = 0;
+      await handler({ data: { id: ++nextId, ...req } });
+      const res = posted[posted.length - 1];
+      ok(res?.ok === false && res.code === "kdf-memory-unavailable" && /no backup was made/.test(res.message) &&
+         /Lower the Memory setting/.test(res.message) && !/fully checked|not tested/.test(res.message) &&
+         !posted.some((x) => x.op === "chunk"),
+         `the worker's ${name} answers with the typed code and the writing sentence, and posts no chunk`, JSON.stringify(res));
+    });
+    await withFault(NOT_MEMORY["an unrelated exception"], async () => {
+      posted.length = 0;
+      await handler({ data: { id: ++nextId, ...req } });
+      const res = posted[posted.length - 1];
+      ok(res?.ok === false && res.code === null && res.message === "Processing failed. Please try again.",
+         `the worker's ${name}, an unrelated failure: no code, the generic message`, JSON.stringify(res));
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 9. The rehearsal's failure text. What it says for the typed error is the core's
+//    own message; every other failure keeps "check the strips".
+// ---------------------------------------------------------------------------
+{
+  const real = await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], () =>
+    attempt(() => m.decryptKeym2(single.container, PASSWORD, null)));
+  ok(isMemoryError(real, 19), "(the failure the rehearsal would get, from the real reader)");
+  const said = m.rehearsalFailureMessage(real.error, 2, 3, false);
+  ok(said === real.error.message && !/These strips did not open/.test(said),
+     "the rehearsal shows the lack-of-memory message as it is, and does not tell the person to re-read the sheet", said);
+  const strip = m.rehearsalFailureMessage(new Error("Decryption failed."), 2, 3, false);
+  ok(/^These strips did not open the backup\./.test(strip) && /at least 2 of the 3 are here\.$/.test(strip),
+     "any other failure keeps the 'check each strip' text", strip);
+  const stripPw = m.rehearsalFailureMessage(new Error("x"), 2, 3, true);
+  ok(/the password is the one you set\.$/.test(stripPw), "...with the password clause when the backup needs one", stripPw);
+  const otherTyped = m.rehearsalFailureMessage(new m.KeymakerError("invalid-input", "some other typed message"), 2, 3, undefined);
+  ok(/^These strips did not open the backup\./.test(otherTyped),
+     "a different typed error is not shown in place of the strips text", otherTyped);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

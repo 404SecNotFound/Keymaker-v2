@@ -2682,6 +2682,24 @@ def main() -> int:
         mem_pbkdf2_second = keym2.add_slot(mem_one, PASSWORD, PASSWORD2, kdf_id=keym2.KDF_PBKDF2, **kdf_py)
         mem_two_argon = keym2.add_slot(mem_one, PASSWORD, PASSWORD2, kdf_id=keym2.KDF_ARGON2ID,
                                        **{**kdf_py, "memory_kib": 2 * ARGON2["memory_kib"]})
+        # The larger slot first. Every other fixture puts it last, which a reader that
+        # keeps the last failure instead of the largest passes.
+        mem_two_argon_big_first = keym2.add_slot(
+            keym2.encrypt(mem_pt, PASSWORD, kdf_id=keym2.KDF_ARGON2ID, cipher_id=keym2.CIPHER_AES,
+                          version=keym2.VERSION_V2, **{**kdf_py, "memory_kib": 2 * ARGON2["memory_kib"]}),
+            PASSWORD, PASSWORD2, kdf_id=keym2.KDF_ARGON2ID, **kdf_py)
+
+        # Precedence (§6.2): a slot that unwrapped proves the secret right for it, so a
+        # payload that then does not open is the file's fault and not a lack of memory.
+        # Both orders: the slot that cannot run first, and the slot that unwraps first.
+        def _flip_last(blob: bytes) -> bytes:
+            return blob[:-1] + bytes([blob[-1] ^ 0x01])
+
+        mem_argon_then_pbkdf2_bad = _flip_last(mem_pbkdf2_second)
+        mem_pbkdf2_then_argon_bad = _flip_last(keym2.add_slot(
+            keym2.encrypt(mem_pt, PASSWORD2, kdf_id=keym2.KDF_PBKDF2, cipher_id=keym2.CIPHER_AES,
+                          version=keym2.VERSION_V2, **kdf_py),
+            PASSWORD2, PASSWORD, kdf_id=keym2.KDF_ARGON2ID, **kdf_py))
         mem_bent = bytearray(mem_one)
         struct.pack_into(">HIB", mem_bent, keym2.SLOT_TABLE_OFFSET + 40, 1, 1, 8)
         mem_mib = ARGON2["memory_kib"] // 1024
@@ -2695,6 +2713,14 @@ def main() -> int:
              "allocation", ("memory", mem_mib)),
             ("two slots cannot allocate: the larger need is named", mem_two_argon, PASSWORD2, "allocation",
              ("memory", 2 * mem_mib)),
+            ("two slots cannot allocate, the larger one first: the larger need is named", mem_two_argon_big_first,
+             PASSWORD2, "allocation", ("memory", 2 * mem_mib)),
+            ("slot 0 cannot allocate, slot 1 unwraps, the payload is damaged: ordinary failure",
+             mem_argon_then_pbkdf2_bad, PASSWORD2, "allocation", ("generic", None)),
+            ("slot 0 unwraps, the payload is damaged, slot 1 cannot allocate: ordinary failure",
+             mem_pbkdf2_then_argon_bad, PASSWORD2, "allocation", ("generic", None)),
+            ("the payload is damaged but no slot unwrapped (the secret reaches only the slot that cannot "
+             "run): a lack of memory", mem_argon_then_pbkdf2_bad, PASSWORD, "allocation", ("memory", mem_mib)),
             ("the library refuses the parameters: ordinary failure", mem_one, PASSWORD, "refusal",
              ("generic", None)),
             ("the library refuses them, a later slot opens it", mem_pbkdf2_second, PASSWORD2, "refusal",

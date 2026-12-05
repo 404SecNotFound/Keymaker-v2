@@ -46,6 +46,7 @@ import { sha256Hex, verifyChanges, type VerifiedInput } from "@/lib/verify-evide
 import { looksLikePaperPart, describePaperPart, decodePaperPartsAny, splitPaperParts } from "@/lib/keym-v2-paper";
 import { decodeAllQrImage, decodeQrImages, QrDecodeError } from "@/lib/qr-decode";
 import { meetsPasswordPolicy } from "@/lib/password-policy";
+import { rehearsalFailureMessage } from "./rehearsal-message";
 import {
   BookOpen,
   KeyRound,
@@ -3968,16 +3969,14 @@ export function useEncryptorState() {
       if (isStale()) return;
       setRehearsal({
         kind: "failed",
-        // The one failure that is about the device and not the strips: Argon2id
-        // could not get its memory, so nothing was checked and "a single wrong
-        // character" would send the person to re-read a sheet that is fine.
-        message:
-          isUserFacingError(error) && error.code === "kdf-memory-unavailable"
-            ? error.message
-            : (`These strips did not open the backup. Check each one against the sheet ` +
-              `— a single wrong character is enough — and that at least ` +
-              `${issuedShares.threshold} of the ${issuedShares.shares.length} are here` +
-              (issuedShares.withPassword ? `, and that the password is the one you set.` : `.`)),
+        // The one failure that is about the device and not the strips is let
+        // through as it is; see rehearsalFailureMessage.
+        message: rehearsalFailureMessage(
+          error,
+          issuedShares.threshold,
+          issuedShares.shares.length,
+          issuedShares.withPassword
+        ),
       });
     }
   }, [issuedShares, createdArmor, rehearsalInput, rehearsalPassword]);
