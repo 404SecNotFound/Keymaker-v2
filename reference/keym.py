@@ -572,6 +572,22 @@ def _selftest() -> int:
     print(f"  {'ok  ' if ok else 'FAIL'} a PBKDF2 derivation that raises MemoryError is an "
           "ordinary failure, never a lack of memory")
     failures += 0 if ok else 1
+    # Held where the gate is made as well. The whole-container answer above is
+    # "generic" for a wrong reason without the gate (a PBKDF2 header has no
+    # memory_kib, so naming it raises, and decrypt's outer handler turns that into
+    # the ordinary failure), so it cannot see the gate alone.
+    for fault in (MemoryError(), HashingError("Memory allocation error"),
+                  HashingError("Threading failure")):
+        ok = _kdf_lacked_resources(KDF_PBKDF2, fault) is False
+        print(f"  {'ok  ' if ok else 'FAIL'} the classifier does not call {type(fault).__name__} "
+              f"({str(fault) or 'no text'}) from a PBKDF2 derivation a lack of resources")
+        failures += 0 if ok else 1
+    ok = (_kdf_lacked_resources(KDF_ARGON2ID, MemoryError())
+          and _kdf_lacked_resources(KDF_ARGON2ID, HashingError("Threading failure"))
+          and not _kdf_lacked_resources(KDF_ARGON2ID, HashingError("Not enough threads")))
+    print(f"  {'ok  ' if ok else 'FAIL'} ...and does call the same failures from Argon2id one, "
+          "and not argon2's refusal of the thread count")
+    failures += 0 if ok else 1
 
     # Writing: the machine could not run the KDF the chosen setting asks for.
     def write_outcome(fn) -> str:

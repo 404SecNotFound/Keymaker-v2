@@ -4425,13 +4425,29 @@ def _selftest() -> int:
         finally:
             globals()["PBKDF2HMAC"] = real_pbkdf2
 
+    # The whole-container answer above cannot see the gate by itself: a PBKDF2 slot
+    # declares no memory (memory_kib 0), so a lack of memory wrongly recorded for it
+    # is a recorded zero, and the walk still ends in the ordinary failure. So the
+    # gate is also held where it is made: the classifier, and the one slot's unwrap.
+    _core_b, _records_b, _payload_b = parse_container(base)
+    _slot_b = _attemptable(_records_b[0])
     for pbkdf2_fault in (MemoryError(), HashingError("Memory allocation error"),
                          HashingError("Threading failure")):
+        _label = f"{type(pbkdf2_fault).__name__} ({str(pbkdf2_fault) or 'no text'})"
         with pbkdf2_raises(pbkdf2_fault):
-            check(f"§6.2: {type(pbkdf2_fault).__name__} "
-                  f"({str(pbkdf2_fault) or 'no text'}) raised by a PBKDF2 slot is an "
+            check(f"§6.2: {_label} raised by a PBKDF2 slot is an "
                   "ordinary failure, never a lack of memory",
                   outcome(lambda: decrypt(base, pw)) == "generic")
+            try:
+                _unwrapped = unwrap_master_key_from_slot(
+                    _core_b, _records_b[0], _slot_b, build_kdf_input(pw, None))
+                _got = "none" if _unwrapped is None else "opened"
+            except KdfMemoryUnavailable:
+                _got = "reported"
+            check(f"§6.2: {_label} raised by a PBKDF2 slot leaves that slot quietly "
+                  "unopened, and is not reported", _got == "none")
+        check(f"§6.2: the classifier does not call {_label} from a PBKDF2 slot a lack "
+              "of resources", _kdf_lacked_resources(_slot_b, pbkdf2_fault) is False)
 
     # The largest need, with the largest slot FIRST. Every other case here puts it
     # last, which a reader that kept the last failure instead of the largest
