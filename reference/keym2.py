@@ -521,28 +521,41 @@ class UsageError(Exception):
 
 class KdfMemoryUnavailable(Exception):
     """
-    §6.2. The walk ended with no slot opened, and at least one slot could not be
-    tried because this machine would not give Argon2id the memory it declares.
+    §6.2. Argon2id could not run on this machine, for lack of the memory it
+    declares or of the threads to use it. The name is the common case.
+
+    Raised on the read side only when the walk ended with no slot opened, no slot
+    unwrapped, and at least one slot could not be tried; and on the write side
+    when a slot being written could not be derived, in which case ``writing`` is
+    set and the message says nothing was written.
 
     Deliberately neither a KeymError nor a UsageError. A KeymError is §6's one
     undifferentiated "this did not open", and the whole point is that this did
-    not fail to open: the secret was never tested. Callers that catch KeymError
-    to mean "wrong password or damaged file" must not catch this by accident,
-    and ``main`` gives it its own exit status.
+    not fail to open: at least one way in could not be checked. Callers that
+    catch KeymError to mean "wrong password or damaged file" must not catch this
+    by accident, and ``main`` gives it its own exit status.
 
     ``memory_kib`` is the largest declaration among the slots that failed. It is
     a header field, readable from the file by anyone, so naming it tells the
     reader nothing the container does not already say.
     """
 
-    def __init__(self, memory_kib: int):
+    def __init__(self, memory_kib: int, writing: bool = False):
         self.memory_kib = memory_kib
+        self.writing = writing
         mib = -(-memory_kib // 1024)
-        super().__init__(
-            f"this machine could not provide the {mib} MiB of memory this "
-            "backup needs to check a password. The password was not tested, "
-            "and nothing is known to be wrong with it or with the file. Try "
-            "again on a machine with more memory.")
+        if writing:
+            super().__init__(
+                f"this machine could not provide the resources (about {mib} MiB "
+                "of memory) that the chosen setting needs. Nothing was written. "
+                "Lower the memory setting, or use another machine.")
+        else:
+            super().__init__(
+                "this machine could not provide the resources (about "
+                f"{mib} MiB of memory) that at least one way into this backup "
+                "needs, so what you supplied could not be fully checked here. "
+                "That does not mean it is wrong or that the file is damaged. "
+                "Try again on a machine with more memory.")
 
 
 def tag_overhead(cipher_id: int) -> int:
@@ -1226,19 +1239,26 @@ def wrap_master_key(core: CoreHeader, slot_prefix: bytes, slot_key: bytes,
 
 
 # argon2-cffi reports the C library's own error text for every failure, as a
-# HashingError carrying only a string. ARGON2_MEMORY_ALLOCATION_ERROR is the one
-# that means the allocator said no; its sibling "Memory cost is too small" is
-# the library refusing the parameters, and is not a lack of memory.
-_ARGON2_ALLOCATION_FAILURE = "memory allocation error"
+# HashingError carrying only a string. Two of libargon2's codes mean the machine
+# could not give it what it needs: ARGON2_MEMORY_ALLOCATION_ERROR (-22, "Memory
+# allocation error": the allocator said no) and ARGON2_THREAD_FAIL (-33,
+# "Threading failure": the memory was had, and a lane's thread could not be
+# started, which is what a low process or address-space limit does at
+# parallelism above 1). Every other code is the library refusing the parameters
+# it was handed ("Memory cost is too small", "Not enough threads", ...), a
+# programming error, or an encoding error, and none of those is a lack of
+# resources. FORMAT-V2-DESIGN.md §6.2 lists them.
+_ARGON2_RESOURCE_FAILURES = ("memory allocation error", "threading failure")
 
 
-def _kdf_ran_out_of_memory(slot: Slot, exc: BaseException) -> bool:
+def _kdf_lacked_resources(slot: Slot, exc: BaseException) -> bool:
     """
-    §6.2: did this slot's KDF fail because memory could not be had?
+    §6.2: did this slot's KDF fail because the machine could not give it memory
+    or threads?
 
-    Only an Argon2id slot can: PBKDF2 and HKDF hold no memory worth refusing.
-    Positively identified or not at all. A failure that cannot be named as an
-    allocation refusal is a disqualified slot like any other, which keeps §6's
+    Only an Argon2id slot can: PBKDF2 and HKDF hold nothing worth refusing.
+    Positively identified or not at all. A failure that cannot be named as a
+    lack of resources is a disqualified slot like any other, which keeps §6's
     rule that a refused parameter set stays indistinguishable from a wrong
     secret.
     """
@@ -1247,7 +1267,22 @@ def _kdf_ran_out_of_memory(slot: Slot, exc: BaseException) -> bool:
     if isinstance(exc, MemoryError):
         return True
     return (isinstance(exc, HashingError)
-            and _ARGON2_ALLOCATION_FAILURE in str(exc).lower())
+            and any(text in str(exc).lower() for text in _ARGON2_RESOURCE_FAILURES))
+
+
+def _derive_slot_key_for_write(slot: Slot, kdf_input: "bytes | BothSecret") -> bytes:
+    """
+    ``derive_slot_key`` for a slot being *written*. A KDF that could not run for
+    lack of resources is reported as that, with the message that says nothing
+    was written (§6.2, Writing), instead of leaving the library's own exception
+    to be reported as an internal error. Anything else propagates as it did.
+    """
+    try:
+        return derive_slot_key(slot, kdf_input)
+    except Exception as exc:  # noqa: BLE001 - classified below, never swallowed
+        if _kdf_lacked_resources(slot, exc):
+            raise KdfMemoryUnavailable(slot.memory_kib, writing=True) from None
+        raise
 
 
 def unwrap_master_key_from_slot(core: CoreHeader, record: bytes, slot: Slot,
@@ -1289,7 +1324,7 @@ def unwrap_master_key_from_slot(core: CoreHeader, record: bytes, slot: Slot,
     try:
         slot_key = derive_slot_key(slot, kdf_input)
     except Exception as exc:  # noqa: BLE001 - classified below, never swallowed whole
-        if _kdf_ran_out_of_memory(slot, exc):
+        if _kdf_lacked_resources(slot, exc):
             raise KdfMemoryUnavailable(slot.memory_kib) from None
         return None
     aes_key, chacha_key = wrap_keys(core.cipher_id, slot_key)
@@ -2157,7 +2192,7 @@ def build_passphrase_slot(
     # catching here rather than in a user's hands.
     parse_slot(prefix + b"\x00" * (MASTER_KEY_LEN + core.tag_overhead))
 
-    slot_key = derive_slot_key(draft, build_kdf_input(password, keyfile_bytes))
+    slot_key = _derive_slot_key_for_write(draft, build_kdf_input(password, keyfile_bytes))
     return prefix + wrap_master_key(core, prefix, slot_key, master_key)
 
 
@@ -2220,7 +2255,7 @@ def build_both_slot(
     # Split first: shamir_split validates k and n, and a refused split should
     # cost nothing, not an Argon2id derivation.
     parts = shamir_split(share_secret, k, n, coefficients=coefficients)
-    slot_key = derive_slot_key(
+    slot_key = _derive_slot_key_for_write(
         draft, BothSecret(build_kdf_input(password, keyfile_bytes), share_secret))
     record = prefix + wrap_master_key(core, prefix, slot_key, master_key)
 
@@ -2516,6 +2551,12 @@ def recover_master_key(
     # §6.2: the most memory any slot asked for and this machine would not give.
     # Zero means no slot failed that way.
     memory_short_kib = 0
+    # §6.2, Precedence: has any slot unwrapped? A slot's wrap is an AEAD under
+    # the key derived from the secret supplied, so an unwrap proves the secret
+    # right for that slot. If the master key it yielded then fails to open the
+    # payload, the file is what is wrong, and a lack of memory elsewhere must not
+    # be reported over that.
+    unwrapped = False
 
     for record in records:
         slot = _attemptable(record)
@@ -2538,13 +2579,17 @@ def recover_master_key(
         # key. Returning it rejected a container whose own slot was valid, and
         # every enrolment built on it (add-shares, add-passkey, rewrap) wrapped
         # the new slot around the wrong key.
-        if master is not None and _opens_first_chunk(core, payload, master):
-            return core, records, payload, master
+        if master is not None:
+            unwrapped = True
+            if _opens_first_chunk(core, payload, master):
+                return core, records, payload, master
 
-    # Exhausted. §6.2: if a slot was not tried for want of memory, the file and
-    # the secret have not been judged, so saying "decryption failed" would be
-    # telling the caller something nobody checked.
-    if memory_short_kib:
+    # Exhausted. §6.2: if a slot was not tried for want of memory and no slot
+    # unwrapped, nothing has judged the file, and the secret has not been
+    # checked against every way in, so saying "decryption failed" would be
+    # telling the caller something nobody checked. If a slot did unwrap, the
+    # secret was right and the file is not, which is the ordinary failure.
+    if memory_short_kib and not unwrapped:
         raise KdfMemoryUnavailable(memory_short_kib)
     raise _reject()
 
@@ -4299,10 +4344,15 @@ def _selftest() -> int:
                         version=VERSION_V2, **fast)
     two_argon = add_slot(one_argon, pw, pw2, kdf_id=KDF_ARGON2ID,
                          **{**fast, "memory_kib": 16})
-    for fault_name, fault in (
+    # Three failures that are a lack of what the machine must give the KDF: the
+    # allocator saying no, and, at parallelism above 1, the memory having been
+    # had and a lane's thread not starting (libargon2's ARGON2_THREAD_FAIL).
+    resource_faults = (
         ("MemoryError", MemoryError()),
         ("argon2's 'Memory allocation error'", HashingError("Memory allocation error")),
-    ):
+        ("argon2's 'Threading failure'", HashingError("Threading failure")),
+    )
+    for fault_name, fault in resource_faults:
         with argon2_allocation_fails(fault):
             check(f"§6.2: {fault_name} on the only slot is reported as a lack of "
                   "memory, naming the memory it declared",
@@ -4332,8 +4382,10 @@ def _selftest() -> int:
         check("§6.2: ...and still skipped, so a later slot opens the container",
               outcome(lambda: decrypt(bytes(bad_pair), pw2)) == "opened")
     for other_name, other in (
-        ("a threading failure", HashingError("Threading failure")),
         ("a parameter refusal", HashingError("Memory cost is too small")),
+        ("a refusal of the thread count", HashingError("Not enough threads")),
+        ("a refusal of the thread count (too many)", HashingError("Too many threads")),
+        ("a refusal of the memory (too large)", HashingError("Memory cost is too large")),
         ("an unrelated exception", RuntimeError("boom")),
     ):
         with argon2_allocation_fails(other):
@@ -4350,6 +4402,79 @@ def _selftest() -> int:
         check("§6.2: a PBKDF2 container is unaffected",
               outcome(lambda: decrypt(base, pw)) == "opened")
 
+    # ...and not even when PBKDF2 itself is what raises. The stub above is never
+    # called for a PBKDF2 slot, so it cannot show that the reader keeps the
+    # classification to Argon2id slots: this does, by making the PBKDF2 backend
+    # raise exactly what an Argon2id allocation failure raises. Without the
+    # Argon2-only gate in _kdf_lacked_resources this would be reported as a lack
+    # of memory.
+    @contextlib.contextmanager
+    def pbkdf2_raises(exc: BaseException):
+        real_pbkdf2 = globals()["PBKDF2HMAC"]
+
+        class _Failing:
+            def __init__(self, **_kw):
+                pass
+
+            def derive(self, _material):
+                raise exc
+
+        globals()["PBKDF2HMAC"] = _Failing
+        try:
+            yield
+        finally:
+            globals()["PBKDF2HMAC"] = real_pbkdf2
+
+    for pbkdf2_fault in (MemoryError(), HashingError("Memory allocation error"),
+                         HashingError("Threading failure")):
+        with pbkdf2_raises(pbkdf2_fault):
+            check(f"§6.2: {type(pbkdf2_fault).__name__} "
+                  f"({str(pbkdf2_fault) or 'no text'}) raised by a PBKDF2 slot is an "
+                  "ordinary failure, never a lack of memory",
+                  outcome(lambda: decrypt(base, pw)) == "generic")
+
+    # The largest need, with the largest slot FIRST. Every other case here puts it
+    # last, which a reader that kept the last failure instead of the largest
+    # passes; this one does not.
+    big_first = add_slot(
+        encrypt(b"tamper me", pw, kdf_id=KDF_ARGON2ID, cipher_id=CIPHER_AES,
+                version=VERSION_V2, **{**fast, "memory_kib": 16}),
+        pw, pw2, kdf_id=KDF_ARGON2ID, **fast)
+    for fault_name, fault in resource_faults:
+        with argon2_allocation_fails(fault):
+            check(f"§6.2: {fault_name} on every slot names the largest memory "
+                  "when the largest slot comes first",
+                  outcome(lambda: decrypt(big_first, pw2)) == "memory:16")
+
+    # §6.2 Precedence. A slot that unwrapped proves the secret right for it, so if
+    # the payload then does not open, the file is what is wrong, and a lack of
+    # memory in another slot must not be reported over that. Both orders: the slot
+    # that could not run first and the one that unwrapped second, and the reverse.
+    def flip_last_byte(blob: bytes) -> bytes:
+        return blob[:-1] + bytes([blob[-1] ^ 0x01])
+
+    argon_then_pbkdf2_bad = flip_last_byte(argon_first)  # slot 0 Argon2id, slot 1 PBKDF2 (pw2)
+    pbkdf2_then_argon = add_slot(
+        encrypt(b"tamper me", pw2, kdf_id=KDF_PBKDF2, cipher_id=CIPHER_AES,
+                version=VERSION_V2, **fast),
+        pw2, pw, kdf_id=KDF_ARGON2ID, **fast)
+    pbkdf2_then_argon_bad = flip_last_byte(pbkdf2_then_argon)  # slot 0 PBKDF2 (pw2), slot 1 Argon2id
+    for fault_name, fault in resource_faults:
+        with argon2_allocation_fails(fault):
+            check(f"§6.2 precedence: {fault_name} on slot 0, slot 1 unwraps, payload "
+                  "damaged: the ordinary failure",
+                  outcome(lambda: decrypt(argon_then_pbkdf2_bad, pw2)) == "generic")
+            check(f"§6.2 precedence: {fault_name} on slot 1, slot 0 unwraps, payload "
+                  "damaged: the ordinary failure",
+                  outcome(lambda: decrypt(pbkdf2_then_argon_bad, pw2)) == "generic")
+            check(f"§6.2 precedence: {fault_name}, payload damaged, but nothing "
+                  "unwrapped (the secret reaches only the slot that could not run): "
+                  "still a lack of memory",
+                  outcome(lambda: decrypt(argon_then_pbkdf2_bad, pw)) == "memory:8")
+            check(f"§6.2 precedence: {fault_name}, intact container, slot 1 opens it: "
+                  "unaffected",
+                  outcome(lambda: decrypt(argon_first, pw2)) == "opened")
+
     # The command line gives it its own status and says it in words.
     with tempfile.TemporaryDirectory() as _d:
         _path = os.path.join(_d, "short.keym2")
@@ -4361,15 +4486,71 @@ def _selftest() -> int:
         _msg = _err.getvalue()
         check("§6.2: the CLI exits with its own status for a lack of memory",
               _status == EXIT_MEMORY_UNAVAILABLE == 3)
-        check("§6.2: the CLI says the password was not tested and does not call it "
-              "a failed decryption",
-              "was not tested" in _msg and "more memory" in _msg
-              and DECRYPT_FAILED not in _msg)
+        check("§6.2: the CLI says what was supplied could not be fully checked, does "
+              "not say it was not tested, and does not call it a failed decryption",
+              "could not be fully checked" in _msg and "more memory" in _msg
+              and "not tested" not in _msg and DECRYPT_FAILED not in _msg)
         _err = io.StringIO()
         with contextlib.redirect_stderr(_err):
             _status = main(["decrypt", "--in", _path, "--password", "not it"])
         check("§6.2: the CLI still exits 1 with the ordinary message for a wrong password",
               _status == 1 and DECRYPT_FAILED in _err.getvalue())
+
+    # §6.2 Writing. A slot being written whose KDF cannot run says so, says
+    # nothing was written, and says what to do, in each function that derives an
+    # Argon2id slot key for a write. (The unlock inside add_slot/add_both_slot
+    # reads, so those start from a PBKDF2 container whose unlock cannot fail.)
+    def write_outcome(fn) -> str:
+        try:
+            fn()
+            return "written"
+        except KdfMemoryUnavailable as short:
+            return f"memory:{short.memory_kib}:{'writing' if short.writing else 'reading'}"
+        except KeymError:
+            return "generic"
+        except Exception as exc:  # noqa: BLE001 - named, so a divergence is one line
+            return type(exc).__name__
+
+    policy = dict(time_cost=2, memory_kib=19_456, parallelism=1)
+    write_cases = (
+        ("encrypt", lambda: encrypt(b"x", pw, kdf_id=KDF_ARGON2ID, **fast), 8),
+        ("add_slot", lambda: add_slot(base, pw, pw2, kdf_id=KDF_ARGON2ID, **fast), 8),
+        ("encrypt_both", lambda: encrypt_both(b"x", pw, 2, 3, kdf_id=KDF_ARGON2ID, **fast), 8),
+        ("add_both_slot", lambda: add_both_slot(base, pw, pw2, 2, 3, kdf_id=KDF_ARGON2ID, **policy),
+         19_456),
+    )
+    for fault_name, fault in resource_faults:
+        for fn_name, fn, kib in write_cases:
+            with argon2_allocation_fails(fault):
+                check(f"§6.2 writing: {fault_name} in {fn_name} is reported as a lack of "
+                      "memory, on the write side",
+                      write_outcome(fn) == f"memory:{kib}:writing")
+    with argon2_allocation_fails(MemoryError()):
+        try:
+            encrypt(b"x", pw, kdf_id=KDF_ARGON2ID, **fast)
+            _wmsg = ""
+        except KdfMemoryUnavailable as short:
+            _wmsg = str(short)
+    check("§6.2 writing: the message says nothing was written and to lower the setting, "
+          "and is not the reading message",
+          "Nothing was written" in _wmsg and "Lower the memory setting" in _wmsg
+          and "not tested" not in _wmsg and "fully checked" not in _wmsg)
+    with argon2_allocation_fails(HashingError("Memory cost is too small")):
+        check("§6.2 writing: a parameter refusal is not claimed as a lack of memory",
+              write_outcome(lambda: encrypt(b"x", pw, kdf_id=KDF_ARGON2ID, **fast))
+              == "HashingError")
+    with tempfile.TemporaryDirectory() as _d:
+        _src, _dst = os.path.join(_d, "in.bin"), os.path.join(_d, "out.keym2")
+        with open(_src, "wb") as _fh:
+            _fh.write(b"x")
+        _err = io.StringIO()
+        with argon2_allocation_fails(MemoryError()), contextlib.redirect_stderr(_err):
+            _status = main(["encrypt", "--in", _src, "--out", _dst, "--password", pw,
+                            "--kdf", "argon2id", "--time-cost", "2", "--memory-kib", "19456",
+                            "--parallelism", "1"])
+        check("§6.2 writing: the CLI exits 3, says nothing was written, and left no output file",
+              _status == 3 and "Nothing was written" in _err.getvalue()
+              and not os.path.exists(_dst))
 
     # Finding A6: a per-slot failure is scoped to the slot, never to the
     # container.
@@ -7011,11 +7192,14 @@ def _load_container(args) -> bytes:
                             armor_expected=bool(getattr(args, "armor", False)))
 
 
-# Exit status. 0 success; 1 an ordinary refusal (wrong password, damaged file,
-# bad arguments); 2 an internal error; 3 the secret was never tested because this
-# machine could not supply the memory the backup's Argon2id slot declares (§6.2).
-# Three is its own number so a script, or a person reading `$?`, can tell "try a
-# bigger machine" from "that password is wrong".
+# Exit status. 0 success; 1 an ordinary refusal (a wrong password, a damaged file,
+# a missing or unreadable input: UsageError, KeymError and OSError, in the guard
+# at the foot of this file); 2 argparse's own refusal of the command line, or an
+# internal error this build has no message for; 3 this machine could not supply
+# the memory or threads an Argon2id slot needs, so what was supplied could not be
+# fully checked, or a slot being written could not be derived (§6.2). Three is its
+# own number so a script, or a person reading `$?`, can tell "try a bigger
+# machine" from "that password is wrong".
 EXIT_MEMORY_UNAVAILABLE = 3
 
 
