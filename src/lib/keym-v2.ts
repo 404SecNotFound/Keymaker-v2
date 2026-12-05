@@ -55,9 +55,10 @@ import {
   describeWeakKdf,
   isUserFacingError,
   KdfId,
+  kdfMemoryUnavailable,
   KeymakerError,
-  loadHashWasm,
   loadNoble,
+  runArgon2id,
   secureErase,
   validateKdfParams,
   writeMode,
@@ -991,17 +992,14 @@ async function deriveSlotKey(kdfInput: Uint8Array, salt: Uint8Array, kdf: Keym2K
     );
     return new Uint8Array(bits);
   }
-  const { argon2id } = await loadHashWasm();
-  const hash = await argon2id({
+  return runArgon2id({
     password: kdfInput,
     salt,
-    iterations: kdf.params.timeCost,
-    memorySize: kdf.params.memoryKiB,
+    timeCost: kdf.params.timeCost,
+    memoryKiB: kdf.params.memoryKiB,
     parallelism: kdf.params.parallelism,
     hashLength: MASTER_KEY_LEN,
-    outputType: "binary",
   });
-  return new Uint8Array(hash);
 }
 
 interface AeadKeys {
@@ -1445,6 +1443,10 @@ async function* unwrapCandidates(
   container: Keym2Head,
   secrets: Keym2Secrets
 ): AsyncGenerator<{ master: Uint8Array; slot: Keym2Slot }> {
+  // §6.2: the most memory any slot declared and this device would not give.
+  // Zero means no slot failed that way.
+  let memoryShortKiB = 0;
+
   for (const record of container.records) {
     const slot = parseKeym2Slot(record);
     if (slot === null) continue;
@@ -1472,13 +1474,27 @@ async function* unwrapCandidates(
       slotKey = await deriveSlotKeyFor(slot, slotSecret);
     } catch (error) {
       eraseSlotSecret(slotSecret);
-      // One exception to the skip rule: the Argon2id library failing to
-      // *load* is not a property of the slot, and skipping every Argon2id
-      // slot on its account exhausts the walk and reports a wrong password
-      // for a container that was never tried. loadHashWasm() marks that case
-      // with a typed error; everything else here is hash-wasm refusing the
-      // slot's own parameters, which is the slot's problem alone.
-      if (isUserFacingError(error)) throw error;
+      // Two exceptions to the skip rule, and both are typed. The Argon2id
+      // library failing to *load* is not a property of the slot, and skipping
+      // every Argon2id slot on its account exhausts the walk and reports a
+      // wrong password for a container that was never tried: loadHashWasm()
+      // marks that case, and it ends the walk at once.
+      //
+      // The other is §6.2: Argon2id could not get the memory this slot
+      // declares. That is not the slot's fault either, but unlike a missing
+      // library it is not the container's: another slot may still open it, so
+      // it is remembered and the walk goes on. It is reported only if the walk
+      // ends with nothing opened, below.
+      //
+      // Everything else here is hash-wasm refusing the slot's own parameters,
+      // which is the slot's problem alone, and stays indistinguishable from a
+      // wrong password.
+      if (isUserFacingError(error)) {
+        if (error.code !== "kdf-memory-unavailable") throw error;
+        if (slot.kdf.kdf === KdfId.ARGON2ID) {
+          memoryShortKiB = Math.max(memoryShortKiB, slot.kdf.params.memoryKiB);
+        }
+      }
       continue;
     }
     // Unconditional. This was guarded on Shamir-or-passkey, which left the one
@@ -1512,6 +1528,14 @@ async function* unwrapCandidates(
       secureErase(master);
     }
   }
+
+  // The table is exhausted, which only a consumer that has not found its slot
+  // ever sees: one that stops at a candidate never reaches this line. §6.2: if a
+  // slot was not tried for want of memory, nothing has judged the secret or the
+  // file, so the ordinary "Decryption failed." its caller would raise next
+  // would be a verdict nobody reached. It depends on the slot's declared memory
+  // and this device only, and it is the same for a right secret and a wrong one.
+  if (memoryShortKiB > 0) throw kdfMemoryUnavailable(memoryShortKiB);
 }
 
 /**

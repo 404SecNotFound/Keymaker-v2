@@ -3964,15 +3964,20 @@ export function useEncryptorState() {
       // The pasted strips have done their job; the ones above are still there.
       setRehearsalInput("");
       setRehearsalPassword("");
-    } catch {
+    } catch (error) {
       if (isStale()) return;
       setRehearsal({
         kind: "failed",
+        // The one failure that is about the device and not the strips: Argon2id
+        // could not get its memory, so nothing was checked and "a single wrong
+        // character" would send the person to re-read a sheet that is fine.
         message:
-          `These strips did not open the backup. Check each one against the sheet ` +
-          `— a single wrong character is enough — and that at least ` +
-          `${issuedShares.threshold} of the ${issuedShares.shares.length} are here` +
-          (issuedShares.withPassword ? `, and that the password is the one you set.` : `.`),
+          isUserFacingError(error) && error.code === "kdf-memory-unavailable"
+            ? error.message
+            : (`These strips did not open the backup. Check each one against the sheet ` +
+              `— a single wrong character is enough — and that at least ` +
+              `${issuedShares.threshold} of the ${issuedShares.shares.length} are here` +
+              (issuedShares.withPassword ? `, and that the password is the one you set.` : `.`)),
       });
     }
   }, [issuedShares, createdArmor, rehearsalInput, rehearsalPassword]);

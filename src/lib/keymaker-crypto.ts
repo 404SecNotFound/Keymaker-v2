@@ -416,7 +416,13 @@ export type KeymakerErrorCode =
    */
   | "dependency-unavailable"
   /** The crypto worker died with an operation in flight. Nothing was checked. */
-  | "worker-failed";
+  | "worker-failed"
+  /**
+   * Argon2id could not get the memory the container declares. The slot is
+   * legal and another device opens it; this one cannot try it, so the password
+   * was not tested. Never raised for a slot whose parameters were refused.
+   */
+  | "kdf-memory-unavailable";
 
 export class KeymakerError extends Error {
   readonly code: KeymakerErrorCode;
@@ -591,6 +597,90 @@ export function dependencyUnavailable(what: string, cause: unknown): KeymakerErr
     `A part of Keymaker needed for this file, ${what}, could not be loaded${detail}. ` +
       "The file and password were not checked. Reload the page while online and try again."
   );
+}
+
+/**
+ * Did Argon2id fail because memory could not be had?
+ *
+ * hash-wasm throws two different things, and only one of them is this.
+ *
+ *  - It *refuses parameters* with a plain `Error` whose text begins "Memory size
+ *    should be" (`memorySize` missing, or below 8 × `parallelism`), before it
+ *    touches any memory. That is a property of the slot, and a slot like that is
+ *    simply skipped (FORMAT-V2-DESIGN.md §4.4).
+ *  - When memory *cannot be had*, the failure is a `RangeError`. Measured against
+ *    hash-wasm 4.13.0 on Node 22: `Invalid typed array length: 268436480` when
+ *    the module's memory would not grow to 256 MiB (the view over the grown
+ *    memory is what throws), and `WebAssembly.instantiate(): Out of memory:
+ *    Cannot allocate Wasm memory for new instance` when the address space was
+ *    short. Browsers word these differently and all use `RangeError`.
+ *
+ * A failure that is neither is not claimed: it is an ordinary disqualified slot,
+ * which keeps §6's rule that a refused slot reads like a wrong password.
+ * "Maximum call stack size exceeded" is also a `RangeError` and is not an
+ * allocation failure.
+ */
+export function isKdfAllocationFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (/^Memory size should be/.test(error.message)) return false;
+  if (/call stack/i.test(error.message)) return false;
+  if (error instanceof RangeError || error.name === "RangeError") return true;
+  // An engine that reports a failed allocation as some other error type still
+  // says so in words. "memory access out of bounds" is a bug, not this.
+  return /out of memory|cannot allocate|failed to allocate|allocation failed/i.test(error.message);
+}
+
+/**
+ * FORMAT-V2-DESIGN.md §6.2. The answer for "this device could not give Argon2id
+ * the memory": not a wrong password, and the message says the password was not
+ * tested. `memoryKiB` is a header field, so naming it discloses nothing the file
+ * does not already say.
+ */
+export function kdfMemoryUnavailable(memoryKiB: number): KeymakerError {
+  const mib = Math.ceil(memoryKiB / 1024);
+  return new KeymakerError(
+    "kdf-memory-unavailable",
+    `This backup needs about ${mib} MiB of memory to check a password, and this ` +
+      "device could not provide it. The password was not tested, and nothing is " +
+      "known to be wrong with it or with the file. Try again on a device with " +
+      "more memory, such as a computer, or with other tabs and apps closed."
+  );
+}
+
+/**
+ * Argon2id for a container's own parameters, with an allocation failure turned
+ * into the typed `kdf-memory-unavailable` error.
+ *
+ * Both readers derive through this, so the v1 path and every v2 slot tell the
+ * two kinds of failure apart in one place. Any other failure is rethrown as it
+ * came: the callers decide what an untyped failure means (v1: the generic
+ * decryption failure; the v2 walk: a disqualified slot).
+ */
+export async function runArgon2id(options: {
+  password: Uint8Array;
+  salt: Uint8Array;
+  timeCost: number;
+  memoryKiB: number;
+  parallelism: number;
+  hashLength: number;
+}): Promise<Uint8Array> {
+  const { argon2id } = await loadHashWasm();
+  try {
+    // hash-wasm names: iterations = time_cost, memorySize = memory_kib
+    const hash = await argon2id({
+      password: options.password,
+      salt: options.salt,
+      iterations: options.timeCost,
+      memorySize: options.memoryKiB,
+      parallelism: options.parallelism,
+      hashLength: options.hashLength,
+      outputType: "binary",
+    });
+    return new Uint8Array(hash);
+  } catch (error) {
+    if (isKdfAllocationFailure(error)) throw kdfMemoryUnavailable(options.memoryKiB);
+    throw error;
+  }
 }
 
 /**
@@ -793,19 +883,15 @@ async function deriveMasterKey(
     );
     return new Uint8Array(bits);
   }
-  const { argon2id } = await loadHashWasm();
   const p = kdf.params;
-  // hash-wasm names: iterations = time_cost, memorySize = memory_kib
-  const hash = await argon2id({
+  return runArgon2id({
     password: baseMaterial,
     salt,
-    iterations: p.timeCost,
-    memorySize: p.memoryKiB,
+    timeCost: p.timeCost,
+    memoryKiB: p.memoryKiB,
     parallelism: p.parallelism,
     hashLength: 32,
-    outputType: "binary",
   });
-  return new Uint8Array(hash);
 }
 
 export interface CipherKeys {

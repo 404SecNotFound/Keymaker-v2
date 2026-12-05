@@ -34,6 +34,13 @@
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
+- **A device that cannot supply the memory a backup needs no longer says the
+  password is wrong.** A backup may ask for up to 256 MiB to check a password.
+  On a phone or in a tab that cannot allocate that much, Keymaker used to give
+  the same answer as for a wrong password. It now says the device could not
+  provide the memory and that the password was not tested, and a backup with
+  another way in still opens through it. `keym2.py` and `keym.py` say the same
+  and exit with status 3.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB

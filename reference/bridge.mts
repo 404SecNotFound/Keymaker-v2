@@ -25,6 +25,9 @@
  *   bridge audioextract --in WAV --out CONTAINER       (FORMAT-AUDIO-STEGO.md)
  *   bridge containerverdicts --in MANIFEST --out JSON  (decryptKeym2 over many
  *                    containers, for containers_test.py)
+ *   bridge kdfmemory --in CONTAINER --password P --fault none|allocation|refusal|other
+ *                    --out JSON   (§6.2: what decryptKeym2 answers when Argon2id
+ *                    fails the way --fault says; never fails the process itself)
  *
  * `encryptapp` goes through `encryptContainer` — the function the worker and
  * the UI actually call, with real random secrets. `recovery_test.py` uses it,
@@ -704,6 +707,37 @@ try {
       );
     }
     writeFileSync(outFile, JSON.stringify(codes));
+  } else if (cmd === "kdfmemory") {
+    // FORMAT-V2-DESIGN.md §6.2. The same container, the same password, the same
+    // injected Argon2id failure, and the answer written as data so the suite
+    // compares classifications rather than wording. Python's counterpart is
+    // `py_kdf_outcome` in crosstest2.py; each side raises its own library's
+    // version of the same three failures.
+    const FAULTS: Record<string, (() => Error) | null> = {
+      none: null,
+      // Measured from hash-wasm: the view over memory that would not grow.
+      allocation: () => new RangeError("Invalid typed array length: 268436480"),
+      // hash-wasm's own refusal of the parameters, raised on parameters it accepts.
+      refusal: () => new Error("Memory size should be at least 8 * parallelism."),
+      other: () => new Error("boom"),
+    };
+    const fault = flag("fault") ?? "none";
+    if (!(fault in FAULTS)) throw new Error(`unknown --fault: ${fault}`);
+    (globalThis as { __keymakerArgon2Fault?: (() => Error) | null }).__keymakerArgon2Fault = FAULTS[fault]!;
+    let verdict: { outcome: string; mib?: number; plaintextHex?: string };
+    try {
+      const opened = await decryptKeym2(new Uint8Array(inputBuf), password, keyFile ? new Uint8Array(keyFile) : null);
+      verdict = { outcome: "opened", plaintextHex: Buffer.from(opened.data).toString("hex") };
+    } catch (e) {
+      if (e instanceof KeymakerError && e.code === "kdf-memory-unavailable") {
+        verdict = { outcome: "memory", mib: Number(/about (\d+) MiB/.exec(e.message)?.[1]) };
+      } else if (e instanceof KeymakerError) {
+        verdict = { outcome: `typed:${e.code}` };
+      } else {
+        verdict = { outcome: "generic" };
+      }
+    }
+    writeFileSync(outFile, JSON.stringify(verdict));
   } else if (cmd === "audioembed") {
     // FORMAT-AUDIO-STEGO.md. A carrier the app's own writer makes, over a
     // carrier signal both sides can compute (s_i = (37 i mod 65536) - 32768),

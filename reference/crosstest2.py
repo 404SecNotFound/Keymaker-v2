@@ -2606,7 +2606,119 @@ def main() -> int:
         except keym2.KeymError as e:
             check("the reference builds the v4 §4.4 streams for the streaming reader", False, str(e))
 
+        # ---------------------------------------------------------------
+        # 16. §6.2: a slot this machine cannot evaluate, classified the same way
+        # ---------------------------------------------------------------
+        #
+        # The rule is about *classification*, which is exactly what a round-trip
+        # cannot see: a reader that reports a lack of memory as a wrong password
+        # and one that reports it correctly both open every container the other
+        # writes. So the same containers are put to both readers with the same
+        # injected Argon2id failure, and what is compared is the answer: opened,
+        # a lack of memory (and how much), or the ordinary failure.
+        #
+        # Python writes every container here. Two of them have two passphrase
+        # slots, which the TypeScript writer cannot produce and its reader must
+        # still read, the same arrangement as the multi-slot section above.
+        print("\n§6.2: a slot whose Argon2id cannot get its memory:")
+        kdf_py = dict(iterations=1000, time_cost=ARGON2["time_cost"], memory_kib=ARGON2["memory_kib"],
+                      parallelism=ARGON2["parallelism"], enforce_write_policy=False)
 
+        # What each library raises for the three failures the bridge can inject.
+        # "refusal" is the library declining parameters it was handed; in Python
+        # that is argon2's "Memory cost is too small".
+        def _py_faults():
+            from argon2.exceptions import HashingError
+            return {
+                "allocation": lambda: HashingError("Memory allocation error"),
+                "refusal": lambda: HashingError("Memory cost is too small"),
+                "other": lambda: RuntimeError("boom"),
+            }
+        py_faults = _py_faults()
+
+        def py_kdf_outcome(container: bytes, password: str, fault: str):
+            """The reference's answer, as data: (outcome, plaintext-or-MiB).
+
+            The stub validates before it raises, as the real library does, so a
+            slot declaring memory below 8 x parallelism still reaches argon2's
+            own refusal. Every call that could raise is guarded: a divergence
+            has to be a named check, not a traceback that ends the run with
+            nothing printed (bridge()'s docstring records why)."""
+            real = keym2.hash_secret_raw
+
+            def stub(**kw):
+                if fault != "none" and kw["memory_cost"] >= 8 * kw["parallelism"]:
+                    raise py_faults[fault]()
+                return real(**kw)
+
+            keym2.hash_secret_raw = stub
+            try:
+                return ("opened", keym2.decrypt(container, password))
+            except keym2.KdfMemoryUnavailable as short:
+                return ("memory", -(-short.memory_kib // 1024))
+            except keym2.KeymError:
+                return ("generic", None)
+            finally:
+                keym2.hash_secret_raw = real
+
+        def js_kdf_outcome(container: bytes, password: str, fault: str, tag: str):
+            src, dst = tmp / f"mem-{tag}.keym", tmp / f"mem-{tag}.json"
+            src.write_bytes(container)
+            try:
+                bridge("kdfmemory", "--in", str(src), "--out", str(dst),
+                       "--password", password, "--fault", fault)
+                got = json.loads(dst.read_text())
+            except (BridgeError, ValueError, OSError) as e:
+                return ("bridge-failed", str(e))
+            if got["outcome"] == "opened":
+                return ("opened", bytes.fromhex(got["plaintextHex"]))
+            if got["outcome"] == "memory":
+                return ("memory", got["mib"])
+            return (got["outcome"], None)
+
+        mem_pt = b"a backup the device could not try"
+        mem_one = keym2.encrypt(mem_pt, PASSWORD, kdf_id=keym2.KDF_ARGON2ID, cipher_id=keym2.CIPHER_AES,
+                                version=keym2.VERSION_V2, **kdf_py)
+        mem_pbkdf2_second = keym2.add_slot(mem_one, PASSWORD, PASSWORD2, kdf_id=keym2.KDF_PBKDF2, **kdf_py)
+        mem_two_argon = keym2.add_slot(mem_one, PASSWORD, PASSWORD2, kdf_id=keym2.KDF_ARGON2ID,
+                                       **{**kdf_py, "memory_kib": 2 * ARGON2["memory_kib"]})
+        mem_bent = bytearray(mem_one)
+        struct.pack_into(">HIB", mem_bent, keym2.SLOT_TABLE_OFFSET + 40, 1, 1, 8)
+        mem_mib = ARGON2["memory_kib"] // 1024
+        mem_cases = (
+            # (label, container, password, fault, expected, version tag)
+            ("only slot cannot allocate", mem_one, PASSWORD, "allocation", ("memory", mem_mib)),
+            ("only slot cannot allocate, wrong password", mem_one, "not it", "allocation", ("memory", mem_mib)),
+            ("slot 0 cannot allocate, slot 1 (PBKDF2) opens it", mem_pbkdf2_second, PASSWORD2, "allocation",
+             ("opened", mem_pt)),
+            ("slot 0 cannot allocate and slot 0's password is the one given", mem_pbkdf2_second, PASSWORD,
+             "allocation", ("memory", mem_mib)),
+            ("two slots cannot allocate: the larger need is named", mem_two_argon, PASSWORD2, "allocation",
+             ("memory", 2 * mem_mib)),
+            ("the library refuses the parameters: ordinary failure", mem_one, PASSWORD, "refusal",
+             ("generic", None)),
+            ("the library refuses them, a later slot opens it", mem_pbkdf2_second, PASSWORD2, "refusal",
+             ("opened", mem_pt)),
+            ("an unrelated failure: ordinary failure", mem_one, PASSWORD, "other", ("generic", None)),
+            ("an unrelated failure, a later slot opens it", mem_pbkdf2_second, PASSWORD2, "other",
+             ("opened", mem_pt)),
+            ("an illegal pair while allocation is failing: ordinary failure", bytes(mem_bent), PASSWORD,
+             "allocation", ("generic", None)),
+            ("memory available, wrong password: ordinary failure", mem_one, "not it", "none",
+             ("generic", None)),
+            ("memory available, right password: opens", mem_one, PASSWORD, "none", ("opened", mem_pt)),
+        )
+        for i, (label, blob, pw_given, fault, expected) in enumerate(mem_cases):
+            try:
+                py = py_kdf_outcome(blob, pw_given, fault)
+            except Exception as e:  # noqa: BLE001 - report, never end the run
+                py = ("python-raised", f"{type(e).__name__}: {e}")
+            js = js_kdf_outcome(blob, pw_given, fault, str(i))
+            check(f"§6.2 {label}: python says {expected[0]}"
+                  + (f" ({expected[1]} MiB)" if expected[0] == "memory" else ""),
+                  py == expected, f"python answered {py[0]} {py[1] if py[0] != 'opened' else ''}".strip())
+            check(f"§6.2 {label}: typescript agrees",
+                  js == expected, f"typescript answered {js[0]} {js[1] if js[0] != 'opened' else ''}".strip())
 
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
