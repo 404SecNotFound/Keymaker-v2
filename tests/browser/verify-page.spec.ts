@@ -88,13 +88,22 @@ test.describe("verify this build", () => {
     // `cosign verify-blob` without --certificate-identity accepts a signature
     // from anybody and prints "Verified OK", and a page that had quietly lost
     // that flag would be handing every reader a check that passes on a forgery.
-    for (const needle of ["cosign verify-blob", "sha256sum -c SHA256SUMS"]) {
+    for (const needle of ["BASE=https://", "cosign verify-blob", "sha256sum -c SHA256SUMS"]) {
       const expected = docBlock(needle);
       expect(
         body.includes(expected),
         `the page's ${needle} block has drifted from docs/VERIFYING.md.\n\nDocument:\n${expected}`
       ).toBe(true);
     }
+
+    // And in the document's order. The manifest is written by the site being
+    // checked and the last block turns each of its lines into a path to write
+    // to, so the signature has to be checked before that block, not after.
+    const at = (needle: string) => body.indexOf(docBlock(needle));
+    expect(
+      at("BASE=https://") < at("cosign verify-blob") && at("cosign verify-blob") < at("sha256sum -c SHA256SUMS"),
+      "the page prints the file loop before the signature check"
+    ).toBe(true);
 
     // The identity is the deployment's, because the running site *is* the
     // deployment. A release's tag identity here would fail for every visitor.
