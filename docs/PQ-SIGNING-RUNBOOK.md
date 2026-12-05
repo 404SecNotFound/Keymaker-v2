@@ -597,7 +597,12 @@ The signature does not leave the offline machine until both of these pass.
    ```
 
    `<64 hex>` is the CURRENT fingerprint from your paper copy, typed from the
-   paper and not copied from any file. It must exit 0.
+   paper and not copied from any file. It must exit 0. Besides the hash of the
+   tarball, the verifier reads the tarball and requires its `SHA256SUMS` to be
+   byte-identical to the one you give it and every file in it to match that
+   manifest, with none unlisted and none missing (section 11.4, step 8). A
+   tarball it cannot read that strictly is a failure, so a repacked or
+   hand-edited tarball is a stop even when its hash is the one in the statement.
 3. The output of that run says the result is weaker than the documented check.
    That is expected here and only here. This step proves the signature, the
    key, the tag and the two hashes before the signature leaves. The full check,
@@ -655,7 +660,9 @@ The signature does not leave the offline machine until both of these pass.
    ```
 
    `<pubkey.pem>` is the public key file from your committed checkout. It must
-   exit 0. Exit status 1 is a failed check. Exit status 2 is an input the verifier
+   exit 0. With the Sigstore step on, a pass also means the tarball holds exactly
+   the files of the `SHA256SUMS` that Sigstore vouches for (section 11.4,
+   step 8). Exit status 1 is a failed check. Exit status 2 is an input the verifier
    cannot judge. Either is a stop.
 3. Confirm the key file's own fingerprint against the anchor from 2.10, by the
    method in 2.6, if you have not done so for this checkout.

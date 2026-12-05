@@ -573,7 +573,21 @@ exit non-zero unless all of them pass.
    old, validly signed release from being presented as the current one.
 6. The statement's `repository` MUST equal the expected repository.
 7. SHA-256 of the given `SHA256SUMS` MUST equal `sha256sums-sha256`.
-8. SHA-256 of the given tarball MUST equal `tarball-sha256`.
+8. The given tarball MUST match the statement and MUST be the tarball of the
+   given `SHA256SUMS`. Both parts are required.
+   - The SHA-256 of the given tarball MUST equal `tarball-sha256`.
+   - The verifier MUST then read the tarball itself and apply the rules in
+     "The tarball is read" below. The `SHA256SUMS` packed inside it MUST be
+     byte-identical to the given one, and every file in it MUST match that
+     manifest, with no file unlisted and none missing.
+
+   The second part is what ties the tarball to the Sigstore half. Step 9
+   vouches for the given `SHA256SUMS` and for nothing else, and the SLH-DSA
+   statement alone can name any tarball. Without this part, a holder of only
+   the SLH-DSA key could sign a statement for a genuine `SHA256SUMS` and a
+   swapped tarball, serve the genuine manifest and bundle beside it, and pass
+   every step while the user runs the swapped files. One stolen long-lived key
+   would then be enough (10.1 item 5).
 9. The Sigstore bundle for `SHA256SUMS` MUST also verify, with the identity
    `release.yml` at the expected tag. The rule is both signatures, not either.
    A verifier MAY offer an explicit switch that skips this step for use with
@@ -610,6 +624,46 @@ normative.
   because the identity for one tag is a prefix of the identity for another.
   No environment variable changes it.
 - **The bundle is checked against the same bytes** that step 7 hashed.
+- **The tarball is read.** The second part of step 8 is strict, and a tarball
+  the verifier cannot classify is a failure (exit 1), not a pass. The rules
+  describe the archive `release.yml` packs, a gzip of a GNU tar of
+  `keymaker-<tag>/`, and nothing looser.
+  - *Compression.* The file is exactly one gzip member whose header flags are
+    zero (as `gzip -n` writes it). The deflate stream ends exactly where the
+    eight-byte trailer begins, the trailer's CRC-32 and size match the
+    decompressed bytes, and nothing follows it. The decompressed size is at
+    most 512 MiB. A decompression error is a failure.
+  - *Archive.* The decompressed bytes are 512-byte blocks in POSIX ustar or
+    GNU format, every header's checksum is correct, and the archive ends with
+    two zero blocks followed by zero bytes only. The padding after each file's
+    data is zero.
+  - *Member types.* Only regular files and directories are accepted. A
+    directory has size zero. Hard links, symbolic links, device nodes, FIFOs,
+    pax headers (`x`, `g`), sparse files and any type not named here are
+    refused. One GNU long-name header (`L`) is understood, because the tar in
+    `release.yml` writes one for a name over 100 bytes. It applies to the one
+    member after it. A second one in a row, a long-link header (`K`) and a
+    size in the base-256 form are refused.
+  - *Names.* Every member is under the one top directory `keymaker-<tag>`,
+    where `<tag>` is the statement's tag. Below it, a name is `/`-separated,
+    valid UTF-8, not absolute, has no empty, `.` or `..` part, and no
+    backslash or control byte. A directory name may end in one `/`. No name
+    occurs twice, and no name is both a file and the parent of another name.
+  - *The manifest* is read as strictly. Every line is 64 lowercase hex
+    digits, two spaces, a name by the rules above, and an LF. There is at
+    least one line, no name occurs twice, and no line names `SHA256SUMS`,
+    `SHA256SUMS.sigstore` or `.nojekyll`, which `scripts/build-manifest.mjs`
+    never lists.
+  - *The binding.* The member `SHA256SUMS` MUST be present and byte-identical
+    to the given `SHA256SUMS`. The other regular files MUST be exactly the
+    files the manifest lists, each with its listed SHA-256. Besides those,
+    two members MAY appear, because `release.yml` packs `out/` after it signs.
+    `SHA256SUMS.sigstore` MUST be byte-identical to the given Sigstore bundle
+    when one was given. `.nojekyll` MUST be empty. Any other file is refused
+    as unlisted.
+  - *A pass with `--no-sigstore`* still reads the tarball. The embedded
+    `SHA256SUMS.sigstore` is then not compared with anything, and the result
+    is the weaker one that step 9 describes.
 - **The switch is explicit.** A verifier given neither a bundle nor the skip
   switch MUST stop with a usage error. Given both, likewise.
 - **The commit is not checked.** The verifier has no checkout to compare it
@@ -621,7 +675,10 @@ normative.
 What a pass asserts. The holder of the expected key independently rebuilt
 this tag and got a byte-identical `SHA256SUMS`, checked every file in the
 draft's tarball against that manifest, and signed a statement naming the
-exact bytes of the manifest and of the tarball. The tarball itself is not
+exact bytes of the manifest and of the tarball. The verifier itself has
+checked the second of those: the files in the tarball are the files of the
+given `SHA256SUMS`, and with step 9 that manifest is the one Sigstore vouches
+for. The tarball itself is not
 required to be rebuilt byte for byte, so a pass does not say that an
 independent rebuild reproduces the tarball's bytes. The packing in
 `release.yml` does not normalise file modes and does not pin the tar and
@@ -668,6 +725,7 @@ Each row MUST be shown to fail when the thing it tests is removed.
 | The attacker case fails. A valid signature by the attacker's own key, with that key supplied, is rejected | Remove the fingerprint comparison |
 | A replayed statement fails. A valid signature over an older tag's statement is rejected | Remove the tag comparison |
 | A swapped manifest or tarball fails | Remove either hash comparison |
+| A tarball that is not the tarball of the Sigstore-verified manifest fails. A validly SLH-DSA-signed statement over a genuine manifest and a swapped tarball is rejected, and so is a tarball with an unlisted file, a missing file, a changed file, a different embedded `SHA256SUMS` or a repeated name | Remove the tarball contents check of step 8 |
 | A missing signature file fails with a non-zero exit | Treat missing as a separate state |
 | The Sigstore step is on by default | Make the skip switch the default |
 
