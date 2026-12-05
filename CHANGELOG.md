@@ -34,6 +34,14 @@
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
+- **`keym2.py` no longer overwrites a file it is reading, and an interrupted
+  write no longer damages the output.** `--out` naming `--in`, `--key-file` or
+  `--shares-from` (the same path, a relative or absolute spelling, a symlink or
+  a hard link) is refused before anything is read or written; before, `decrypt
+  --in X --out X` replaced the container with its plaintext. Output is written
+  to a temporary file and moved into place when complete, so a full disk or an
+  interrupt leaves an existing `--out` as it was. The directory of `--out` must
+  now be writable.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB
