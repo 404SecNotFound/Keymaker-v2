@@ -42,6 +42,13 @@ the same way on 2026-12-03, with the statements built by
 accepted under its own key by both `@noble/post-quantum` and Node's bundled
 OpenSSL 3.5.9 (`crypto.verify`, Node 22.23.5).
 
+The `keymaker-v9.9.9.tar.gz` and `keymaker-v9.9.8.tar.gz` files are not
+archives, and the section 11.4 verifier now reads the tarball (step 8), so a
+run over them stops there. They still serve every control that fails earlier.
+The tests that must get past step 8 build a small release in memory instead,
+with `scripts/release-tarball-testkit.mjs`, and sign its statement with a key
+made in that process and then dropped.
+
 **Append-only.** A vector is a promise that a signature made on a particular
 day still verifies. Never regenerate or edit a file here. Add new files beside
 the old ones, add a line for each to `SHA256SUMS` with
