@@ -578,8 +578,11 @@ exit non-zero unless all of them pass.
    - The SHA-256 of the given tarball MUST equal `tarball-sha256`.
    - The verifier MUST then read the tarball itself and apply the rules in
      "The tarball is read" below. The `SHA256SUMS` packed inside it MUST be
-     byte-identical to the given one, and every file in it MUST match that
-     manifest, with no file unlisted and none missing.
+     byte-identical to the given one, and its regular files MUST be the files
+     that manifest lists, each with its listed hash. Besides those, only the
+     members that section names may be packed, and the directories, names and
+     metadata MUST be as it says, so that unpacking the tarball produces what
+     the manifest describes and nothing else.
 
    The second part is what ties the tarball to the Sigstore half. Step 9
    vouches for the given `SHA256SUMS` and for nothing else, and the SLH-DSA
@@ -627,40 +630,107 @@ normative.
 - **The tarball is read.** The second part of step 8 is strict, and a tarball
   the verifier cannot classify is a failure (exit 1), not a pass. The rules
   describe the archive `release.yml` packs, a gzip of a GNU tar of
-  `keymaker-<tag>/`, and nothing looser.
+  `keymaker-<tag>/`, and nothing looser. The code does what this list says
+  and nothing stricter or looser; where it refuses something, this list says
+  so.
   - *Compression.* The file is exactly one gzip member whose header flags are
     zero (as `gzip -n` writes it). The deflate stream ends exactly where the
     eight-byte trailer begins, the trailer's CRC-32 and size match the
     decompressed bytes, and nothing follows it. The decompressed size is at
     most 512 MiB. A decompression error is a failure.
-  - *Archive.* The decompressed bytes are 512-byte blocks in POSIX ustar or
-    GNU format, every header's checksum is correct, and the archive ends with
-    two zero blocks followed by zero bytes only. The padding after each file's
-    data is zero.
-  - *Member types.* Only regular files and directories are accepted. A
-    directory has size zero. Hard links, symbolic links, device nodes, FIFOs,
-    pax headers (`x`, `g`), sparse files and any type not named here are
-    refused. One GNU long-name header (`L`) is understood, because the tar in
-    `release.yml` writes one for a name over 100 bytes. It applies to the one
-    member after it. A second one in a row, a long-link header (`K`) and a
-    size in the base-256 form are refused.
+  - *Archive.* The decompressed bytes are 512-byte blocks. Each header has the
+    magic `ustar` NUL `00` (POSIX ustar) or `ustar` two spaces NUL (GNU), and a
+    correct checksum. Numeric fields are written the way GNU tar writes them,
+    and no other form is read: mode, uid and gid are seven octal digits and a
+    NUL, size and mtime are eleven octal digits and a NUL, and the checksum is
+    six octal digits, a NUL and a space. The base-256 form is refused. The
+    name field and the ustar prefix field are text that ends at the first
+    NUL, and every byte after it in the field is zero. Reserved bytes are
+    zero: in a GNU header every byte from offset 345 (where ustar has the
+    prefix, and GNU has its atime, ctime and sparse fields), in a ustar header
+    the last twelve bytes. The padding after each member's data is zero. The
+    archive ends with two zero blocks followed by zero bytes only.
+  - *Member types.* The type flag is a single ASCII character. `0` is a regular
+    file (the old NUL type is refused) and `5` is a directory. A directory has
+    size zero. Every other type is refused, among them hard and symbolic
+    links, device nodes, FIFOs, contiguous and sparse files, pax headers
+    (`x`, `g`), the long-link header (`K`) and the volume header. The link-name
+    field of a member is empty. `L`, the GNU long-name header, is understood
+    because the tar in `release.yml` writes one for a name over 100 bytes. It
+    is read in the GNU format only. Its data is 2 to 4096 bytes: one name
+    followed by exactly one NUL, which is the last byte. It applies to the one
+    member after it, whose own name field MUST hold the first bytes of the
+    long name (as GNU tar writes it). A second `L` in a row, or an `L` with no
+    member after it, is refused. A ustar name is the prefix, a slash and the
+    name, when the prefix is not empty.
+  - *Metadata.* `release.yml` packs with `--owner=0 --group=0 --numeric-owner
+    --mtime='UTC 1970-01-01'`, and the headers GNU tar writes for it were read
+    to see what that fixes. uid and gid are 0, mtime is 0, and the user name,
+    group name and device major and minor fields are all zero bytes, in
+    every header including `L`. They are required to be so. The mode is not
+    fixed by the workflow: it follows the modes `cp -r out` gave the files,
+    so it depends on the runner's umask. It is bound only as far as unpacking
+    can be harmed: no set-user-ID, set-group-ID or sticky bit, no group or
+    other write bit, owner read on every file, and owner read and search on
+    every directory. Execute bits and group and other read bits are not
+    bound. Mode 0 or 0777 is refused, so is 4777. `release.yml` sets neither
+    the umask nor the mode, so a runner whose umask is 002 would write 664 and
+    775 and this rule would refuse the tarball: the verifier fails closed. The
+    remedy for that belongs in `release.yml` (for example `tar --mode=go-w`,
+    which makes the tarball's modes independent of the runner), not in
+    loosening the rule. No other field is invented: what the workflow does not
+    fix is not bound beyond the safety rules above.
   - *Names.* Every member is under the one top directory `keymaker-<tag>`,
     where `<tag>` is the statement's tag. Below it, a name is `/`-separated,
-    valid UTF-8, not absolute, has no empty, `.` or `..` part, and no
-    backslash or control byte. A directory name may end in one `/`. No name
+    not absolute, valid UTF-8 that is already in Unicode normalisation form
+    C (a name that is not is refused, and not repaired), and has no empty,
+    `.` or `..` part. A directory name may end in one `/`. No part may
+    contain a control character (C0 or C1), a format character (Unicode
+    category Cf, which includes the zero-width and the bidirectional marks),
+    a line or paragraph separator, or any of `\ : < > " | ? *`. No part may
+    end in a dot or a space, because Windows drops them. No part may be a
+    Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1`
+    to `LPT9`), with or without an extension, in any case. The last two rules
+    cost nothing on a real release, whose names are plain, and they stop a
+    name from meaning something else on a system the verifier does not run on.
+  - *Collisions.* Two different names collide when they are equal after
+    NFKC normalisation and case folding (the characters upper-cased and
+    lower-cased, so that `ss` and the German sharp s are one). A collision is
+    refused, between any two members or between a member and a directory
+    above another, in any depth. This is the stricter of the two usual
+    readings, applied to every part of every path, because on a
+    case-insensitive or normalising file system a directory `INDEX.HTML`
+    would be unpacked onto the file `index.html`. Beyond collisions, no name
     occurs twice, and no name is both a file and the parent of another name.
+  - *Directories.* A directory member is allowed only if it is the top
+    directory or lies above a regular file of the tarball. An empty directory,
+    a directory that matches no listed file's path, and a directory named
+    like a file the release never lists (`.git`, `SHA256SUMS.sigstore`,
+    `.nojekyll`) are refused.
   - *The manifest* is read as strictly. Every line is 64 lowercase hex
-    digits, two spaces, a name by the rules above, and an LF. There is at
-    least one line, no name occurs twice, and no line names `SHA256SUMS`,
-    `SHA256SUMS.sigstore` or `.nojekyll`, which `scripts/build-manifest.mjs`
-    never lists.
+    digits, two spaces, a name, and an LF. The name follows the *Names* and
+    *Collisions* rules above, so a manifest whose own names would collide, or
+    would unpack onto one another, is reported as such and not read further.
+    There is at least one line, no name occurs twice, and no line names
+    `SHA256SUMS`, `SHA256SUMS.sigstore`, `SHA256SUMS.sigstore.json` or
+    `.nojekyll`, none of which `scripts/build-manifest.mjs` ever lists. The
+    last of those is not a name the tarball may hold either: nothing writes
+    it today, and a release that packed it would be refused rather than
+    allowed to carry an unlisted file.
   - *The binding.* The member `SHA256SUMS` MUST be present and byte-identical
     to the given `SHA256SUMS`. The other regular files MUST be exactly the
     files the manifest lists, each with its listed SHA-256. Besides those,
     two members MAY appear, because `release.yml` packs `out/` after it signs.
-    `SHA256SUMS.sigstore` MUST be byte-identical to the given Sigstore bundle
-    when one was given. `.nojekyll` MUST be empty. Any other file is refused
-    as unlisted.
+    `SHA256SUMS.sigstore` MUST be at most 64 KiB (a real bundle is a few
+    KiB), and byte-identical to the given Sigstore bundle when one was given.
+    `.nojekyll` MUST be empty. Any other regular file is refused as unlisted.
+  - *What this does not bind.* The content of `SHA256SUMS.sigstore` inside the
+    tarball is not verified: with Sigstore on it equals the bundle the user
+    gave, which a JSON reader may accept with fields it ignores, and with
+    `--no-sigstore` it is any bytes up to the size limit. A user is not asked
+    to use that file, and the verifier does not canonicalise the bundle. The
+    execute bit and the group and other read bits of every member, the order
+    of members, and the bytes of the tarball itself are not bound either.
   - *A pass with `--no-sigstore`* still reads the tarball. The embedded
     `SHA256SUMS.sigstore` is then not compared with anything, and the result
     is the weaker one that step 9 describes.
@@ -676,9 +746,18 @@ What a pass asserts. The holder of the expected key independently rebuilt
 this tag and got a byte-identical `SHA256SUMS`, checked every file in the
 draft's tarball against that manifest, and signed a statement naming the
 exact bytes of the manifest and of the tarball. The verifier itself has
-checked the second of those: the files in the tarball are the files of the
-given `SHA256SUMS`, and with step 9 that manifest is the one Sigstore vouches
-for. The tarball itself is not
+checked the second of those. The regular files in the tarball are exactly the
+files of the given `SHA256SUMS`, each with its listed hash, together with the
+packed `SHA256SUMS` (identical to the given one) and at most a
+`SHA256SUMS.sigstore` (size-limited, and its content not verified) and an
+empty `.nojekyll`. The directories are only the top directory and those above
+those files. No two names collide once case and Unicode form are ignored, none
+is a Windows device name or ends in a dot or a space, and no member carries a
+set-ID or sticky bit, a group or other write bit, an unreadable mode, or an
+owner, time, user name, group name or device number other than the ones the
+workflow writes. With step 9, that manifest is the one Sigstore vouches for. A
+pass does not bind the execute bit, group and other read bits, member order, or
+the content of the packed `SHA256SUMS.sigstore`. The tarball itself is not
 required to be rebuilt byte for byte, so a pass does not say that an
 independent rebuild reproduces the tarball's bytes. The packing in
 `release.yml` does not normalise file modes and does not pin the tar and
@@ -726,6 +805,7 @@ Each row MUST be shown to fail when the thing it tests is removed.
 | A replayed statement fails. A valid signature over an older tag's statement is rejected | Remove the tag comparison |
 | A swapped manifest or tarball fails | Remove either hash comparison |
 | A tarball that is not the tarball of the Sigstore-verified manifest fails. A validly SLH-DSA-signed statement over a genuine manifest and a swapped tarball is rejected, and so is a tarball with an unlisted file, a missing file, a changed file, a different embedded `SHA256SUMS` or a repeated name | Remove the tarball contents check of step 8 |
+| A tarball that unpacks into more than the manifest lists fails. An unlisted or empty directory, a name that collides with another once case or Unicode form is ignored, a Windows-special name, a mode with a set-ID, sticky, group-write or other-write bit, a mode that leaves a file unreadable, and an owner, time or name field the workflow does not write are each rejected, and a genuine tarball from GNU tar with the flags of `release.yml` still passes | Remove the directory, collision, name or metadata rule |
 | A missing signature file fails with a non-zero exit | Treat missing as a separate state |
 | The Sigstore step is on by default | Make the skip switch the default |
 
