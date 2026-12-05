@@ -296,6 +296,13 @@ password, a wrong key file, and a corrupted file alike. That is intentional —
 a tool that distinguished them would help an attacker who has your file but
 not your password. It does mean you have to diagnose it yourself.
 
+One failure is not vague, because it is not about your password at all. If the
+script says *"this machine could not provide the … MiB of memory this backup
+needs"* and exits with status 3, the backup asks for more memory than this
+machine could give, and the password was never tried. Nothing is known to be
+wrong with it or with the file. Run the same command on a machine with more
+free memory.
+
 Work through these in order:
 
 1. **Are you running the right script?** A v1 file in `keym2.py`, or the

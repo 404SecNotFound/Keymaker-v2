@@ -1605,7 +1605,8 @@ Additionally, a reader MUST:
 - reject the container once the slot table is exhausted with no master key
   recovered — and only then;
 - report every rejection as an ordinary decryption failure, with no detail that
-  distinguishes which check failed.
+  distinguishes which check failed — with the one exception §6.2 states, which
+  is not a rejection of the file or of the secret.
 
 An earlier draft of this list said "reject a container in which no slot carries
 a `slot_type` it implements", which is a proxy for the exhaustion rule and
@@ -1652,6 +1653,59 @@ declared in the header and computable with no secret at all, so an interactive
 reader can price the unlock, state how much longer than usual it will take, and
 offer a way out. The web app does this in `keym2UnlockCost`, and its Stop
 control terminates the derivation rather than merely ignoring its result.
+
+### 6.2 A slot whose KDF cannot be evaluated on this machine
+
+A slot declaring Argon2id at §6's ceiling (`memory_kib` 262,144, 256 MiB) is
+legal, and another machine opens it. A reader on a machine that cannot supply
+that much memory — a phone, a browser tab whose WebAssembly memory will not
+grow that far, a process under a low address-space limit — cannot evaluate the
+KDF at all. That is neither a wrong secret nor a property of the file. Reported
+as either, it sends the owner or the heir to retype a correct password, and then
+to discard a sound backup. Until this section the references did exactly that,
+because §4.4 and §6 were written for failures that are properties of the file.
+
+> A reader **MUST** tell a KDF that *could not run for lack of memory* — the
+> allocation was refused, whether by the operating system, the language runtime
+> or the Argon2 implementation — from a KDF that *refused the slot's
+> parameters*, such as `memory_kib` below 8 × `parallelism`. Only the first is
+> covered here. The second is an ordinary per-slot rejection (§4.4, §6) and stays
+> indistinguishable from a wrong secret. A failure the reader cannot positively
+> identify as a lack of memory **MUST** be treated as the second kind.
+>
+> A slot whose KDF could not run for lack of memory **MUST** disqualify that
+> slot alone, as any per-slot failure does (§4.4). The walk **MUST** continue,
+> and the container **MUST** still open through any other slot that opens it.
+>
+> If the slot table is exhausted with no master key recovered and at least one
+> attempted slot was disqualified for lack of memory, the reader **MUST NOT**
+> report §6's ordinary decryption failure. It **MUST** report that the device
+> lacked the memory, name the memory the slot needed (the largest, if several
+> slots failed), say that the secret was not tested, and say to try a machine
+> with more memory. If no attempted slot was disqualified for lack of memory,
+> §6's ordinary failure applies unchanged.
+
+**Why this is not an oracle.** The report depends on two things only: the
+slot's `memory_kib`, which is a header field anyone holding the file can read,
+and the memory of the machine the reader is running on. It is the same for the
+right secret and for a wrong one, because the allocation is refused before the
+secret has influenced anything. It says nothing about whether any secret was
+right, and it is made only when no slot opened, so it cannot be used to learn
+which of several slots a secret belongs to. A slot the caller holds no secret
+for is not attempted (§4.4) and so cannot be reported. §6's rule exists so that
+a *wrong secret* and a *damaged file* read the same; this report is about
+neither.
+
+**What it does not cover.** PBKDF2 and HKDF slots consume no memory worth
+refusing. A KDF that fails for any reason other than a memory allocation — a
+backend fault, a refusal of the parameters — is still just a disqualified slot.
+A reader that is killed outright by the operating system for exceeding its memory
+(an out-of-memory kill, a crashed tab) never reaches this rule, and nothing in a
+format can change that.
+
+The same rule applies to a v1 container, which has one KDF and therefore one
+"slot": a v1 reader that could not allocate the Argon2id memory MUST NOT report
+a wrong password (FORMAT.md §10).
 
 ## 7. Text armor
 

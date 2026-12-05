@@ -230,7 +230,12 @@ AES-256-GCM, **no** AAD and **no** NFC normalization — see
   retain copies; WebCrypto keys are imported non-extractable where the API
   allows.
 - **Error messages** are generic on decryption failure to avoid oracle
-  leakage (wrong password vs. corruption are indistinguishable).
+  leakage (wrong password vs. corruption are indistinguishable). One failure is
+  not part of that: an Argon2id derivation that cannot allocate its memory on
+  the reading device is neither a wrong password nor a damaged file, depends
+  only on the declared `memory_kib` and the device, and a reader MUST say that
+  the device lacked the memory and the password was not tested (see
+  FORMAT-V2-DESIGN.md §6.2).
 - Non-extractable CryptoKeys are used for all AES keys; ChaCha keys exist
   as raw bytes only for the lifetime of the operation, and are zero-filled
   after it on the same best-effort basis as every other buffer here.
