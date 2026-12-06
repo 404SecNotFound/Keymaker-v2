@@ -98,11 +98,11 @@ export function tarMember(name, data = Buffer.alloc(0), options = {}) {
   if (nameBytes.length > 100 && options.longName !== false) {
     const longData = Buffer.concat([nameBytes, Buffer.from([0])]);
     parts.push(tarHeader({ name: '././@LongLink', type: 'L', size: longData.length, mode: 0, ...options.longOptions }), longData, pad512(longData));
-    headerName = nameBytes.subarray(0, 99);
+    headerName = options.headerName === undefined ? nameBytes.subarray(0, 99) : Buffer.from(options.headerName);
   }
   const padding = pad512(body);
   if (options.dirtyPad && padding.length > 0) padding[padding.length - 1] = 1;
-  const { dirtyPad, longName, longOptions, ...headerOptions } = options;
+  const { dirtyPad, longName, longOptions, headerName: ignoredHeaderName, ...headerOptions } = options;
   parts.push(tarHeader({ ...headerOptions, name: headerName, size: options.size ?? body.length }), body, padding);
   return Buffer.concat(parts);
 }

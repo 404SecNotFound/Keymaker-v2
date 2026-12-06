@@ -298,9 +298,12 @@ jobs:
           KEYMAKER_CERT_IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
 
       # Deterministic flags so two runs of the same tag produce the same
-      # tarball. Not load-bearing for verification — SHA256SUMS covers the
-      # contents, and it travels inside — but a release artifact that changes
-      # bytes on a re-run invites a question nobody should have to answer.
+      # tarball. SHA256SUMS covers the contents, and it travels inside. The
+      # last two flags are load-bearing for the post-quantum verifier
+      # (docs/PQ-RELEASE-SIGNATURE.md section 11.4, step 8), which refuses a
+      # tarball with a group or other write bit: --mode=go-w makes the modes
+      # independent of the runner's umask, and --format=gnu pins the header
+      # format the verifier reads. Under umask 022 they change no byte.
       - name: Package
         env:
           TAG: ${{ github.ref_name }}
@@ -308,7 +311,7 @@ jobs:
           set -euo pipefail
           cp -r out "keymaker-$TAG"
           tar --sort=name --owner=0 --group=0 --numeric-owner \
-              --mtime='UTC 1970-01-01' \
+              --mtime='UTC 1970-01-01' --mode=go-w --format=gnu \
               -cf - "keymaker-$TAG" | gzip -n -9 > "keymaker-$TAG.tar.gz"
 
       # Run the first command the release notes will print, against the archive

@@ -27,6 +27,8 @@ import { gzipSync } from 'node:zlib';
 import {
   MAX_BUNDLE_BYTES,
   MAX_DECOMPRESSED_BYTES,
+  MAX_MEMBERS,
+  MAX_NAME_BYTES,
   NEVER_LISTED,
   TarballError,
   checkReleaseTarball,
@@ -152,13 +154,24 @@ check(
       chmodSync(at, dirMode);
     };
     let serial = 0;
-    const pack = (more = '') => {
+    // The flags are read out of the workflow, so this is the Package step and
+    // not a copy of it that could drift.
+    const workflowText = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+    const flagsMatch = /\btar ([^|]*?)\s*\\?\s*-cf - "keymaker-\$TAG"/.exec(workflowText);
+    const PACKAGE_FLAGS = flagsMatch === null ? '' : flagsMatch[1].replace(/\\\n/g, ' ').replace(/\s+/g, ' ').trim();
+    check('the tar flags were found in the Package step of release.yml', PACKAGE_FLAGS.startsWith('--sort=name'), PACKAGE_FLAGS);
+    check(
+      'and they pin the order, the owner, the time, the group and other write bits and the header format',
+      ['--sort=name', '--owner=0', '--group=0', '--numeric-owner', "--mtime='UTC 1970-01-01'", '--mode=go-w', '--format=gnu'].every((f) =>
+        PACKAGE_FLAGS.split(' ').includes(f) || PACKAGE_FLAGS.includes(f)
+      ),
+      PACKAGE_FLAGS
+    );
+    // What the workflow packed before --mode=go-w and --format=gnu were added.
+    const BEFORE_FLAGS = PACKAGE_FLAGS.replace(' --mode=go-w', '').replace(' --format=gnu', '');
+    const pack = (flags = PACKAGE_FLAGS) => {
       const out = `real-${serial++}.tar.gz`;
-      const run = spawnSync(
-        'sh',
-        ['-c', `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01' ${more} -cf - ${ROOT} | gzip -n -9 > ${out}`],
-        { cwd: dir, encoding: 'utf8' }
-      );
+      const run = spawnSync('sh', ['-c', `tar ${flags} -cf - ${ROOT} | gzip -n -9 > ${out}`], { cwd: dir, encoding: 'utf8' });
       if (run.status !== 0) throw new Error(`tar failed: ${run.stderr}`);
       return readFileSync(join(dir, out));
     };
@@ -203,19 +216,27 @@ check(
       chmodSync(join(top, 'licenses'), 0o700);
       const spread = thrownBy(() => bind(pack()));
       check('a release with some executable, private and read-only modes is accepted (those are not bound)', spread === null, String(spread));
+      // Under umask 022 the two added flags change no byte of the tarball.
+      setModes(0o644, 0o755);
+      check(
+        'under umask 022 the Package step writes the same bytes with and without --mode=go-w --format=gnu',
+        sha256(pack()) === sha256(pack(BEFORE_FLAGS)),
+        'the tarballs differ'
+      );
+      // Under umask 002 the files are 664 and the directories 775. Without the
+      // flags the reader refuses that, so the flags are what keeps a genuine
+      // release from being refused; with them the tarball is the 022 one.
       setModes(0o664, 0o775);
       refuses(
-        'a release packed under umask 002 (files 664, directories 775) is refused for its group-write bit',
-        () => bind(pack()),
+        'a release packed under umask 002 (files 664, directories 775) with the flags the workflow had before is refused for its group-write bit',
+        () => bind(pack(BEFORE_FLAGS)),
         'writable by its group'
       );
-      const repaired = thrownBy(() => bind(pack('--mode=go-w')));
-      check(
-        'the same umask-002 tree packed with tar --mode=go-w (the remedy for release.yml, not applied there) is accepted',
-        repaired === null,
-        String(repaired)
-      );
+      const repaired = thrownBy(() => bind(pack()));
+      check('the same umask-002 tree packed with the flags of the Package step is accepted', repaired === null, String(repaired));
+      const same002 = sha256(pack());
       setModes(0o644, 0o755);
+      check('and it is byte for byte the tarball that umask 022 gives', same002 === sha256(pack()), 'the tarballs differ');
 
       // Each of these is the same genuine tree with one thing added, and the
       // thing is something an unpack would turn into more than the manifest lists.
@@ -779,6 +800,21 @@ refuses('a directory with a modification time', () => bind(packRelease({ dirs: f
   refuses('a long-name header with a user name', longWith({ uname: 'root' }), 'carries a user or group name');
   refuses('a long-name header with a modification time', longWith({ mtime: 9 }), 'modification time other than 0');
   check('the long-name header is not bound to a mode, only to owner, time and names', thrownBy(longWith({ mode: 0o777 })) === null, String(thrownBy(longWith({ mode: 0o777 }))));
+  // What section 11.4 says of an L header and of the member after it: the
+  // member's own name field must be a prefix of the long name (empty will do),
+  // and the L header's own name, mode and link name are not read.
+  const headerNameWith = (headerName) => () =>
+    bind(packRelease({ files: longFiles, omit: [longName], add: [[longName, X, { headerName }]] }), { manifest: manifestOf(longFiles) });
+  check('a member whose own name field is empty is accepted after a long-name header', thrownBy(headerNameWith('')) === null, String(thrownBy(headerNameWith(''))));
+  check('a member whose own name field is a short prefix of the long name is accepted', thrownBy(headerNameWith(`${ROOT}/ddd`)) === null, String(thrownBy(headerNameWith(`${ROOT}/ddd`))));
+  check('a member whose own name field is the whole long name\'s first 99 bytes is accepted (what GNU tar writes)', thrownBy(longWith({})) === null);
+  refuses('a member whose own name field is not a prefix of the long name', headerNameWith(`${ROOT}/e`), 'differs from its long-name header');
+  check(
+    'an L header with its own name, mode and link name set to anything is accepted: they are not read',
+    thrownBy(longWith({ name: 'whatever', mode: 0o4777, linkname: 'elsewhere' })) === null,
+    String(thrownBy(longWith({ name: 'whatever', mode: 0o4777, linkname: 'elsewhere' })))
+  );
+  refuses('an L header whose own name field has bytes after its NUL', longWith({ name: Buffer.from('ab\0cd') }), 'name field has bytes after its terminator');
 }
 
 // ---- The text fields and the reserved bytes ----
@@ -871,6 +907,44 @@ console.log('\nThe packed SHA256SUMS.sigstore is size-limited, and not otherwise
   );
 }
 
+// ---- Limits: a small hostile archive is refused early ----
+
+console.log('\nLimits on the number of members and on the total size of the names\n');
+
+{
+  // A compressed tarball of a couple of MB can carry ninety thousand 4 KiB
+  // names. Read into memory with a tree node per path part, that ran a process
+  // out of heap after minutes. The limits refuse it as soon as it is over.
+  const deepName = (i) => `${ROOT}/z${i}/${'a/'.repeat(2030)}f`;
+  check('the limits are 20000 members and 1 MiB of names', MAX_MEMBERS === 20000 && MAX_NAME_BYTES === 1024 * 1024);
+  check('a deep name is near the 4096-byte limit of a long name', deepName(0).length > 4000 && deepName(0).length < 4096);
+  const deep = (count) => makeTar(Array.from({ length: count }, (_, i) => tarMember(deepName(i), Buffer.alloc(0))));
+  const start = process.hrtime.bigint();
+  const refused = thrownBy(() => bind(gz(deep(400))));
+  const ms = Number(process.hrtime.bigint() - start) / 1e6;
+  check(
+    `400 members with 4 KiB deep long names are refused for the size of their names, early (${ms.toFixed(0)} ms)`,
+    refused instanceof TarballError && refused.message.includes('the member names total more than 1048576 bytes (at member 25') && ms < 20000,
+    String(refused)
+  );
+  check('250 such members, 1.0 MB of names, are still read (the limit is not below it)', ran(() => readTar(deep(250)).length) === 250);
+  check('and the same 400 are read when the limit is lifted, as the deep-path tests below do', ran(() => readTar(deep(400), { maxMembers: 20000, maxNameBytes: 2 ** 30 }).length) === 400);
+
+  const tiny = (count) => makeTar(Array.from({ length: count }, (_, i) => tarMember(`${ROOT}/f${i}`, Buffer.alloc(0))));
+  check('20000 members are read', ran(() => readTar(tiny(20000)).length) === 20000);
+  refuses('20001 members are refused', () => bind(gz(tiny(20001))), 'the archive holds more than 20000 members');
+
+  const long = 'a'.repeat(900);
+  const bigManifest = (count, name) => Buffer.from(Array.from({ length: count }, (_, i) => `${sha256('x')}  ${name(i)}\n`).join(''));
+  refuses('a manifest of 20001 lines', () => parseManifestStrict(bigManifest(20001, (i) => `f${i}`)), 'has 20001 lines, more than the 20000 allowed');
+  check('a manifest of 20000 lines is read', ran(() => parseManifestStrict(bigManifest(20000, (i) => `f${i}`)).size) === 20000);
+  refuses(
+    'a manifest whose names total more than 1 MiB',
+    () => parseManifestStrict(bigManifest(1200, (i) => `${long}${i}`)),
+    'the names in SHA256SUMS total more than 1048576 bytes'
+  );
+}
+
 // ---- Hostile size: deep and wide archives ----
 
 console.log('\nA deep or a wide archive costs time in proportion to its size\n');
@@ -897,30 +971,33 @@ console.log('\nA deep or a wide archive costs time in proportion to its size\n')
   const deepFiles = new Map(FILES);
   for (let i = 0; i < 1200; i++) deepFiles.set(`${deepDir}/f${String(i).padStart(4, '0')}.js`, Buffer.from(`${i}\n`));
   const deepManifest = manifestOf(deepFiles);
+  // The deep-path archives are over the limit on the size of the names, which
+  // is tested above, so it is lifted here to test the cost of the tree alone.
+  const lifted = { maxMembers: MAX_MEMBERS, maxNameBytes: 2 ** 30 };
   const deepTarball = packRelease({ files: deepFiles, manifest: deepManifest, dirs: false });
-  const deep = timed(() => bind(deepTarball, { manifest: deepManifest }));
+  const deep = timed(() => bind(deepTarball, { manifest: deepManifest, limits: lifted }));
   check(`a path of 1900 parts under 1200 files is accepted when listed (${deep.ms.toFixed(0)} ms)`, deep.error === null && deep.result === deepFiles.size, String(deep.error));
   check(`and that took under ${LIMIT_MS / 1000} s`, deep.ms < LIMIT_MS, `${deep.ms.toFixed(0)} ms`);
 
   const parent = timed(() =>
-    bind(packRelease({ files: deepFiles, manifest: deepManifest, dirs: false, add: [[`${deepDir}/f0000.js/x`, X]] }), { manifest: deepManifest })
+    bind(packRelease({ files: deepFiles, manifest: deepManifest, dirs: false, add: [[`${deepDir}/f0000.js/x`, X]] }), { manifest: deepManifest, limits: lifted })
   );
   check(`a file made the parent of another at the bottom of the deep path is refused, within the bound (${parent.ms.toFixed(0)} ms)`, refusedWith(parent, 'is both a file and the parent of'), String(parent.error));
 
   const collide = timed(() =>
-    bind(packRelease({ files: deepFiles, manifest: deepManifest, dirs: false, add: [[`${deepDir.slice(0, -1)}A/f0000.js`, X]] }), { manifest: deepManifest })
+    bind(packRelease({ files: deepFiles, manifest: deepManifest, dirs: false, add: [[`${deepDir.slice(0, -1)}A/f0000.js`, X]] }), { manifest: deepManifest, limits: lifted })
   );
   check(`a case collision at the last directory of the deep path is found, within the bound (${collide.ms.toFixed(0)} ms)`, refusedWith(collide, ONE_NAME), String(collide.error));
 
   const wideFiles = new Map(FILES);
-  for (let i = 0; i < 20000; i++) wideFiles.set(`wide/f${String(i).padStart(6, '0')}.js`, Buffer.from(`${i}`));
+  for (let i = 0; i < 15000; i++) wideFiles.set(`wide/f${String(i).padStart(6, '0')}.js`, Buffer.from(`${i}`));
   const wideManifest = manifestOf(wideFiles);
   const wideTarball = packRelease({ files: wideFiles, manifest: wideManifest });
   const wide = timed(() => bind(wideTarball, { manifest: wideManifest }));
-  check(`20000 files in one directory are accepted when listed (${wide.ms.toFixed(0)} ms)`, wide.error === null && wide.result === wideFiles.size, String(wide.error));
+  check(`15000 files in one directory are accepted when listed (${wide.ms.toFixed(0)} ms)`, wide.error === null && wide.result === wideFiles.size, String(wide.error));
   check(`and that took under ${LIMIT_MS / 1000} s`, wide.ms < LIMIT_MS, `${wide.ms.toFixed(0)} ms`);
   const wideRefused = timed(() => bind(packRelease({ files: wideFiles, manifest: wideManifest, add: [['wide/F000019.JS', X]] }), { manifest: wideManifest }));
-  check(`a case collision among 20000 names is found (${wideRefused.ms.toFixed(0)} ms)`, refusedWith(wideRefused, ONE_NAME), String(wideRefused.error));
+  check(`a case collision among 15000 names is found (${wideRefused.ms.toFixed(0)} ms)`, refusedWith(wideRefused, ONE_NAME), String(wideRefused.error));
 
   const manyDirs = new Map(FILES);
   for (let i = 0; i < 4000; i++) manyDirs.set(`d${i}/e/f.js`, Buffer.from(`${i}`));
@@ -930,7 +1007,7 @@ console.log('\nA deep or a wide archive costs time in proportion to its size\n')
 
   const listing = [...wideFiles.keys()].sort().map((n) => `${sha256(wideFiles.get(n))}  ${n}\n`).join('');
   const manifestRun = timed(() => parseManifestStrict(Buffer.from(`${listing}${entry0('wide/F000019.JS')}`)));
-  check(`a manifest of 20000 names with a case collision at the end is refused (${manifestRun.ms.toFixed(0)} ms)`, refusedWith(manifestRun, ONE_NAME), String(manifestRun.error));
+  check(`a manifest of 15000 names with a case collision at the end is refused (${manifestRun.ms.toFixed(0)} ms)`, refusedWith(manifestRun, ONE_NAME), String(manifestRun.error));
 }
 
 // ---- The names the manifest never lists ----

@@ -30,6 +30,8 @@
  *    create anything the manifest does not describe, and no two names collide
  *    once case and Unicode form are ignored, so unpacking cannot put one
  *    member on another on a case-insensitive or normalising file system;
+ *  - at most MAX_MEMBERS members and MAX_NAME_BYTES bytes of names, in the
+ *    tarball and in the manifest, refused as the members are read;
  *  - the metadata is what release.yml writes (uid, gid, mtime, names), and the
  *    mode cannot carry a set-ID, sticky, group-write or other-write bit.
  *
@@ -47,6 +49,20 @@ export const MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024;
 
 /** Longest GNU long name accepted. The path limit on common systems. */
 const MAX_LONG_NAME = 4096;
+
+/**
+ * How many members a tarball, and how many names a manifest, may hold, and how
+ * many bytes all the names together may total. The reader keeps every name and
+ * one tree node per path part in memory, so without these a small hostile
+ * archive (a compressed tarball of a couple of MB can carry ninety thousand
+ * 4 KiB names) runs the process out of heap after minutes instead of failing.
+ * A real release is dozens of short names; these are orders of magnitude above
+ * that and still bound the memory to a few hundred MB.
+ */
+export const MAX_MEMBERS = 20_000;
+export const MAX_NAME_BYTES = 1024 * 1024;
+/** The limits in force. Only a test passes others, to build an archive that would otherwise be refused first. */
+const DEFAULT_LIMITS = Object.freeze({ maxMembers: MAX_MEMBERS, maxNameBytes: MAX_NAME_BYTES });
 
 /** Largest SHA256SUMS.sigstore that may be packed. A real bundle is a few KiB. */
 export const MAX_BUNDLE_BYTES = 64 * 1024;
@@ -247,16 +263,24 @@ function decodeName(raw, what) {
 // ---- the manifest ----
 
 /** Parse SHA256SUMS as strictly as sha256sum's output form allows. Returns Map name -> hex. */
-export function parseManifestStrict(manifest) {
+export function parseManifestStrict(manifest, limits = DEFAULT_LIMITS) {
   const text = decodeName(manifest, 'SHA256SUMS');
   if (text === '') throw new TarballError('SHA256SUMS is empty');
   if (!text.endsWith('\n')) throw new TarballError('SHA256SUMS does not end with a line feed');
   const entries = new Map();
   const tree = new NameTree();
   const lines = text.slice(0, -1).split('\n');
+  if (lines.length > limits.maxMembers) {
+    throw new TarballError(`SHA256SUMS has ${lines.length} lines, more than the ${limits.maxMembers} allowed`);
+  }
+  let nameBytes = 0;
   for (const [i, line] of lines.entries()) {
     const m = /^([0-9a-f]{64}) {2}([^\n]+)$/.exec(line);
     if (!m) throw new TarballError(`SHA256SUMS line ${i + 1} is not "<64 lowercase hex>  <name>"`);
+    nameBytes += m[2].length;
+    if (nameBytes > limits.maxNameBytes) {
+      throw new TarballError(`the names in SHA256SUMS total more than ${limits.maxNameBytes} bytes (at line ${i + 1})`);
+    }
     const name = checkPath(m[2], `SHA256SUMS line ${i + 1} name`);
     if (name.endsWith('/')) throw new TarballError(`SHA256SUMS line ${i + 1} names a directory`);
     if (NEVER_LISTED.has(name)) throw new TarballError(`SHA256SUMS lists ${quote(name)}, which is never listed`);
@@ -315,10 +339,11 @@ function cString(buf, from, to, what) {
  * Returns `[{ path, dir, data }]` where `path` is the member's full name
  * (without a directory's trailing slash) and `data` is the file's bytes.
  */
-export function readTar(tar) {
+export function readTar(tar, limits = DEFAULT_LIMITS) {
   const members = [];
   let offset = 0;
   let longName = null;
+  let nameBytes = 0;
   for (;;) {
     if (offset + BLOCK > tar.length) throw new TarballError('the archive ends inside a header, with no end-of-archive marker');
     const header = tar.subarray(offset, offset + BLOCK);
@@ -402,6 +427,13 @@ export function readTar(tar) {
       rawName = nameField;
     }
 
+    // Before the name is decoded or kept: a hostile archive is refused as soon
+    // as it is over the limit, not after it has been read into memory.
+    if (members.length >= limits.maxMembers) throw new TarballError(`the archive holds more than ${limits.maxMembers} members`);
+    nameBytes += rawName.length;
+    if (nameBytes > limits.maxNameBytes) {
+      throw new TarballError(`the member names total more than ${limits.maxNameBytes} bytes (at member ${members.length + 1})`);
+    }
     let path = decodeName(rawName, 'a member name');
     if (type === '5') {
       if (size !== 0) throw new TarballError(`directory ${quote(path)} has a size`);
@@ -431,9 +463,9 @@ export function readTar(tar) {
  * release tag, which names the one top directory. Returns the number of
  * manifest files checked.
  */
-export function checkReleaseTarball({ tarball, manifest, tag, sigstoreBundle = null }) {
-  const listed = parseManifestStrict(manifest);
-  const members = readTar(gunzipStrict(tarball));
+export function checkReleaseTarball({ tarball, manifest, tag, sigstoreBundle = null, limits = DEFAULT_LIMITS }) {
+  const listed = parseManifestStrict(manifest, limits);
+  const members = readTar(gunzipStrict(tarball), limits);
 
   const root = `keymaker-${tag}`;
   const files = new Map();

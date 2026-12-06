@@ -21,7 +21,7 @@ sign anything new.
 | `keymaker-v9.9.9.tar.gz` | A fake tarball for `v9.9.9`: two lines of text saying so. Not gzip, not a release. |
 | `release-v9.9.9.statement` | The section 11.1 release statement for `v9.9.9`, repository `404SecNotFound/Keymaker-v2`, fake commit `9999…9`, over the two files above. |
 | `slhdsa-sha2-256s-c.pub.pem` | Throwaway SLH-DSA-SHA2-256s public key C. The "expected" key of the statement vectors. |
-| `release-v9.9.9.statement.c.slhdsa` | Raw signature over `release-v9.9.9.statement` by key C. The good vector for the section 11.4 verifier. |
+| `release-v9.9.9.statement.c.slhdsa` | Raw signature over `release-v9.9.9.statement` by key C. A good signature, key, tag, repository and hashes for the section 11.4 verifier, which passes steps 1 to 7 and the tarball hash of step 8 with it. It does not pass step 8 as a whole: the `v9.9.9` tarball is two lines of text, which the reader of the tarball refuses. The vector that passes every step but Sigstore is the `v9.9.7` one below. |
 | `slhdsa-sha2-256s-d.pub.pem` | Throwaway SLH-DSA-SHA2-256s public key D, the "attacker". |
 | `release-v9.9.9.statement.d.slhdsa` | Raw signature over `release-v9.9.9.statement` by key D. Valid under D. With D's key supplied and C's fingerprint expected, the verifier must fail at the fingerprint step. |
 | `release-v9.9.8-SHA256SUMS.txt` | A fake `SHA256SUMS` for the older fake tag `v9.9.8`. |
@@ -31,7 +31,7 @@ sign anything new.
 | `slhdsa-shake-256s-e.pub.pem` | Throwaway SLH-DSA-SHAKE-256s public key E. The verifier must refuse it. |
 | `release-v9.9.9.statement.e-shake.slhdsa` | Raw signature over `release-v9.9.9.statement` by key E. Valid under E, and the same 29,792-byte length as a SHA2-256s signature, so only the parameter set differs. Must fail under C. |
 | `release-v9.9.7-SHA256SUMS.txt` | The `SHA256SUMS` of the frozen full-success vector for the fake tag `v9.9.7`: five files, one of them with a name over 100 bytes inside the archive. The hashes are of the real bytes packed in the tarball. |
-| `keymaker-v9.9.7.tar.gz` | A real tarball for `v9.9.7`, written by GNU tar 1.35 and gzip 1.12 with the flags of `release.yml`'s Package step (`--sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'`, then `gzip -n -9`). Files mode 0644, directories 0755. It holds the five files of the manifest, `SHA256SUMS`, a `SHA256SUMS.sigstore` and an empty `.nojekyll`. The step 8 reader passes it. |
+| `keymaker-v9.9.7.tar.gz` | A real tarball for `v9.9.7`, written by GNU tar 1.35 and gzip 1.12 with the flags of `release.yml`'s Package step as they were on that day (`--sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'`, then `gzip -n -9`). Files mode 0644, directories 0755. It holds the five files of the manifest, `SHA256SUMS`, a `SHA256SUMS.sigstore` and an empty `.nojekyll`. The step 8 reader passes it. |
 | `release-v9.9.7.statement` | The release statement for `v9.9.7`, fake commit `7777…7`, over the two `v9.9.7` files above. |
 | `slhdsa-sha2-256s-f.pub.pem` | Throwaway SLH-DSA-SHA2-256s public key F, the key of the `v9.9.7` vector. |
 | `release-v9.9.7.statement.f.slhdsa` | Raw signature over `release-v9.9.7.statement` by key F. Together with the four files above, the one vector that passes all of step 8 on bytes a real `tar` wrote. |
@@ -55,7 +55,9 @@ with `scripts/release-tarball-testkit.mjs`, and sign its statement with a key
 made in that process and then dropped.
 
 The `v9.9.7` vector is the exception, and exists so that a tarball a real `tar`
-wrote is part of the frozen corpus. It was made on 2026-12-05: the tree was
+wrote is part of the frozen corpus. `release.yml` has since gained
+`--mode=go-w --format=gnu`; under umask 022 they add no byte, which was checked
+by unpacking this tarball and packing it again with them (the same SHA-256). It was made on 2026-12-05: the tree was
 built in a temporary directory, packed with the command above, and the
 statement was signed with a fresh key F that was then discarded. The signature
 was accepted under key F by both `@noble/post-quantum` and Node's bundled

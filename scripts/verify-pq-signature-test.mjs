@@ -39,6 +39,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, randomBytes, verify as nodeCryptoVerify } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -933,6 +934,46 @@ await expectRelease('a tarball with one byte flipped fails at step 8', { tarball
   step: 8,
   fragment: 'step 8 (tarball)',
 });
+
+// Step 8, first part: the tarball's SHA-256 is the one in the statement.
+//
+// The three tests above hand the verifier a fake tarball that the reader of
+// the second part now refuses, so they would still fail at step 8 if this
+// comparison were removed, and they no longer show it is there. These do. The
+// statement is signed over one genuine tarball and the verifier is given a
+// different one, which the reader accepts for the same manifest: the same
+// files, packed with another gzip level, without the record padding, or
+// without the directory entries. Only the comparison of hashes tells them
+// apart.
+console.log('\nTarball hash (step 8, first part)\n');
+{
+  const stub = Buffer.from('{"stub":"bundle"}');
+  const variants = [
+    ['another gzip level (the same tar bytes, other gzip bytes)', gzipSync(packRelease({ files: REL_FILES, manifest: REL_MANIFEST, bundle: stub, compress: false }), { level: 1 })],
+    ['no 10 KiB record padding', packRelease({ files: REL_FILES, manifest: REL_MANIFEST, bundle: stub, record: false })],
+    ['no directory entries', packRelease({ files: REL_FILES, manifest: REL_MANIFEST, bundle: stub, dirs: false })],
+  ];
+  for (const [what, other] of variants) {
+    check(
+      `the other tarball (${what}) differs from the signed one and the reader accepts it for the same manifest`,
+      sha256(other) !== sha256(REL.tarball) &&
+        ranGuarded(() => checkReleaseTarball({ tarball: other, manifest: REL_MANIFEST, tag: 'v9.9.9', sigstoreBundle: stub })) === REL_FILES.size
+    );
+    const own = relFor(other);
+    await expectRelease(`  and signed for itself it passes all nine steps (${what})`, { ...own, verifySigstore: acceptingSigstore }, {
+      exitCode: 0,
+      kind: 'OK',
+      step: 9,
+      fragment: 'all 9 steps passed',
+    });
+    await expectRel(`a statement for one genuine tarball and another genuine tarball of the same manifest (${what}) fails at the hash comparison`, { tarball: other }, {
+      exitCode: 1,
+      kind: 'FAILED',
+      step: 8,
+      fragment: `step 8 (tarball): SHA-256 of the given tarball is ${sha256(other)}`,
+    });
+  }
+}
 await expectRelease('the manifest given as the tarball fails (the two are not interchangeable)', { tarball: MAN9 }, {
   exitCode: 1,
   kind: 'FAILED',
@@ -1428,6 +1469,12 @@ try {
     expectCli('the frozen release with the v9.9.9 manifest fails at step 7 (exit 1)', frozen({ '--manifest': P.manifest }), 1, 'verify-pq: FAILED, step 7 (SHA256SUMS)');
     expectCli('the frozen release under the wrong expected fingerprint fails (exit 1)', frozen({ '--fingerprint': FP_C }), 1, 'verify-pq: FAILED, step 2 (fingerprint)');
   }
+  expectCli(
+    'a genuine tarball of the same manifest that is not the one the statement names fails at the hash comparison (exit 1)',
+    argsRel({ '--tarball': temp(gzipSync(packRelease({ files: REL_FILES, manifest: REL_MANIFEST, bundle: null, compress: false }), { level: 1 }), 'other-level.tar.gz') }),
+    1,
+    'verify-pq: FAILED, step 8 (tarball): SHA-256 of the given tarball is'
+  );
   expectCli('a flipped statement byte fails at step 3 (exit 1)', args({ '--statement': temp(flippedST9) }), 1, 'verify-pq: FAILED, step 3 (signature)');
   expectCli('a wrong key (D\'s signature under C) fails at step 3', args({ '--signature': fixture('release-v9.9.9.statement.d.slhdsa') }), 1, 'verify-pq: FAILED, step 3 (signature)');
   expectCli('the same-length SHAKE signature fails at step 3', args({ '--signature': fixture('release-v9.9.9.statement.e-shake.slhdsa') }), 1, 'verify-pq: FAILED, step 3 (signature)');
