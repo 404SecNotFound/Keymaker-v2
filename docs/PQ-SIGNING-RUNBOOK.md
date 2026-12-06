@@ -429,11 +429,12 @@ matches. Use the machine you used in the previous release.
 5. Section 11.5 requires the manifest to be byte-identical. It does not require
    the tarball to be, and section 11.4 says so. `release.yml` builds the tarball
    with
-   `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'`
-   piped to `gzip -n -9`. Those flags fix the order, the owner and the
-   timestamps. They do not fix file modes, so a different umask packs a
-   different tarball from identical files, and the tar and gzip versions are not
-   pinned. If you repack and the tarball differs while the manifest is identical
+   `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'
+   --mode=go-w --format=gnu` piped to `gzip -n -9`. Those flags fix the order,
+   the owner, the timestamps, the header format and the group and other write
+   bits, so the runner's umask does not change the modes the verifier reads.
+   They do not fix the execute bits or the group and other read bits, which
+   follow the files, and the tar and gzip versions are not pinned. If you repack and the tarball differs while the manifest is identical
    and every file in it verifies, that is not a rebuild failure. Treat a tarball
    whose unpacked files do not all verify against the identical manifest as a
    stop.

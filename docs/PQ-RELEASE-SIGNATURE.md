@@ -659,27 +659,33 @@ normative.
     because the tar in `release.yml` writes one for a name over 100 bytes. It
     is read in the GNU format only. Its data is 2 to 4096 bytes: one name
     followed by exactly one NUL, which is the last byte. It applies to the one
-    member after it, whose own name field MUST hold the first bytes of the
-    long name (as GNU tar writes it). A second `L` in a row, or an `L` with no
-    member after it, is refused. A ustar name is the prefix, a slash and the
-    name, when the prefix is not empty.
+    member after it. That member's own name field MUST be a prefix of the long
+    name; it may be empty, and GNU tar writes the first 99 bytes there. Only
+    the long name is used. A second `L` in a row, or an `L` with no member
+    after it, is refused. A ustar name is the prefix, a slash and the name,
+    when the prefix is not empty. What is checked of an `L` header itself: the
+    magic, the checksum, the numeric field forms, uid, gid and mtime, the user
+    and group name and device fields, the data size and the padding, and that
+    its own name field is text with zeros after its NUL. Its own name, its
+    mode and its link-name field are not checked, because nothing reads them.
   - *Metadata.* `release.yml` packs with `--owner=0 --group=0 --numeric-owner
-    --mtime='UTC 1970-01-01'`, and the headers GNU tar writes for it were read
-    to see what that fixes. uid and gid are 0, mtime is 0, and the user name,
-    group name and device major and minor fields are all zero bytes, in
-    every header including `L`. They are required to be so. The mode is not
-    fixed by the workflow: it follows the modes `cp -r out` gave the files,
-    so it depends on the runner's umask. It is bound only as far as unpacking
-    can be harmed: no set-user-ID, set-group-ID or sticky bit, no group or
-    other write bit, owner read on every file, and owner read and search on
-    every directory. Execute bits and group and other read bits are not
-    bound. Mode 0 or 0777 is refused, so is 4777. `release.yml` sets neither
-    the umask nor the mode, so a runner whose umask is 002 would write 664 and
-    775 and this rule would refuse the tarball: the verifier fails closed. The
-    remedy for that belongs in `release.yml` (for example `tar --mode=go-w`,
-    which makes the tarball's modes independent of the runner), not in
-    loosening the rule. No other field is invented: what the workflow does not
-    fix is not bound beyond the safety rules above.
+    --mtime='UTC 1970-01-01' --mode=go-w --format=gnu`, and the headers GNU tar
+    writes for it were read to see what that fixes. uid and gid are 0, mtime is
+    0, and the user name, group name and device major and minor fields are all
+    zero bytes, in every header including `L`. They are required to be so.
+    `--mode=go-w` clears the group and other write bits of every member
+    whatever the runner's umask, and `--format=gnu` pins the header format.
+    The rest of the mode follows the modes `cp -r out` gave the files and is
+    not fixed by the workflow. It is bound only as far as unpacking can be
+    harmed: no set-user-ID, set-group-ID or sticky bit, no group or other write
+    bit, owner read on every file, and owner read and search on every
+    directory. Execute bits and group and other read bits are not bound. Mode
+    0 or 0777 is refused, so is 4777. Under umask 022 the two added flags
+    change no byte of the tarball. Without them a runner whose umask is 002
+    would write 664 and 775 and this rule would refuse the genuine release:
+    the verifier fails closed, which is why the flags are in `release.yml`
+    and the rule is not loosened. No other field is invented: what the
+    workflow does not fix is not bound beyond the safety rules above.
   - *Names.* Every member is under the one top directory `keymaker-<tag>`,
     where `<tag>` is the statement's tag. Below it, a name is `/`-separated,
     not absolute, valid UTF-8 that is already in Unicode normalisation form
@@ -690,7 +696,9 @@ normative.
     a line or paragraph separator, or any of `\ : < > " | ? *`. No part may
     end in a dot or a space, because Windows drops them. No part may be a
     Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1`
-    to `LPT9`), with or without an extension, in any case. The last two rules
+    to `LPT9`, and the same with a superscript digit `¹`, `²` or `³` in
+    place of the digit, which Windows also treats as a device), with or without
+    an extension, in any case. The last two rules
     cost nothing on a real release, whose names are plain, and they stop a
     name from meaning something else on a system the verifier does not run on.
   - *Collisions.* Two different names collide when they are equal after
@@ -706,7 +714,25 @@ normative.
     directory or lies above a regular file of the tarball. An empty directory,
     a directory that matches no listed file's path, and a directory named
     like a file the release never lists (`.git`, `SHA256SUMS.sigstore`,
-    `.nojekyll`) are refused.
+    `.nojekyll`) are refused. A genuine release relies on one fact outside the
+    verifier here: `out/` reaches the packaging job through
+    `actions/upload-artifact` and `actions/download-artifact`, which carry
+    files and not empty directories, so an empty directory in a build output is
+    dropped before `tar` sees it. If that behaviour changed, an empty directory
+    would reach the tarball and the verifier would refuse the release; it would
+    not accept it. That behaviour of the actions is not checked by any test in
+    this repository.
+  - *Limits.* The reader keeps every name, and a tree node for every path
+    part, in memory, so a small hostile archive could otherwise exhaust the
+    heap and abort the process instead of failing. A tarball is refused when it
+    holds more than 20,000 members, or when the names of its members total more
+    than 1 MiB (1,048,576 bytes). A manifest is refused when it has more than
+    20,000 lines or its names total more than 1 MiB. The check is made as each
+    member is read, before its name is kept, so an archive over the limit is
+    refused after the first few hundred members and not after all of them. The
+    limits are far above a real release, which is dozens of short names, and low
+    enough that the largest archive that
+    stays within them needs a few hundred MB.
   - *The manifest* is read as strictly. Every line is 64 lowercase hex
     digits, two spaces, a name, and an LF. The name follows the *Names* and
     *Collisions* rules above, so a manifest whose own names would collide, or
@@ -714,9 +740,11 @@ normative.
     There is at least one line, no name occurs twice, and no line names
     `SHA256SUMS`, `SHA256SUMS.sigstore`, `SHA256SUMS.sigstore.json` or
     `.nojekyll`, none of which `scripts/build-manifest.mjs` ever lists. The
-    last of those is not a name the tarball may hold either: nothing writes
-    it today, and a release that packed it would be refused rather than
-    allowed to carry an unlisted file.
+    tarball may hold the first three, `SHA256SUMS`, `SHA256SUMS.sigstore` and
+    an empty `.nojekyll`, as *The binding* says (a genuine `out/` holds all
+    three). It may not hold `SHA256SUMS.sigstore.json`, which nothing in the
+    release writes: a tarball that packed it would be refused as an unlisted
+    file, not allowed to carry it.
   - *The binding.* The member `SHA256SUMS` MUST be present and byte-identical
     to the given `SHA256SUMS`. The other regular files MUST be exactly the
     files the manifest lists, each with its listed SHA-256. Besides those,
@@ -760,9 +788,9 @@ pass does not bind the execute bit, group and other read bits, member order, or
 the content of the packed `SHA256SUMS.sigstore`. The tarball itself is not
 required to be rebuilt byte for byte, so a pass does not say that an
 independent rebuild reproduces the tarball's bytes. The packing in
-`release.yml` does not normalise file modes and does not pin the tar and
-gzip versions, so two correct rebuilds can pack different tarballs from
-identical files. A changed tarball is still refused, because the statement
+`release.yml` clears only the group and other write bits of the file modes
+and does not pin the tar and gzip versions, so two correct rebuilds can pack
+different tarballs from identical files. A changed tarball is still refused, because the statement
 pins its hash (step 8). A pass covers the release tarball run locally and
 nothing else. It says nothing about the deployed site, which is not
 byte-identical to a release.
@@ -803,9 +831,10 @@ Each row MUST be shown to fail when the thing it tests is removed.
 | A same-length signature of another parameter set is rejected | A 256f-sized or random 29,792-byte blob |
 | The attacker case fails. A valid signature by the attacker's own key, with that key supplied, is rejected | Remove the fingerprint comparison |
 | A replayed statement fails. A valid signature over an older tag's statement is rejected | Remove the tag comparison |
-| A swapped manifest or tarball fails | Remove either hash comparison |
+| A swapped manifest or tarball fails. The tarball case is shown with a second genuine tarball of the same manifest (the same files packed with another gzip level, without the record padding or without directory entries), which the reader accepts, so that only the comparison of the tarball's SHA-256 with the statement's can refuse it. A fake tarball does not show it, because the reader refuses that first | Remove either hash comparison |
 | A tarball that is not the tarball of the Sigstore-verified manifest fails. A validly SLH-DSA-signed statement over a genuine manifest and a swapped tarball is rejected, and so is a tarball with an unlisted file, a missing file, a changed file, a different embedded `SHA256SUMS` or a repeated name | Remove the tarball contents check of step 8 |
-| A tarball that unpacks into more than the manifest lists fails. An unlisted or empty directory, a name that collides with another once case or Unicode form is ignored, a Windows-special name, a mode with a set-ID, sticky, group-write or other-write bit, a mode that leaves a file unreadable, and an owner, time or name field the workflow does not write are each rejected, and a genuine tarball from GNU tar with the flags of `release.yml` still passes | Remove the directory, collision, name or metadata rule |
+| A tarball that unpacks into more than the manifest lists fails. An unlisted or empty directory, a name that collides with another once case or Unicode form is ignored, a Windows-special name, a mode with a set-ID, sticky, group-write or other-write bit, a mode that leaves a file unreadable, and an owner, time or name field the workflow does not write are each rejected, and a genuine tarball from GNU tar with the flags read out of `release.yml` still passes, under umask 022 and under 002 | Remove the directory, collision, name or metadata rule, or remove `--mode=go-w --format=gnu` from `release.yml` |
+| A hostile archive is refused early. More than 20,000 members, or names totalling more than 1 MiB, in a tarball or in a manifest, are rejected after the first members past the limit, not after the whole archive is read | Remove the member or name-size limit |
 | A missing signature file fails with a non-zero exit | Treat missing as a separate state |
 | The Sigstore step is on by default | Make the skip switch the default |
 
