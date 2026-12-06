@@ -143,11 +143,12 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
     if (focused === null || !bip39 || focusedWord.length < 2) return [];
     return bip39.bip39Completions(focusedWord, 8);
   }, [focused, focusedWord, bip39]);
-  const listOpen =
-    focused !== null &&
-    !dismissed &&
-    completions.length > 0 &&
-    !(completions.length === 1 && completions[0] === focusedWord);
+  // A word the list already holds is finished, so it is offered nothing, even
+  // when it is also the start of others ("cat" and catalog, catch, category).
+  // Every word of a valid phrase is complete, so the list stays out of the way
+  // of the phrase being typed and appears only while a word is half-written.
+  const focusedIsWord = !!bip39 && bip39.isBip39Word(focusedWord);
+  const listOpen = focused !== null && !dismissed && !focusedIsWord && completions.length > 0;
   const activeIndex = Math.min(active, Math.max(completions.length - 1, 0));
   const listId = `${uid}-list`;
   const optionId = (k: number) => `${uid}-option-${k}`;
@@ -452,43 +453,56 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
                   !revealed && w && !isFocused && "blur-xs"
                 )}
               />
-              {open && (
-                <ul
-                  id={listId}
-                  role="listbox"
-                  aria-label={`Completions for word ${i + 1}`}
-                  className="absolute left-0 top-full z-20 mt-1 w-full min-w-36 overflow-hidden rounded-xl border border-border bg-card p-1"
-                >
-                  {completions.map((c, k) => (
-                    <li
-                      key={c}
-                      id={optionId(k)}
-                      role="option"
-                      aria-selected={k === activeIndex}
-                      // mousedown would blur the input and close this list
-                      // before the click arrives.
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => accept(i, c)}
-                      onPointerMove={() => {
-                        if (k !== activeIndex) {
-                          setActive(k);
-                          setNavigated(true);
-                        }
-                      }}
-                      className={cn(
-                        "cursor-pointer rounded-lg px-2.5 py-1.5 font-mono text-[0.8125rem] text-foreground",
-                        k === activeIndex && "bg-inset"
-                      )}
-                    >
-                      {c}
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
           );
         })}
       </div>
+
+      {listOpen && focused !== null && (
+        // Beside the grid, not over it. Drawn over the cells below the one
+        // being typed in, this list took any click or tap meant for one of
+        // them: the suggestion was accepted, the cell the person aimed at
+        // was never focused, and every word still read as on the list.
+        <div className="flex items-start gap-2">
+          <span
+            aria-hidden="true"
+            className="shrink-0 pt-1.5 font-mono text-[0.75rem] tabular-nums text-subtle-foreground"
+          >
+            {focused + 1}
+          </span>
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label={`Completions for word ${focused + 1}`}
+            className="flex min-w-0 flex-1 flex-wrap gap-1 rounded-xl border border-border bg-card p-1"
+          >
+            {completions.map((c, k) => (
+              <li
+                key={c}
+                id={optionId(k)}
+                role="option"
+                aria-selected={k === activeIndex}
+                // mousedown would blur the input and close this list
+                // before the click arrives.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => accept(focused, c)}
+                onPointerMove={() => {
+                  if (k !== activeIndex) {
+                    setActive(k);
+                    setNavigated(true);
+                  }
+                }}
+                className={cn(
+                  "cursor-pointer rounded-lg px-2.5 py-1.5 font-mono text-[0.8125rem] text-foreground",
+                  k === activeIndex && "bg-inset"
+                )}
+              >
+                {c}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <p
         id={statusId}
