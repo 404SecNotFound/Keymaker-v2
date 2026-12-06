@@ -305,12 +305,16 @@ is damaged. Run the same command on a machine with more free memory. If a backup
 has more than one way in, this message is given only when none of them opened
 it, and not when one of them did and the file then failed to open.
 
-The exit status says which kind of failure it was: 0 means it worked, 1 means the
-script refused (a wrong password, a damaged file, a missing input), 2 means the
-command line itself was wrong or the script hit an internal error it has no
-message for, and 3 is the one above. Writing a new backup with `keym2.py` or
-`keym.py` can end in status 3 too, with a message that says nothing was written;
-lower `--memory-kib`, or use another machine.
+The exit status says which kind of failure it was, and the two scripts do not
+number every case alike. `keym2.py`: 0 means it worked, 1 means it refused (a
+wrong password, a damaged file, a missing input), 2 means the command line itself
+was wrong or the script hit an internal error it has no message for (it says so),
+and 3 is the one above. `keym.py`: 0 means it worked, 1 means it refused for any
+of those reasons, and an unexpected failure also ends in 1, after Python's own
+traceback; 2 means the command line itself was wrong, and 3 is the one above.
+Writing a new backup with either can end in status 3 too, with a message that
+says nothing was written; lower `--memory-kib` or `--parallelism` (the failure may
+be either), or use another machine. `--help` lists the statuses.
 
 Work through these in order:
 

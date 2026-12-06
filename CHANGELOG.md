@@ -41,8 +41,10 @@
   provide the memory and that what you entered could not be fully checked
   there, and a backup with another way in still opens through it. Making a
   backup with a setting the device cannot run says that nothing was made and to
-  lower the memory setting. `keym2.py` and `keym.py` say the same and exit with
-  status 3, also when the failure is that threads could not be started.
+  lower the memory setting (the Audio tab, which has none, says to try another
+  device). `keym2.py` and `keym.py` say the same, asking for a lower memory or
+  parallelism setting, and exit with status 3, also when the failure is that
+  threads could not be started.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB

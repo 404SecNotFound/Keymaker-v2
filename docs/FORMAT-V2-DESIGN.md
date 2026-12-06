@@ -1705,10 +1705,18 @@ properties of the file.
 >
 > **Writing.** A writer that cannot run the KDF of a slot it is writing for lack
 > of these resources **MUST** say so, **MUST** say that nothing was written, name
-> the memory the chosen setting needs, and say to lower that setting or use
-> another machine. It **MUST NOT** report that as a generic failure. The secret
-> being stretched is the writer's own, so there is nothing for this report to
-> leak.
+> the memory the chosen setting needs, and say what can be changed: to lower
+> the memory or the parallelism setting, since the failure may be either (a
+> machine that cannot start the threads fails the same way as one that cannot
+> give the memory), or to use another machine. A writer that offers no such
+> setting (an interface that always seals with fixed parameters) **MUST NOT**
+> tell the person to lower one, and says to use another machine. It **MUST
+> NOT** report that as a generic failure. The secret being stretched is the
+> writer's own, so there is nothing for this report to leak.
+>
+> **Wording for what is being opened.** "At least one of its ways in" is true
+> only of a container that can have several. A reader of one with a single
+> password (v1) says what it needs to open instead.
 
 **Why this is not an oracle.** The reading report depends on three things: the
 slot's `memory_kib`, a header field anyone holding the file can read; the
