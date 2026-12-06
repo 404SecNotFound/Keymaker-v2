@@ -40,6 +40,14 @@
  *     sink.
  *  9. **The rehearsal** lets that one failure through in the crypto core's own
  *     words and keeps its "check the strips" text for every other.
+ * 10. **The Audio tab** has no Memory setting, so it says the same failure
+ *     without "lower the Memory setting under Advanced"; every other failure
+ *     keeps the tab's own text.
+ * 11. **A v1 container has one password**, so its sentence does not speak of
+ *     "ways in"; the v2 one still does.
+ * 12. **PBKDF2 stays out of the class on v2 even when it is given a typed memory
+ *     error**, so the reader's own Argon2id-only gate is what is held, not only
+ *     the classifier.
  *
  * The allocator cannot be made to fail on demand, so hash-wasm's `argon2id` is
  * wrapped by a shim, and wrapped the way the library behaves: it checks the
@@ -53,7 +61,7 @@ import esbuild from "esbuild";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -112,6 +120,8 @@ await esbuild.build({
         encryptContainer, encryptContainerWithSlots, encryptContainerWithSharesRequired, encryptContainerToSink,
       } from "./keymaker-crypto";
       export { rehearsalFailureMessage } from "../components/encryptor/rehearsal-message";
+      export { audioPackFailureMessage } from "../components/audio-pack-message";
+      export { kdfMemoryUnavailable, DEFAULT_ARGON2ID } from "./keymaker-crypto";
       export {
         encryptKeym2WithSlots, decryptKeym2, keym2SlotTableOffset, keym2SlotLen, keym2SlotCountOffset,
         KEYM2_VERSION_V2, KEYM2_VERSION_V3,
@@ -297,6 +307,24 @@ ok(Object.values(ALLOCATION_FAILURES).every((make) => m.isKdfAllocationFailure(m
     const v2pb = await attempt(() => m.decryptKeym2(pb2, PASSWORD, null));
     ok(isGeneric(v2pb), "v2, a RangeError raised by PBKDF2: an ordinary failure, never a lack of memory",
        String(v2pb.error?.message ?? "opened"));
+  } finally {
+    delete subtle.deriveBits;
+  }
+  // The same slot raising the typed error itself. Nothing in the shipping code makes PBKDF2
+  // do that, so this is what holds the reader's own Argon2id-only gate: with only the
+  // classifier guarding, the typed error would be believed and the whole file reported as a
+  // lack of memory, for a slot that declares none.
+  Object.defineProperty(subtle, "deriveBits", {
+    configurable: true,
+    value: (algorithm, ...rest) => {
+      if (algorithm?.name === "PBKDF2") throw m.kdfMemoryUnavailable(1024, "check");
+      return realDeriveBits(algorithm, ...rest);
+    },
+  });
+  try {
+    const v2typed = await attempt(() => m.decryptKeym2(pb2, PASSWORD, null));
+    ok(isGeneric(v2typed), "v2, a typed lack-of-memory error raised by a PBKDF2 slot: still an ordinary failure",
+       String(v2typed.error?.message ?? "opened"));
   } finally {
     delete subtle.deriveBits;
   }
@@ -523,6 +551,57 @@ await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], a
   ok(/^These strips did not open the backup\./.test(otherTyped),
      "a different typed error is not shown in place of the strips text", otherTyped);
 }
+
+// ---------------------------------------------------------------------------
+// 10. The Audio tab. It seals with fixed defaults and shows no Memory control.
+// ---------------------------------------------------------------------------
+{
+  const AUDIO_KIB = m.DEFAULT_ARGON2ID.memoryKiB;
+  const failure = await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], () =>
+    attempt(() => m.encryptData(ab(enc.encode(PLAINTEXT)), PASSWORD, null, OPTS)));
+  ok(isWriteMemoryError(failure, 19), "(the failure the Audio tab would get from the worker's writer)");
+  const said = m.audioPackFailureMessage(failure.error, AUDIO_KIB);
+  const mib = Math.ceil(AUDIO_KIB / 1024);
+  ok(typeof said === "string" && said.includes(`${mib} MiB`) && /nothing was sealed/.test(said) &&
+     /another device/.test(said),
+     "the Audio tab says what was needed, that nothing was sealed, and to try another device", String(said));
+  ok(typeof said === "string" && !/Lower the Memory|Memory setting|Advanced|lower the|setting/i.test(said) &&
+     !/fully checked|not tested|ways in|no backup was made/.test(said),
+     "...and does not send the person to a Memory setting the tab does not have", String(said));
+  ok(said !== failure.error.message, "...which differs from the main tab's writing sentence", String(said));
+  ok(m.audioPackFailureMessage(new Error("Encryption failed."), AUDIO_KIB) === null &&
+     m.audioPackFailureMessage(new m.KeymakerError("invalid-input", "another typed message"), AUDIO_KIB) === null &&
+     m.audioPackFailureMessage(undefined, AUDIO_KIB) === null,
+     "every other failure is left to the Audio tab's own text");
+  // The main tab keeps its advice: the sentence above is the Audio tab's alone.
+  ok(isWriteMemoryError(failure, 19) && /Lower the Memory setting under Advanced/.test(failure.error.message),
+     "the main tab's writing sentence still points at the Memory setting under Advanced", failure.error.message);
+}
+
+// The tab's catch has to use it: the helper above is only half of the fix. The component
+// cannot be loaded here (it is a client component), so this reads its source, which is
+// weaker than running it and is said to be.
+{
+  const tab = readFileSync(join(HERE, "..", "src", "components", "audio-stego-tool.tsx"), "utf8");
+  const at = tab.indexOf('title: "Could not pack the secret"');
+  const catchBlock = tab.slice(at - 700, at);
+  ok(/from "@\/components\/audio-pack-message"/.test(tab) &&
+     /audioPackFailureMessage\(e, OPTIONS\.kdf\.params\.memoryKiB\)/.test(catchBlock),
+     "the Audio tab's pack catch asks the helper, with the memory it seals with (source check)");
+}
+
+// ---------------------------------------------------------------------------
+// 11. A v1 container has one password; a v2 slot table has ways in.
+// ---------------------------------------------------------------------------
+await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], async () => {
+  const one = await attempt(() => m.decryptData(v1.slice(0), PASSWORD, null));
+  ok(isMemoryError(one, 19) && neverBlamesThePassword(one) && /to open,/.test(one.error.message) &&
+     !/ways in/.test(one.error.message),
+     "v1: the sentence does not speak of ways in, and still names 19 MiB and blames nothing", String(one.error?.message));
+  const many = await attempt(() => m.decryptKeym2(single.container, PASSWORD, null));
+  ok(isMemoryError(many, 19) && /at least one of its ways in/.test(many.error.message),
+     "v2: the sentence still speaks of at least one of its ways in", String(many.error?.message));
+});
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

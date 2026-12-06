@@ -639,10 +639,16 @@ export function isKdfAllocationFailure(error: unknown): boolean {
 /**
  * What the Argon2id was for. The same failure needs a different sentence.
  *
- *  - `"check"`: opening a container, where `memoryKiB` is what the file declares.
- *  - `"write"`: making one, where it is what the chosen setting asks for.
+ *  - `"check"`: opening a container that may have several ways in (a v2 slot
+ *    table), where `memoryKiB` is what the file declares.
+ *  - `"check-one"`: opening a container with a single password (v1), where
+ *    "at least one of its ways in" would describe something that is not there.
+ *  - `"write"`: making one, where it is what the chosen setting asks for and the
+ *    person can change that setting (the main Encrypt tab's Memory control).
+ *  - `"write-fixed"`: making one where the person has no memory setting to lower
+ *    (the Audio tab seals with the defaults), so the advice is to change device.
  */
-export type KdfMemoryOperation = "check" | "write";
+export type KdfMemoryOperation = "check" | "check-one" | "write" | "write-fixed";
 
 /**
  * FORMAT-V2-DESIGN.md §6.2. The answer for "this device could not give Argon2id
@@ -656,6 +662,24 @@ export type KdfMemoryOperation = "check" | "write";
  */
 export function kdfMemoryUnavailable(memoryKiB: number, operation: KdfMemoryOperation): KeymakerError {
   const mib = Math.ceil(memoryKiB / 1024);
+  if (operation === "write-fixed") {
+    return new KeymakerError(
+      "kdf-memory-unavailable",
+      `This device could not provide the ${mib} MiB of memory that sealing the ` +
+        "secret needs, so nothing was sealed. Try another device, such as a " +
+        "computer, or close other tabs and apps and try again."
+    );
+  }
+  if (operation === "check-one") {
+    return new KeymakerError(
+      "kdf-memory-unavailable",
+      `This backup needs about ${mib} MiB of memory to open, and this device ` +
+        "could not provide it, so what you entered could not be fully checked " +
+        "here. That does not mean it is wrong, or that the file is damaged. Try " +
+        "again on a device with more memory, such as a computer, or with other " +
+        "tabs and apps closed."
+    );
+  }
   if (operation === "write") {
     return new KeymakerError(
       "kdf-memory-unavailable",
@@ -1761,7 +1785,7 @@ export async function decryptData(
     try {
       parsed = parseKeym(fullData);
       baseMaterial = buildBaseMaterial(password, keyFileBuffer);
-      const master = await deriveMasterKey(baseMaterial, parsed.salt, parsed.kdf, "check");
+      const master = await deriveMasterKey(baseMaterial, parsed.salt, parsed.kdf, "check-one");
       keys = await masterToCipherKeys(master, parsed.cipher);
 
       const aad = parsed.settingsBlock as BufferSource;

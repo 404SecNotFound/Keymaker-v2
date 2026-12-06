@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { encryptViaWorker, decryptViaWorker } from "@/lib/crypto-client";
 import { KdfId, CipherId, DEFAULT_ARGON2ID, MAX_PLAINTEXT_SIZE, isUserFacingError } from "@/lib/keymaker-crypto";
+import { audioPackFailureMessage } from "@/components/audio-pack-message";
 import { meetsPasswordPolicy, PASSWORD_POLICY_HINT } from "@/lib/password-policy";
 import {
   AudioStegoError,
@@ -327,12 +328,13 @@ export function AudioStegoTool() {
           "Downloaded as a WAV. It plays normally. Open it here with Unpack from audio, or without this site with keym2.py from the recovery kit.",
       });
     } catch (e) {
+      // The Audio tab has no Memory setting, so the core's "lower the setting" advice
+      // would be false here; say it for a fixed setting.
       const description =
         e instanceof AudioStegoError
           ? e.message
-          : isUserFacingError(e)
-            ? e.message
-            : "Something went wrong sealing the secret into the audio.";
+          : (audioPackFailureMessage(e, OPTIONS.kdf.params.memoryKiB) ??
+            (isUserFacingError(e) ? e.message : "Something went wrong sealing the secret into the audio."));
       toast({ title: "Could not pack the secret", description, variant: "destructive" });
     } finally {
       setBusy(false);
