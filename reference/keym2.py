@@ -548,7 +548,8 @@ class KdfMemoryUnavailable(Exception):
             super().__init__(
                 f"this machine could not provide the resources (about {mib} MiB "
                 "of memory) that the chosen setting needs. Nothing was written. "
-                "Lower the memory setting, or use another machine.")
+                "Lower the memory or parallelism setting, or use another "
+                "machine.")
         else:
             super().__init__(
                 "this machine could not provide the resources (about "
@@ -4511,6 +4512,18 @@ def _selftest() -> int:
             _status = main(["decrypt", "--in", _path, "--password", "not it"])
         check("§6.2: the CLI still exits 1 with the ordinary message for a wrong password",
               _status == 1 and DECRYPT_FAILED in _err.getvalue())
+        _help = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(_help):
+                main(["--help"])
+        except SystemExit:
+            pass
+        except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+            _help.write(f"raised {type(exc).__name__}")
+        _helptext = " ".join(_help.getvalue().split())
+        check("§6.2: --help lists the exit statuses, 3 being a lack of memory or threads",
+              "Exit status:" in _helptext and "3 this machine could not provide the "
+              "memory or threads" in _helptext)
 
     # §6.2 Writing. A slot being written whose KDF cannot run says so, says
     # nothing was written, and says what to do, in each function that derives an
@@ -4551,7 +4564,8 @@ def _selftest() -> int:
             _wmsg = f"raised {type(exc).__name__}"
     check("§6.2 writing: the message says nothing was written and to lower the setting, "
           "and is not the reading message",
-          "Nothing was written" in _wmsg and "Lower the memory setting" in _wmsg
+          "Nothing was written" in _wmsg
+          and "Lower the memory or parallelism setting" in _wmsg
           and "not tested" not in _wmsg and "fully checked" not in _wmsg)
     with argon2_allocation_fails(HashingError("Memory cost is too small")):
         check("§6.2 writing: a parameter refusal is not claimed as a lack of memory",
@@ -7216,7 +7230,8 @@ def _load_container(args) -> bytes:
 # Exit status. 0 success; 1 an ordinary refusal (a wrong password, a damaged file,
 # a missing or unreadable input: UsageError, KeymError and OSError, in the guard
 # at the foot of this file); 2 argparse's own refusal of the command line, or an
-# internal error this build has no message for; 3 this machine could not supply
+# internal error this build has no message for (it prints that it has none);
+# 3 this machine could not supply
 # the memory or threads an Argon2id slot needs, so what was supplied could not be
 # fully checked, or a slot being written could not be derived (§6.2). Three is its
 # own number so a script, or a person reading `$?`, can tell "try a bigger
@@ -7238,6 +7253,10 @@ def _main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         prog="keym2.py",
         description="Independent reference implementation of the KEYM v2 container format.",
+        epilog=("Exit status: 0 worked; 1 refused (wrong password, damaged file, "
+                "missing input); 2 the command line was wrong, or an internal "
+                "error; 3 this machine could not provide the memory or threads "
+                "needed, reading or writing. See docs/RECOVERY.md."),
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
 

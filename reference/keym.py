@@ -118,7 +118,8 @@ class KdfMemoryUnavailable(Exception):
             super().__init__(
                 f"this machine could not provide the resources (about {mib} MiB "
                 "of memory) that the chosen setting needs. Nothing was written. "
-                "Lower the memory setting, or use another machine.")
+                "Lower the memory or parallelism setting, or use another "
+                "machine.")
         else:
             super().__init__(
                 f"this machine could not provide the resources (about {mib} MiB "
@@ -638,7 +639,8 @@ def _selftest() -> int:
             wmsg = f"raised {type(exc).__name__}"
     finally:
         globals()["hash_secret_raw"] = real_kdf
-    ok = ("Nothing was written" in wmsg and "Lower the memory setting" in wmsg
+    ok = ("Nothing was written" in wmsg
+          and "Lower the memory or parallelism setting" in wmsg
           and "could not be checked" not in wmsg)
     print(f"  {'ok  ' if ok else 'FAIL'} the writing message says nothing was written and to "
           "lower the setting, and is not the reading message")
@@ -686,6 +688,23 @@ def _selftest() -> int:
         ok = status == 3 and "Nothing was written" in msg and not os.path.exists(dst)
         print(f"  {'ok  ' if ok else 'FAIL'} the encrypt CLI exits 3, says nothing was written, "
               "and left no output file")
+        failures += 0 if ok else 1
+        help_out = io.StringIO()
+        sys.argv = ["keym.py", "--help"]
+        try:
+            with contextlib.redirect_stdout(help_out):
+                main()
+        except SystemExit:
+            pass
+        except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+            help_out.write(f"raised {type(exc).__name__}")
+        finally:
+            sys.argv = saved_argv
+        help_text = " ".join(help_out.getvalue().split())
+        ok = ("Exit status:" in help_text
+              and "3 this machine could not provide the memory or threads" in help_text)
+        print(f"  {'ok  ' if ok else 'FAIL'} --help lists the exit statuses, 3 being a lack of "
+              "memory or threads")
         failures += 0 if ok else 1
 
     print("selftest passed" if not failures else f"{failures} failures")
@@ -811,7 +830,13 @@ def main() -> int:
             "KEYM v1 reference implementation and offline recovery tool. "
             "Decrypts any Keymaker container without a browser."
         ),
-        epilog="See docs/RECOVERY.md for the standalone recovery procedure.",
+        epilog=(
+            "Exit status: 0 worked; 1 refused (wrong password, damaged file, "
+            "missing input; an unexpected failure also ends in 1, with Python's "
+            "traceback); 2 the command line was wrong; 3 this machine could not "
+            "provide the memory or threads needed, reading or writing. "
+            "See docs/RECOVERY.md for the standalone recovery procedure."
+        ),
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
 
