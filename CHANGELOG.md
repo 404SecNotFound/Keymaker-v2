@@ -35,31 +35,41 @@
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
 - **`keym2.py` and `keym.py` no longer overwrite a file they are reading, and
-  an interrupted write no longer damages the output.** An `--out` that is the
-  same file as `--in`, `--key-file` or `--shares-from` is refused before
-  anything is read or written, whether it is the same path, a relative or
-  absolute spelling, a symlink or a hard link. So is a standard output or a
-  standard error redirected to one of those files (`>>`, `<>`, `>`), and an
-  `--out` that either is redirected to; `cmd < X > X` is refused too, because
-  standard input and output are then one file (the shell had already emptied X,
-  so the refusal can only stop the command writing more). Before, `decrypt --in
-  X --out X` replaced the container with its plaintext and exited 0. **A pipe
-  from the same file is not detected** (`cat X | keym2.py decrypt --out X`): the
-  script is given no file name to compare. When standard error is itself one of
-  the files being protected, the refusal is not written into it: it is printed
-  on standard output instead, and if that is protected too nothing is printed
-  and the exit status 1 is all there is.
+  an interrupted write no longer damages the output.** Refused before anything
+  is read, written or printed: an `--out` that is the same file as `--in`,
+  `--key-file`, `--shares-from` or a standard input redirected from a file that
+  the command reads (the same path, a relative or absolute spelling, a symlink
+  or a hard link); a standard output or standard error redirected to one of
+  those same files (`>>`, `<>`, `>`); and an `--out` that is the same file as a
+  standard output or standard error redirected to a file. So `decrypt --in X
+  --out X`, `decrypt --in X >> X`, `--out X 2>> X` and `cmd < X > X` are
+  refused, and before this `decrypt --in X --out X` replaced the container with
+  its plaintext and exited 0. For `>` the shell had already emptied the file,
+  so the refusal can only stop the command writing more. Not refused: a
+  standard input redirected from a file is compared only with `--out`, standard
+  output and standard error, so `--key-file K --out Y < K` runs, since nothing
+  is written to K. **A pipe from the same file
+  is not detected** (`cat X | keym2.py decrypt --out X`): the script is given no
+  file name to compare. When standard error is itself one of the files being
+  protected, the refusal is not written into it: it is printed on standard
+  output instead, and if that is protected too nothing is printed and the exit
+  status 1 is all there is.
   Output is now written to a hidden temporary file beside `--out`
-  (`.<name>.<random>.tmp`, mode 0600) and moved into place only when complete.
-  A full disk, Ctrl-C, SIGTERM or SIGHUP leaves an existing `--out` as it was
-  and removes the temporary file, and the command then ends as the signal would
-  have ended it. Only those signals are handled. SIGTERM or SIGHUP is left alone
-  if the command was started ignoring it, as `nohup` does for SIGHUP: it then
-  carries on to the end as it did before. Any other signal that terminates a
-  process (SIGQUIT, SIGABRT, SIGUSR1, SIGUSR2, SIGALRM, SIGKILL), a power cut or
-  a crash cannot be handled and can strand the temporary file, which is still
-  readable only by you. If the temporary file cannot be removed, a warning names
-  it.
+  (`.keym-<random>.tmp`, mode 0600, a short name that does not repeat the
+  target's) and moved into place only when complete. A full disk, Ctrl-C,
+  SIGTERM or SIGHUP leaves an existing `--out` as it was and removes the
+  temporary file. After SIGTERM or SIGHUP the command ends as that signal would
+  have ended it, without a traceback, and a second signal that arrives while it
+  is stopping changes nothing. Because Python acts on a signal between
+  operations, a SIGTERM or SIGHUP during key derivation now takes effect when
+  the derivation returns, about a second at the largest settings, where it used
+  to end the command at once. SIGTERM or SIGHUP is left alone if the command
+  was started ignoring it, as `nohup` does for SIGHUP: it then carries on to
+  the end as it did before. Any other signal that terminates a process
+  (SIGQUIT, SIGABRT, SIGUSR1, SIGUSR2, SIGALRM, SIGKILL), a power cut or a crash
+  cannot be handled and can strand the temporary file, which is still readable
+  only by you. If a temporary file that was created cannot be removed, a
+  warning names it.
   Behaviour that changes with this: the directory of `--out` must be writable
   and searchable even when the file is, and need not be readable; a nearly full
   disk needs room for the old file and the new one together; the result is a new

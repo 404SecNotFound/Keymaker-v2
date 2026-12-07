@@ -808,21 +808,24 @@ process list to every other account on the machine while the KDF ran. Prefer
 the interactive prompt, or `--shares-from` with a file only you can read.
 
 **What it does so a recovery cannot overwrite the backup it is reading.** Both
-scripts write `--out` to a temporary file next to it (`.<name>.<random>.tmp`,
+scripts write `--out` to a temporary file next to it (`.keym-<random>.tmp`,
 readable only by you) and move that into place only when it is complete, so a
 full disk, Ctrl-C, SIGTERM or SIGHUP leaves an existing `--out` as it was. A
-command started ignoring SIGTERM or SIGHUP (as `nohup` does for SIGHUP) keeps
-ignoring it and runs to the end. Any other signal that kills a process
-(SIGQUIT, SIGKILL, a power cut) can leave that temporary file behind; delete it.
-They refuse an `--out` that is the same file as `--in`, `--key-file` or
-`--shares-from` (the same path, a relative or absolute spelling, a symlink or a
-hard link), and a standard input, output or error redirected from or to one of
-those files, or an output or error redirected to `--out`. When standard error is
-one of those files the refusal goes to standard output rather than into it. They
-do not detect a pipe: `cat backup.keym | python3 keym2.py decrypt --out
-backup.keym` hands the script no file name to compare, so write the output to a
-new name. The directory of `--out` must be writable and searchable; it need not
-be readable.
+SIGTERM or SIGHUP during key derivation takes effect when the derivation
+returns. A command started ignoring SIGTERM or SIGHUP (as `nohup` does for
+SIGHUP) keeps ignoring it and runs to the end. Any other signal that kills a
+process (SIGQUIT, SIGKILL, a power cut) can leave that temporary file behind;
+delete it. They refuse an `--out` that is the same file as `--in`, `--key-file`,
+`--shares-from` or a standard input redirected from a file that the command
+reads; a standard output or standard error redirected to one of those files; and
+an `--out` that is the same file as a redirected standard output or error. When
+standard error is one of those files the refusal goes to standard output rather
+than into it. A standard input redirected from a file is compared only with
+`--out`, standard output and standard error, so `--key-file K --out Y < K` is
+not refused. They do not detect a pipe:
+`cat backup.keym | python3 keym2.py decrypt --out backup.keym` hands the script
+no file name to compare, so write the output to a new name. The directory of
+`--out` must be writable and searchable; it need not be readable.
 
 **Two scripts, because there are two container generations.** The app writes
 **KEYM v3**, and `keym2.py` reads v4, v3 and v2 alike — one command, whichever
