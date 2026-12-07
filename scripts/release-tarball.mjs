@@ -277,7 +277,7 @@ export function parseManifestStrict(manifest, limits = DEFAULT_LIMITS) {
   for (const [i, line] of lines.entries()) {
     const m = /^([0-9a-f]{64}) {2}([^\n]+)$/.exec(line);
     if (!m) throw new TarballError(`SHA256SUMS line ${i + 1} is not "<64 lowercase hex>  <name>"`);
-    nameBytes += m[2].length;
+    nameBytes += Buffer.byteLength(m[2], 'utf8');
     if (nameBytes > limits.maxNameBytes) {
       throw new TarballError(`the names in SHA256SUMS total more than ${limits.maxNameBytes} bytes (at line ${i + 1})`);
     }

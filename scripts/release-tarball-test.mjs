@@ -943,6 +943,50 @@ console.log('\nLimits on the number of members and on the total size of the name
     () => parseManifestStrict(bigManifest(1200, (i) => `${long}${i}`)),
     'the names in SHA256SUMS total more than 1048576 bytes'
   );
+
+  // The limit is in bytes of UTF-8, which is what the design says and what a
+  // name costs in memory. Counting UTF-16 units would let a manifest of
+  // three-byte characters hold three times as many bytes of names.
+  const cjk = '\u6f22'.repeat(299);
+  const cjkName = (i) => `${cjk}${i}`;
+  const cjkLines = (count) => Array.from({ length: count }, (_, i) => cjkName(i));
+  const units = (count) => cjkLines(count).reduce((n, name) => n + name.length, 0);
+  const utf8 = (count) => cjkLines(count).reduce((n, name) => n + Buffer.byteLength(name, 'utf8'), 0);
+  check(
+    'the non-ASCII manifest below is over 1 MiB of UTF-8 and under 1048576 UTF-16 units',
+    utf8(1200) > MAX_NAME_BYTES && units(1200) < MAX_NAME_BYTES && utf8(1100) < MAX_NAME_BYTES,
+    `${utf8(1200)} bytes, ${units(1200)} units, ${utf8(1100)} bytes at 1100`
+  );
+  check('a manifest of 1100 three-byte-character names, under 1 MiB of UTF-8, is read', ran(() => parseManifestStrict(bigManifest(1100, cjkName)).size) === 1100);
+  refuses(
+    'a manifest of 1200 such names, over 1 MiB of UTF-8 but under it in UTF-16 units, is refused',
+    () => parseManifestStrict(bigManifest(1200, cjkName)),
+    'the names in SHA256SUMS total more than 1048576 bytes'
+  );
+
+  // The members are counted as they are read. If the count were made only at
+  // the end of the archive, whatever is wrong further on would be reported
+  // first, after every earlier member had been read and kept.
+  const over = Array.from({ length: 20001 }, (_, i) => tarMember(`${ROOT}/f${i}`, Buffer.alloc(0)));
+  refuses(
+    'the member limit is reached while reading, before a bad header after the 20001st member',
+    () => readTar(makeTar([...over, Buffer.alloc(512, 0x41)])),
+    'the archive holds more than 20000 members'
+  );
+  refuses(
+    'and before the archive ends with no end-of-archive marker',
+    () => readTar(makeTar(over, { blocks: 0, record: false })),
+    'the archive holds more than 20000 members'
+  );
+  check(
+    'the same archives are refused for what follows when the member limit is lifted, so the two checks above can tell the order',
+    (() => {
+      const lifted = { maxMembers: 2 ** 30, maxNameBytes: MAX_NAME_BYTES * 64 };
+      const a = thrownBy(() => readTar(makeTar([...over, Buffer.alloc(512, 0x41)]), lifted));
+      const b = thrownBy(() => readTar(makeTar(over, { blocks: 0, record: false }), lifted));
+      return a instanceof TarballError && a.message.includes('checksum') && b instanceof TarballError && b.message.includes('no end-of-archive marker');
+    })()
+  );
 }
 
 // ---- Hostile size: deep and wide archives ----
