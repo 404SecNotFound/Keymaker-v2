@@ -85,6 +85,15 @@
   its reason, never written in place. A device such as `/dev/null` is no longer
   given mode 0600 when the script is run as root, and a write error in
   `keym.py` prints `error:` instead of a traceback.
+  Some error messages for an `--out` that cannot be written are longer than
+  they were, which in `keym2.py` was `cannot write <path>: <reason>` alone: a new file
+  in a directory that is not writable (or is on a read-only filesystem) says
+  that the directory is not writable, that the new file could not be created
+  and that nothing was written; an existing file in such a directory also says
+  that the output is written to a temporary file in that directory, so the
+  directory must be writable even when the file is; and a file that cannot be
+  written because of its permissions names the write permission it needs on the
+  file and the search permission it needs on the directory.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB
