@@ -1646,6 +1646,149 @@ session kept on a new request and its erase removed, in the worker suites.
 
 ---
 
+## Phase 10, running it without the host, and entering seeds
+
+Ideas, not commitments. None of the items below is started, and each is written
+as open questions rather than as a plan, because the answers decide whether it
+is worth building. They are in the order of how much they would help someone
+using Keymaker today, and the reason for the order is given with each. The
+header's "Download for offline use" control (a dialog with plain links to the
+latest release, its verification steps and the README's serving steps) is
+already in the app and is the first step of 10.1; it is deliberately not a
+download button, for the reason 10.1 gives. The offline control and several of
+these ideas came from reading EntropyLab, a public-domain project; no code was
+taken from it.
+
+### 10.1 A single-file `keymaker.html` that opens from `file://`
+
+**Why.** Today the offline route is a tarball that has to be verified, extracted
+and served from a local web server, because the build is made for the path it is
+served from and every script reference 404s from a `file://` URL (README, "Three
+ways to run this"). One file is something a person can verify once and carry to
+an air-gapped machine on a USB stick, with no server and no command line on the
+far side. The header control would then point at it. It needs a design note
+before any code.
+
+Open questions, none of them settled:
+
+- **Inlining.** Can every script, the stylesheet, the Argon2id WASM
+  (`hash-wasm`) and the crypto worker go into one file? The worker is the hard
+  part: from `file://` a worker usually has to be created from a Blob, and
+  whether the page's CSP allows that without loosening `worker-src` has not been
+  checked. A page without its worker falls back to deriving on the main thread,
+  which is a visible regression for Argon2id.
+- **CSP.** `scripts/apply-csp-hashes.mjs` pins per-file sha256 hashes and fails
+  closed. A self-contained file puts the scripts inline, so the hashes cover
+  much larger blocks and any build-time difference changes them. Whether
+  `connect-src 'none'` and the KM-07 check still hold unchanged needs to be
+  shown, not assumed.
+- **No service worker.** A service worker does not register on `file://`, so the
+  offline cache, the precache manifest and the "sealed status" check of the
+  running files against the manifest (`sealed-status.tsx`) do not apply there.
+  What replaces the in-place check, if anything, is open.
+- **Signing and verification.** The release workflow signs `SHA256SUMS`, attests
+  the tarball and carries the tarball-bound post-quantum signature
+  (`docs/PQ-RELEASE-SIGNATURE.md`, S-03). How a single file is signed and
+  verified, whether it joins the manifest or is a second asset with its own
+  signature, and what the PQ signature binds to when the thing a user holds is
+  not the tarball, all need a decision before the file is published.
+- **Reproducibility.** The build is checked byte for byte across two clean
+  builds. A generated single file has to meet the same bar, including the order
+  it inlines things and any embedded build identifier.
+- **Paths and updates.** Nothing in the file may depend on the `/Keymaker-v2`
+  base path, and a file on a USB stick has no update channel, so how someone
+  learns it is old is open.
+
+### 10.2 Startup self-tests with the published vectors
+
+**Why.** The primitives are checked against published vectors in CI
+(`docs/vectors/primitives.json`) and the corpus is checked on every build, but
+nothing checks them in the user's own browser. A browser that mis-executes the
+WASM, a build whose bundler mangled a constant, or an old engine would
+otherwise encrypt with the wrong function and say nothing until the backup does
+not open. This is the failure the whole project exists to prevent, so a small
+check that runs before any input is wired and refuses to operate on failure
+fits the trust moat. It ranks second because it protects every user, hosted or
+offline, and the vectors already exist.
+
+Open questions: which vectors are cheap enough to run at start (Argon2id at
+tiny parameters, AES-GCM, ChaCha20-Poly1305, HKDF, BIP-39 checksum) and what
+the time cost is on a low-end phone; whether it runs in the worker, the page or
+both; what the page shows on failure, since a refusal that looks like a broken
+site is its own kind of misleading error; and how a vector in the page is kept
+identical to the one in `docs/vectors` so the two cannot drift. The control
+needs a negative test that corrupts a primitive and sees the app refuse.
+
+### 10.3 Scanning a SeedQR to enter a seed phrase
+
+**Why.** The app exports a Standard SeedQR (`toStandardSeedQR` in
+`src/lib/bip39.ts`) and scans container, paper-part and share QR codes, but it
+cannot read a seed back from a SeedQR, so the SeedSigner-style round trip is one
+way. Entering twelve or twenty-four words by hand is where mistakes happen.
+Ranked third because it removes the most error-prone step for people who
+already use SeedQR.
+
+Open questions: Standard SeedQR is a digit string and fits the existing text
+route, while Compact SeedQR is raw entropy bytes in a binary QR, and whether
+`jsqr` returns those bytes intact has to be tested against real codes. Where
+the decoded words land, and that a scanned seed is held and erased like a typed
+one, need the same ownership rules as 9.4. Which wordlist and word counts to
+accept, and how to refuse a code that is neither, are open. It must not widen
+what `qr-decode.ts` accepts for container codes.
+
+### 10.4 A notice for an internet-connected device
+
+**Why.** The standing disclaimer says the app cannot protect a compromised
+device, and the sealed status reports whether the browser is online, but nothing
+tells someone about to enter a seed phrase on a connected machine that an
+offline copy exists and why it is better. A short notice with the offline
+control's link would say so at the moment it matters. Ranked fourth because it
+is small and consistent with the control now in the header, but it only helps
+people who read it.
+
+Open questions: shown to everyone on the hosted site or only when the page
+detects it is online (`navigator.onLine` is a hint, not a fact, and this app
+already says so); how not to become a banner that is dismissed without being
+read, which the disclaimer was designed against; and how it reads on the
+single-file build, where it should say something different.
+
+### 10.5 Entering a seed without the physical keyboard
+
+**Why.** An on-screen word picker for the seed grid would let a seed be entered
+by tapping, which suits a touch device and avoids a hardware keylogger on a
+shared machine. It is ranked fifth because the benefit is narrower than it
+sounds: it does nothing against a compromised operating system or browser, and
+the word buttons are visible to anyone looking at the screen. Separately,
+fast typing into the seed grid is under investigation; this item is not a
+claim about that, and the two should not be confused.
+
+Open questions: a picker of the 2048 words, or only the words the typed prefix
+still allows (four letters identify any BIP-39 word); whether it fits a 320 px
+screen; what it does for screen-reader users; and whether the order of keys
+should be shuffled, which helps against shoulder surfing and hurts against
+usability.
+
+### 10.6 An OpenTimestamps proof for each release digest
+
+**Why.** A GitHub build attestation is already attached to the tarball and to
+`SHA256SUMS` (`.github/workflows/release.yml`, `docs/VERIFYING.md`, "A second
+statement about the same bytes, from GitHub"), and the tarball-bound
+post-quantum signature is in the release process (`docs/PQ-RELEASE-SIGNATURE.md`),
+so neither is repeated here. What neither gives is a time: proof that this
+digest existed before some date, independent of any signing key. That is the
+property the Docs chapter asks users to approximate by writing a digest down.
+Ranked last because the existing signatures already cover the claim most
+people check, and a timestamp matters only to someone worried about a
+forged-later release.
+
+Open questions: where the `.ots` proof is made and attached (the release
+workflow, or the owner after the fact, since Bitcoin confirmation takes hours);
+whether a pending proof may be published and upgraded later; what the
+verification section would teach, and with which client; and whether this is
+worth a release asset for a project with one maintainer.
+
+---
+
 ## Ongoing — not a phase, a standing obligation
 
 - **Dependency surface.** `@noble/ciphers` and `hash-wasm` are good choices and
@@ -1751,6 +1894,7 @@ v4        Padded payload               ─ done ─  spec · reference · parity
 Phase 9   Assurance work               ─ done ─  inheritance plan · claims narrowed · verify-only in the worker · buffer owners · one derivation
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
+Phase 10  Offline and seed entry       ──────    ideas only · 10.1 single-file build first · design note before code
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · after v2.4.0 is tagged
 ```
 

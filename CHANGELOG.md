@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- **A "Download for offline use" control in the top bar.** It opens a short
+  dialog with links to the latest release on GitHub, to the steps that check it
+  and to the README's steps for serving it locally. The release is a tarball
+  that has to be checked and then served from a local web server, and the
+  dialog says so; it does not open from a `file://` address. The links are
+  plain links and the page makes no request of its own.
 - **A guide.** On a first visit the app walks through its pages. Encrypt and
   Decrypt show their form one step at a time, with a heading that says what
   to do now and Back and Next. Recovery, Audio, Tools and the workspace show
