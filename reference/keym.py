@@ -1148,22 +1148,29 @@ def _output_safety_selftest() -> int:
         # say the directory is not writable and the new file was not created,
         # and must not talk about replacing a file or a temporary file.
         newfile = os.path.join(sub, "does-not-exist-yet.dat")
-        os.open = no_temp
-        msg = ""
-        try:
-            with _open_private(newfile) as fh:
-                fh.write(b"x")
-        except KeymError as exc:
-            msg = str(exc)
-        finally:
-            os.open = real_open
-        check("a new file in an unwritable directory is refused saying the "
-              "directory is not writable, the file was not created and "
-              "nothing was written",
-              newfile in msg and f"the directory {sub} is not writable" in msg
-              and "could not be created" in msg and "Nothing was written" in msg
-              and "temporary" not in msg and "even when" not in msg
-              and not os.path.lexists(newfile) and ls(sub) == listing)
+        for err in (errno.EACCES, errno.EPERM, errno.EROFS):
+            def no_new_temp(p, flags, *a, err=err, **k):
+                if os.path.basename(str(p)).endswith(".tmp"):
+                    raise OSError(err, os.strerror(err))
+                return real_open(p, flags, *a, **k)
+
+            os.open = no_new_temp
+            msg = ""
+            try:
+                with _open_private(newfile) as fh:
+                    fh.write(b"x")
+            except KeymError as exc:
+                msg = str(exc)
+            finally:
+                os.open = real_open
+            check(f"a new file in an unwritable directory "
+                  f"({errno.errorcode[err]}) is refused saying the directory "
+                  f"is not writable, the file was not created and nothing was "
+                  f"written",
+                  msg == (f"cannot create {newfile}: the directory {sub} is "
+                          f"not writable ({os.strerror(err)}), so the new "
+                          f"file could not be created. Nothing was written.")
+                  and not os.path.lexists(newfile) and ls(sub) == listing)
 
         with _open_private(target) as fh:
             fh.write(b"complete new bytes")
