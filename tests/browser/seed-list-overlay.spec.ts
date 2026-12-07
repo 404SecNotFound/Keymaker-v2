@@ -123,3 +123,96 @@ test("the list sits beside the grid, not over any cell", async ({ page }) => {
   });
   expect(overlap).toBe(0);
 });
+
+/**
+ * Opening or closing the list moves nothing.
+ *
+ * The strip has a fixed height of its own, so a word going from "c" to "ca" to
+ * "cat" must leave every cell, the status line, the password field and the
+ * Copy / Clear / Random / Passphrase row exactly where they were. Measured in
+ * page coordinates, so a scroll caused by focusing a cell cannot hide a shift.
+ */
+const WIDTHS = [320, 360, 414, 768, 1024, 1280, 1440] as const;
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+async function pageRects(page: Page, length: number): Promise<Record<string, Rect>> {
+  const rects: Record<string, Rect> = {};
+  const rectOf = (loc: ReturnType<Page["locator"]>) =>
+    loc.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + scrollX, y: r.y + scrollY, w: r.width, h: r.height };
+    });
+  for (let n = 1; n <= length; n++) rects[`cell ${n}`] = await rectOf(page.locator(cell(n)));
+  rects["status line"] = await rectOf(page.getByTestId("seed-grid-status"));
+  rects["password field"] = await rectOf(visible(page.getByPlaceholder("Enter a strong password")));
+  for (const name of ["Copy", "Clear", "Random", "Passphrase"]) {
+    rects[`${name} button`] = await rectOf(visible(page.getByRole("button", { name, exact: true })));
+  }
+  return rects;
+}
+
+for (const width of WIDTHS) {
+  for (const length of [12, 24] as const) {
+    test(`opening and closing the list moves nothing, ${width}px, ${length} words`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1400 });
+      await enterSeedMode(page);
+      if (length === 24) await visible(page.getByRole("button", { name: "24", exact: true })).click();
+
+      // "c" is too short for a list: the closed state.
+      await page.locator(cell(1)).fill("c");
+      await expect(page.getByRole("listbox")).toHaveCount(0);
+      const closed = await pageRects(page, length);
+
+      await page.locator(cell(1)).fill("ca");
+      await expect(page.getByRole("listbox", { name: "Completions for word 1" })).toBeVisible();
+      const open = await pageRects(page, length);
+
+      await page.locator(cell(1)).fill("cat");
+      await expect(page.getByRole("listbox")).toHaveCount(0);
+      const closedAgain = await pageRects(page, length);
+
+      expect(open, "list open").toEqual(closed);
+      expect(closedAgain, "closed again").toEqual(closed);
+    });
+  }
+}
+
+for (const width of [320, 414, 1280] as const) {
+  test(`a click aimed at the status line as the list opens changes no word, ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1400 });
+    await enterSeedMode(page);
+    // Aim while the list is closed, then let the word open it under the
+    // pointer: where the status line was is where the click lands.
+    await page.locator(cell(1)).fill("c");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    const box = await page.getByTestId("seed-grid-status").boundingBox();
+    expect(box).not.toBeNull();
+    await page.locator(cell(1)).fill("ca");
+    await expect(page.getByRole("listbox", { name: "Completions for word 1" })).toBeVisible();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+
+    await expect(page.locator(cell(1))).toHaveValue("ca");
+    for (let n = 2; n <= 12; n++) await expect(page.locator(cell(n))).toHaveValue("");
+  });
+
+  test(`finishing a word, then clicking where the password field was, focuses it, ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 2600 });
+    await enterSeedMode(page);
+    // "zo" has a list (zone, zoo); one more letter makes "zoo", which is
+    // complete, and the list closes under the person's hand.
+    await page.locator(cell(1)).fill("zo");
+    await expect(page.getByRole("listbox", { name: "Completions for word 1" })).toBeVisible();
+
+    const field = visible(page.getByPlaceholder("Enter a strong password"));
+    const box = await field.boundingBox();
+    expect(box).not.toBeNull();
+    await page.keyboard.press("o");
+    await expect(page.locator(cell(1))).toHaveValue("zoo");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await page.mouse.click(box!.x + box!.width / 3, box!.y + box!.height / 2);
+
+    await expect(field).toBeFocused();
+    await expect(page.locator(cell(1))).toHaveValue("zoo");
+  });
+}

@@ -116,6 +116,8 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   const count = words.length as SeedWordCount;
 
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  /** The suggestion strip, scrolled sideways to keep the highlighted word in view. */
+  const strip = useRef<HTMLUListElement | null>(null);
   /** A cell to focus once the next render has created it — after a paste grows the grid. */
   const pendingFocus = useRef<number | null>(null);
   useEffect(() => {
@@ -152,6 +154,15 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   const activeIndex = Math.min(active, Math.max(completions.length - 1, 0));
   const listId = `${uid}-list`;
   const optionId = (k: number) => `${uid}-option-${k}`;
+  // Sideways only: scrollIntoView would also move the page.
+  useEffect(() => {
+    const list = strip.current;
+    const option = list?.children[activeIndex] as HTMLElement | undefined;
+    if (!list || !option) return;
+    if (option.offsetLeft < list.scrollLeft) list.scrollLeft = option.offsetLeft;
+    else if (option.offsetLeft + option.offsetWidth > list.scrollLeft + list.clientWidth)
+      list.scrollLeft = option.offsetLeft + option.offsetWidth - list.clientWidth;
+  }, [activeIndex, listOpen, completions]);
 
   /**
    * What each cell is, from the grid's point of view. A word that is not on
@@ -299,7 +310,8 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
 
     switch (e.key) {
       case "ArrowDown":
-        if (completions.length > 0) {
+        // A complete word has no list to open; the key is left alone.
+        if (completions.length > 0 && !focusedIsWord) {
           e.preventDefault();
           if (!listOpen) setDismissed(false);
           else setActive((a) => Math.min(a + 1, completions.length - 1));
@@ -458,51 +470,59 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
         })}
       </div>
 
-      {listOpen && focused !== null && (
-        // Beside the grid, not over it. Drawn over the cells below the one
-        // being typed in, this list took any click or tap meant for one of
-        // them: the suggestion was accepted, the cell the person aimed at
-        // was never focused, and every word still read as on the list.
-        <div className="flex items-start gap-2">
-          <span
-            aria-hidden="true"
-            className="shrink-0 pt-1.5 font-mono text-[0.75rem] tabular-nums text-subtle-foreground"
-          >
-            {focused + 1}
-          </span>
-          <ul
-            id={listId}
-            role="listbox"
-            aria-label={`Completions for word ${focused + 1}`}
-            className="flex min-w-0 flex-1 flex-wrap gap-1 rounded-xl border border-border bg-card p-1"
-          >
-            {completions.map((c, k) => (
-              <li
-                key={c}
-                id={optionId(k)}
-                role="option"
-                aria-selected={k === activeIndex}
-                // mousedown would blur the input and close this list
-                // before the click arrives.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => accept(focused, c)}
-                onPointerMove={() => {
-                  if (k !== activeIndex) {
-                    setActive(k);
-                    setNavigated(true);
-                  }
-                }}
-                className={cn(
-                  "cursor-pointer rounded-lg px-2.5 py-1.5 font-mono text-[0.8125rem] text-foreground",
-                  k === activeIndex && "bg-inset"
-                )}
-              >
-                {c}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {/*
+        Beside the grid, not over it, and its room is always there. Drawn over
+        the cells below the one being typed in, this list took any click or tap
+        meant for one of them. Drawn only while open, it moved everything below
+        the grid as it came and went, so a click aimed at the status line or
+        the password field could land on a chip, or on the row beneath. A fixed
+        height, one row of chips that scrolls sideways, means opening or closing
+        it moves nothing.
+      */}
+      <div className="h-11" data-testid="seed-suggestions">
+        {listOpen && focused !== null && (
+          <div className="flex h-full items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="shrink-0 font-mono text-[0.75rem] tabular-nums text-subtle-foreground"
+            >
+              {focused + 1}
+            </span>
+            <ul
+              ref={strip}
+              id={listId}
+              role="listbox"
+              aria-label={`Completions for word ${focused + 1}`}
+              className="relative flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-xl border border-border bg-card p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {completions.map((c, k) => (
+                <li
+                  key={c}
+                  id={optionId(k)}
+                  role="option"
+                  aria-selected={k === activeIndex}
+                  // mousedown would blur the input and close this list
+                  // before the click arrives.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => accept(focused, c)}
+                  onPointerMove={() => {
+                    if (k !== activeIndex) {
+                      setActive(k);
+                      setNavigated(true);
+                    }
+                  }}
+                  className={cn(
+                    "shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 font-mono text-[0.8125rem] text-foreground",
+                    k === activeIndex && "bg-inset"
+                  )}
+                >
+                  {c}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
 
       <p
         id={statusId}

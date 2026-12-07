@@ -34,8 +34,10 @@
   suggested words was drawn over the cells below the one being typed in, so a
   click or tap meant for one of them chose a suggestion instead. The word you
   had typed was replaced by another word on the list, and the cell you aimed at
-  was not selected. The list now sits under the grid and covers no cell, and a
-  word that is already complete, such as "cat", is offered no list.
+  was not selected. The list now sits under the grid, in a row of its own that
+  is always there and scrolls sideways, so it covers no cell and opening or
+  closing it moves nothing on the page. A word that is already complete, such
+  as "cat", is offered no list.
 - **An update accepted in one tab no longer reloads a tab holding unsaved
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
