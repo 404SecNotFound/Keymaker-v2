@@ -3687,7 +3687,7 @@ export function useEncryptorState() {
   //
   // On the Decrypt tab the effect below has to run on every keystroke, and for
   // text that is not a container it ends by clearing a peek that is already
-  // clear. That write cannot be moved or keyed away, so it is made harmless
+  // clear. Rather than re-key this effect, the write is made harmless
   // instead: `setDecryptPeek` does nothing when the peek is already null (see
   // `decryptPeekRef`), and still clears it when a container is replaced by
   // text that is not one. Left as it was, the write queued a re-render per

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { visible, useTextMode, encryptText, STRONG_PASSWORD } from "./helpers";
 
 /**
@@ -68,9 +68,10 @@ type Burst = {
  * keystroke on the way to it was dropped. So the value is compared as it goes.
  *
  * `unhandledrejection` is collected here, inside the page, because a handler
- * that is async turns a throw into a rejected promise, and neither Playwright's
- * pageerror nor its console events see one. The Decrypt tab's text box is such
- * a handler: it lost characters with nothing reported by either.
+ * that is async turns a throw into a rejected promise rather than an error
+ * thrown from the event. The Decrypt tab's text box is such a handler. Collecting
+ * them in the page means the test does not depend on how a given browser or
+ * Playwright version reports an unhandled rejection.
  *
  * The rejection event fires after the task that caused it ends, so the page
  * waits a moment before reporting.
@@ -146,8 +147,9 @@ test("every keystroke of a 24-word phrase sent with no idle time between them is
     WORDS.map((text) => ({ text, then: "space" as const }))
   );
 
-  // Every letter and every Space was sent and looked at: if the loop stopped
-  // short, or skipped a box, this is the number that says so.
+  // Every letter and every Space was dispatched into a text input and
+  // compared. A keystroke with focus anywhere else is recorded in `lost` and
+  // not counted here, so this pins the number of dispatches that landed.
   expect(result.verified, "keystrokes sent and checked").toBe(
     WORDS.reduce((n, w) => n + w.length + 1, 0)
   );
@@ -166,8 +168,10 @@ test("every keystroke of a 24-word phrase sent with no idle time between them is
  * Its effect that reads the pasted container's header cleared the result at
  * its end, before any await, so for any text that is not a container it wrote
  * null over null on every keystroke, and each write left a re-render queued.
- * Its change handler is async, so the 51st throw was a rejected promise and
- * not an error event, and the letter was lost with nothing in the console.
+ * Its change handler is async, so the 51st throw was a rejected promise rather
+ * than an error thrown from the event, and the letter was lost. The rejections
+ * are collected in the page, so this does not depend on how a given browser or
+ * Playwright version reports them.
  *
  * Three hundred characters is above the 50 React allows by a wide margin, and
  * they are not a container, which is the case that wrote null over null.
@@ -189,12 +193,55 @@ test("every character of a 300-character paste-speed burst into the Decrypt box 
   expect(NOT_A_CONTAINER).toHaveLength(300);
   const result = await burst(page, [{ text: NOT_A_CONTAINER }]);
 
+  await expectBurstApplied(result, errors, field);
+});
+
+/**
+ * The same burst, from the state the first one never reaches: a container was
+ * loaded into the box, so the peek holds bytes, and then the box was cleared.
+ * Clearing is the one write of null that must go through; after it the peek is
+ * null again, and the burst's 300 null-over-null writes must not queue a
+ * re-render each. A guard that skipped the write but never recorded that the
+ * peek had been cleared would pass the test above, which never loads anything,
+ * and lose characters here.
+ */
+test("every character of a 300-character burst is applied after a container was loaded into the Decrypt box and cleared", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+
+  await page.goto("/");
+  await useTextMode(page);
+  const armored = await encryptText(page, "abandon ability able about", STRONG_PASSWORD);
+
+  await visible(page.getByRole("tab", { name: "Decrypt" })).click();
+  await useTextMode(page);
+  const field = visible(page.getByPlaceholder("Enter text to decrypt"));
+  const rows = page.getByTestId("inspector-slot-row");
+
+  // Loaded: the pane shows it, so the peek really held bytes.
+  await field.fill(armored);
+  await expect(rows).toHaveCount(1);
+
+  // Cleared: the pane empties, so the peek really went back to null.
+  await field.fill("");
+  await expect(rows).toHaveCount(0);
+  await field.click();
+
+  const result = await burst(page, [{ text: NOT_A_CONTAINER }]);
+  await expectBurstApplied(result, errors, field);
+});
+
+async function expectBurstApplied(
+  result: Burst,
+  errors: string[],
+  field: Locator
+) {
   expect(result.verified, "keystrokes sent and checked").toBe(300);
   expect.soft(result.lost, "the box held something other than what had been typed into it").toEqual([]);
   expect.soft(result.rejections, "nothing thrown from inside an async handler").toEqual([]);
   expect.soft(errors, "no error thrown from inside a keystroke").toEqual([]);
   await expect.soft(field).toHaveValue(NOT_A_CONTAINER, { timeout: 1_000 });
-});
+}
 
 /**
  * Not writing null over null must not leave a real result behind. Loading a
