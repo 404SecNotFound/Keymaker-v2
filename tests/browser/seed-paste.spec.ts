@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { visible } from "./helpers";
+import { checksumHolds, findSwappable } from "./seed-synthetic";
 
 /**
  * A phrase pasted into the seed grid must land one word per cell whatever
@@ -205,4 +206,164 @@ test.describe("a very long run of digits", () => {
       await expect(cell(page, 2)).toHaveValue("");
     });
   }
+});
+
+/**
+ * Numbered lists are placed by their numbers, or not at all.
+ *
+ * The numbers used to be thrown away, so a two-column list copied row by row —
+ * 1. w1  7. w7  2. w2  8. w8 … — filled the cells in clipboard order, which is
+ * not the phrase on the page. That is not only untidy: a scrambled phrase
+ * still passes the checksum now and then (one time in 16 at twelve words), and
+ * then the grid says "Checksum matches" about a phrase nobody wrote down. The
+ * phrases below are synthetic — entropy is SHA-256 of a fixed label and a
+ * counter, searched in code for one whose row-by-row reading is also
+ * checksum-valid — and none is, or came from, a wallet.
+ *
+ * The rule under test: when every word carries a number and the numbers are
+ * exactly 1 to n, each word goes to the cell its number names, wherever the
+ * paste landed. When there is numbering that is not that, nothing is placed,
+ * the cells stay as they were, and the status line says why without naming a
+ * word (it is not blurred).
+ */
+
+const SWAP = { 12: findSwappable(12), 24: findSwappable(24) } as const;
+
+/** Two columns read row by row: "1<sep> w1<TAB>7<sep> w7" per line. */
+function twoColumns(words: string[], sep = "."): string {
+  const half = words.length / 2;
+  return words
+    .slice(0, half)
+    .map((w, r) => `${r + 1}${sep} ${w}\t${r + 1 + half}${sep} ${words[r + half]}`)
+    .join("\n");
+}
+
+test.describe("a numbered list goes where its numbers say", () => {
+  for (const len of [12, 24] as const) {
+    test(`${len} words copied row by row from two columns land in the right cells`, async ({ page }) => {
+      const { index, phrase, scrambled } = SWAP[len];
+      // The premise, so the test is about the hazard and not a lucky phrase:
+      // the row-by-row order is a different phrase that also passes.
+      expect(checksumHolds(phrase), `synthetic ${index}`).toBe(true);
+      expect(checksumHolds(scrambled), `synthetic ${index}, row by row`).toBe(true);
+      expect(scrambled).not.toEqual(phrase);
+      await pasteInto(page, 1, twoColumns(phrase));
+      await expectWords(page, phrase);
+      await expect(status(page)).toHaveText(`Checksum matches — a valid ${len}-word phrase.`);
+      await expect(status(page)).toHaveAttribute("data-tone", "success");
+    });
+  }
+
+  test("a pair written in reverse order is placed by number", async ({ page }) => {
+    await pasteInto(page, 1, "2. ability 1. abandon");
+    await expectWords(page, ["abandon", "ability"]);
+    await expect(cell(page, 3)).toHaveValue("");
+  });
+
+  const STYLES: [string, (n: number, w: string) => string, string][] = [
+    ["a full stop", (n, w) => `${n}. ${w}`, " "],
+    ["a bracket", (n, w) => `${n}) ${w}`, " "],
+    ["a colon", (n, w) => `${n}: ${w}`, " "],
+    ["square brackets", (n, w) => `[${n}] ${w}`, " "],
+    ["a hash", (n, w) => `#${n} ${w}`, " "],
+    ["a space only", (n, w) => `${n} ${w}`, " "],
+    ["nothing between number and word", (n, w) => `${n}.${w}`, " "],
+    ["nothing between the entries either", (n, w) => `${n}.${w}`, ""],
+    ["one per line", (n, w) => `${n}. ${w}`, "\n"],
+    ["the number on its own line", (n, w) => `${n}.\n${w}`, "\n"],
+    ["commas", (n, w) => `${n}. ${w}`, ", "],
+  ];
+  for (const [name, entry, join] of STYLES) {
+    test(`twelve words in reverse order, numbered with ${name}, fill their own cells`, async ({ page }) => {
+      const reversed = TWELVE.map((w, k) => entry(k + 1, w)).reverse();
+      await pasteInto(page, 1, reversed.join(join));
+      await expectWords(page, TWELVE);
+      await expect(cell(page, 12)).toBeFocused();
+    });
+  }
+
+  test("pasted into a later cell, the numbers still name the cells", async ({ page }) => {
+    await cell(page, 1).fill("zoo");
+    await pasteInto(page, 7, TWELVE.map((w, k) => `${k + 1}. ${w}`).reverse().join(" "));
+    await expectWords(page, TWELVE);
+  });
+
+  test("cells the numbered paste does not name keep what they held", async ({ page }) => {
+    await cell(page, 9).fill("absent");
+    await pasteInto(page, 1, "3. able 1. abandon 2. ability");
+    await expectWords(page, ["abandon", "ability", "able"]);
+    await expect(cell(page, 9)).toHaveValue("absent");
+  });
+
+  test("a numbered list longer than twelve grows the grid, in number order", async ({ page }) => {
+    const fifteen = LIST.slice(0, 15);
+    await pasteInto(page, 1, fifteen.map((w, k) => `${k + 1}. ${w}`).reverse().join(" "));
+    await expectWords(page, fifteen);
+    await expect(page.getByRole("button", { name: "15", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("digits stuck to a word with nothing closing them are not numbering", async ({ page }) => {
+    // Footnote-style "abandon1,ability2" is the same noise it always was: the
+    // digits fall away and the words keep clipboard order, as before.
+    await pasteInto(page, 1, "able3,ability2,abandon1");
+    await expectWords(page, ["able", "ability", "abandon"]);
+  });
+});
+
+test.describe("numbering that is not exactly 1 to n places nothing", () => {
+  const WORD_IN_LIST = new RegExp(`\\b(${LIST.join("|")})\\b`);
+  const TWENTY_FIVE = [...LIST, "adapt"].map((w, k) => `${k + 1}. ${w}`).join(" ");
+  const REFUSED: [string, string, RegExp][] = [
+    ["a gap: a number with no word", "1. abandon 2. 3. able", /Number 2 in the pasted list has no word after it/],
+    ["a number with no word at the end", "1. abandon 2. ability 3.", /Number 3 in the pasted list has no word after it/],
+    ["a duplicate number", "1. abandon 2. ability 2. able 4. about", /uses number 2 more than once/],
+    ["numbers that do not start at 1", "2. abandon 3. ability 4. able", /exactly 1 to 3, but it includes number 4/],
+    ["a zero", "0. abandon 1. ability", /exactly 1 to 2, but it includes number 0/],
+    ["a number out of range", TWELVE.map((w, k) => `${k === 11 ? 13 : k + 1}. ${w}`).join(" "), /exactly 1 to 12, but it includes number 13/],
+    ["a word with no number among numbered ones", "1. abandon ability 3. able", /some of the pasted words have a number and some do not/i],
+    ["an unnumbered first word", "abandon 1. ability 2. able", /some of the pasted words have a number and some do not/i],
+    ["one stray number among plain words", "abandon ability 3 able", /some of the pasted words have a number and some do not/i],
+    ["only numbers", "7 8 9", /Number 7 in the pasted list has no word after it/],
+    [
+      "a row lost from a two-column list",
+      twoColumns(TWELVE).split("\n").slice(1).join("\n"),
+      /exactly 1 to 10, but it includes number 11/,
+    ],
+    ["more than 24 numbered words", TWENTY_FIVE, /25 numbered words, and a seed phrase has at most 24/],
+  ];
+
+  for (const [name, text, message] of REFUSED) {
+    test(`${name}: nothing is placed and the status says why`, async ({ page }) => {
+      await cell(page, 1).fill("abandon");
+      await cell(page, 2).fill("ability");
+      await pasteInto(page, 3, text);
+      await expectWords(page, ["abandon", "ability"]);
+      for (let n = 3; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+      await expect(page.getByRole("button", { name: "12", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(status(page)).toContainText("Nothing was placed.");
+      await expect(status(page)).toContainText(message);
+      await expect(status(page)).toHaveAttribute("data-tone", "danger");
+      // The same live region the other grid messages use, so it is announced
+      // the way they are; and no word of the paste is written into it.
+      await expect(status(page)).toHaveAttribute("role", "status");
+      expect(await status(page).innerText()).not.toMatch(WORD_IN_LIST);
+    });
+  }
+
+  test("the message gives way to the usual status as soon as a cell changes", async ({ page }) => {
+    await pasteInto(page, 1, "1. abandon 1. ability");
+    await expect(status(page)).toContainText("Nothing was placed.");
+    await cell(page, 1).fill("abandon");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await expect(status(page)).toContainText("1 of 12 words entered.");
+  });
+
+  test("a good paste after a refused one is placed, and the message goes", async ({ page }) => {
+    await pasteInto(page, 1, "1. abandon 1. ability");
+    await expect(status(page)).toContainText("Nothing was placed.");
+    await pasteInto(page, 1, "2. ability 1. abandon");
+    await expectWords(page, ["abandon", "ability"]);
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await expect(status(page)).toContainText("2 of 12 words entered.");
+  });
 });
