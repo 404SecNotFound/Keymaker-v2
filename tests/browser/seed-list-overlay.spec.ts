@@ -216,3 +216,104 @@ for (const width of [320, 414, 1280] as const) {
     await expect(page.locator(cell(1))).toHaveValue("zoo");
   });
 }
+
+/**
+ * The strip scrolls sideways, and the highlight must stay inside what can be
+ * seen of it.
+ *
+ * At 320px the eight chips under "ca" do not fit side by side. End moves the
+ * highlight to the last of them, which starts out beyond the strip's right
+ * edge; a highlight nobody can see is a word the person is about to take
+ * without having read it.
+ */
+test("End on an open list keeps the highlighted chip inside the strip, 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 1400 });
+  await enterSeedMode(page);
+  await page.locator(cell(1)).fill("ca");
+  const list = page.getByRole("listbox", { name: "Completions for word 1" });
+  await expect(list).toBeVisible();
+  const options = list.getByRole("option");
+  await expect(options).toHaveCount(8);
+
+  const geometry = () =>
+    list.evaluate((el) => {
+      const strip = el.getBoundingClientRect();
+      const chip = el.querySelector('[role="option"][aria-selected="true"]')!.getBoundingClientRect();
+      return {
+        overflows: el.scrollWidth > el.clientWidth,
+        scrollLeft: el.scrollLeft,
+        stripLeft: strip.left,
+        stripRight: strip.right,
+        chipLeft: chip.left,
+        chipRight: chip.right,
+      };
+    });
+
+  // The premise: the first chip is highlighted and in view, and the last one
+  // is not on screen at all. Without that, the test would pass on a strip
+  // that never needed to scroll.
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  const before = await geometry();
+  expect(before.overflows, "the eight chips are wider than the strip").toBe(true);
+  expect(before.scrollLeft).toBe(0);
+  const lastBefore = await options.last().evaluate((el) => el.getBoundingClientRect().right);
+  expect(lastBefore, "the last chip starts beyond the strip's right edge").toBeGreaterThan(before.stripRight);
+
+  await page.keyboard.press("End");
+  await expect(options.last()).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(cell(1))).toHaveAttribute("aria-activedescendant", (await options.last().getAttribute("id"))!);
+
+  const after = await geometry();
+  expect(after.scrollLeft, "the strip scrolled sideways to follow the highlight").toBeGreaterThan(0);
+  // A pixel of slack for sub-pixel layout, and no more.
+  expect(after.chipLeft, "highlighted chip starts inside the strip").toBeGreaterThanOrEqual(after.stripLeft - 1);
+  expect(after.chipRight, "highlighted chip ends inside the strip").toBeLessThanOrEqual(after.stripRight + 1);
+
+  // And back: Home returns to the first chip, which must be visible again.
+  await page.keyboard.press("Home");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  const home = await geometry();
+  expect(home.chipLeft).toBeGreaterThanOrEqual(home.stripLeft - 1);
+  expect(home.chipRight).toBeLessThanOrEqual(home.stripRight + 1);
+});
+
+/**
+ * ArrowDown belongs to the grid only while there is a list to move through.
+ *
+ * On a complete word the list is closed and nothing is offered, so the grid
+ * leaves the key alone for the browser. Whether a handler called
+ * preventDefault is read at the document, after the component has had its
+ * turn: a listener there sees `defaultPrevented` as the component left it.
+ */
+test("ArrowDown on a complete word is left to the browser; on a half-written one it is not", async ({ page }) => {
+  await enterSeedMode(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __arrowDown: boolean[] };
+    w.__arrowDown = [];
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") w.__arrowDown.push(e.defaultPrevented);
+    });
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { __arrowDown: boolean[] }).__arrowDown);
+  const list = page.getByRole("listbox", { name: "Completions for word 1" });
+
+  // "cat" is complete, and also the start of four others. It has no list.
+  await page.locator(cell(1)).fill("cat");
+  await expect(page.locator(cell(1))).toHaveAttribute("aria-expanded", "false");
+  await expect(list).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  expect(await seen(), "the grid does not intercept ArrowDown on a complete word").toEqual([false]);
+  await expect(page.locator(cell(1))).toBeFocused();
+  await expect(page.locator(cell(1))).toHaveValue("cat");
+  await expect(page.locator(cell(1))).toHaveAttribute("aria-expanded", "false");
+  await expect(list).toHaveCount(0);
+
+  // The control: on a half-written word the same key is the grid's, and it
+  // moves the highlight.
+  await page.locator(cell(1)).fill("ca");
+  await expect(list).toBeVisible();
+  await expect(list.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowDown");
+  expect(await seen(), "the grid does intercept ArrowDown while a list is open").toEqual([false, true]);
+  await expect(list.getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
+});
