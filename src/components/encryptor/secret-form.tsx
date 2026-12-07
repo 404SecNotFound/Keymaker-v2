@@ -216,7 +216,16 @@ export function SecretForm({ mode }: { mode: Mode }) {
         <div className="km-choice-track flex gap-0.5 bg-inset p-1">
           <button
             type="button"
-            onClick={() => handleInputTypeChange('file')}
+            onClick={() => {
+              // Pressing the pill that is already pressed is not a switch. The
+              // handler resets the form (it ends a running derivation and
+              // empties the output, the receipt and the created backup), so
+              // it is not called for one. The guard is here rather than in the
+              // handler because the door and inheritance callers call the
+              // handler straight after a mode change, when its closure still
+              // holds the previous mode's input type.
+              if (inputType !== 'file') handleInputTypeChange('file');
+            }}
             aria-pressed={inputType === 'file'}
             className="km-input-choice km-choice"
           >
@@ -225,7 +234,11 @@ export function SecretForm({ mode }: { mode: Mode }) {
           </button>
           <button
             type="button"
-            onClick={() => handleInputTypeChange('text')}
+            onClick={() => {
+              // See the File pill. Seed phrase is Text with another editor, so
+              // Text pressed over the grid is a real switch.
+              if (!(inputType === 'text' && !(mode === 'encrypt' && seedMode))) handleInputTypeChange('text');
+            }}
             aria-pressed={inputType === 'text' && !(mode === 'encrypt' && seedMode)}
             className="km-input-choice km-choice"
           >

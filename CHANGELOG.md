@@ -40,6 +40,14 @@
   it back. A word you changed keeps the grid's words, and what Seed phrase mode
   seals is still what the grid shows. The kept text is wiped by Wipe now, the
   lock and a seal like the grid's cells.
+- **Clicking the input choice that is already selected no longer erases
+  anything.** Pressing Text while Text was highlighted, or File while File
+  was, was handled as a switch. It emptied the output box and, on Encrypt,
+  cleared the receipt and the backup just made, which after a Text seal is
+  the only copy once the text and password have been cleared. On Decrypt it
+  cleared the decrypted text. Pressed while a seal or an unlock was running,
+  it also stopped that job. These presses now do nothing. Switching to a
+  different choice behaves as before.
 - **An update accepted in one tab no longer reloads a tab holding unsaved
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
