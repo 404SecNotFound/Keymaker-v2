@@ -432,9 +432,10 @@ matches. Use the machine you used in the previous release.
    `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'
    --mode=go-w --format=gnu` piped to `gzip -n -9`. Those flags fix the order,
    the owner, the timestamps, the header format and the group and other write
-   bits, so the runner's umask does not change the modes the verifier reads.
-   They do not fix the execute bits or the group and other read bits, which
-   follow the files, and the tar and gzip versions are not pinned. If you repack and the tarball differs while the manifest is identical
+   bits, which `--mode=go-w` clears whatever the runner's umask is. They do not
+   fix the execute bits or the group and other read bits, which follow the
+   files, so a stricter umask such as 027 or 077 can still clear read bits and
+   so change the tarball's bytes, though the verifier accepts the result, and the tar and gzip versions are not pinned. If you repack and the tarball differs while the manifest is identical
    and every file in it verifies, that is not a rebuild failure. Treat a tarball
    whose unpacked files do not all verify against the identical manifest as a
    stop.

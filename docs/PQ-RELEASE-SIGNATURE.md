@@ -664,10 +664,12 @@ normative.
     the long name is used. A second `L` in a row, or an `L` with no member
     after it, is refused. A ustar name is the prefix, a slash and the name,
     when the prefix is not empty. What is checked of an `L` header itself: the
-    magic, the checksum, the numeric field forms, uid, gid and mtime, the user
-    and group name and device fields, the data size and the padding, and that
-    its own name field is text with zeros after its NUL. Its own name, its
-    mode and its link-name field are not checked, because nothing reads them.
+    magic, the checksum, the forms of its numeric fields (its mode field must
+    be seven octal digits and a NUL, but the value is not read), uid, gid and
+    mtime, the user and group name and device fields, that every byte from 345
+    to 511 is zero, the data size and the padding, and that its own name field
+    is text with zeros after its NUL. Its own name, the value of its mode and
+    its link-name field are not checked, because nothing reads them.
   - *Metadata.* `release.yml` packs with `--owner=0 --group=0 --numeric-owner
     --mtime='UTC 1970-01-01' --mode=go-w --format=gnu`, and the headers GNU tar
     writes for it were read to see what that fixes. uid and gid are 0, mtime is
@@ -728,11 +730,15 @@ normative.
     holds more than 20,000 members, or when the names of its members total more
     than 1 MiB (1,048,576 bytes). A manifest is refused when it has more than
     20,000 lines or its names total more than 1 MiB. The check is made as each
-    member is read, before its name is kept, so an archive over the limit is
-    refused after the first few hundred members and not after all of them. The
-    limits are far above a real release, which is dozens of short names, and low
-    enough that the largest archive that
-    stays within them needs a few hundred MB.
+    member is read, before its name is kept, so an archive over a limit is
+    refused at the member that crosses it and not after all of them: the
+    20,001st member, or the member whose name takes the total past 1 MiB,
+    whichever comes first. The names are counted in UTF-8 bytes, in the tarball
+    and in the manifest alike. The limits are far above a real release, which
+    is dozens of short names. They do not bound the memory an accepted archive
+    needs, because the file data is read as well: that is bounded by the 512 MiB
+    decompression cap, and an archive that decompresses to nearly that size
+    used about 1.1 GB of resident memory when measured.
   - *The manifest* is read as strictly. Every line is 64 lowercase hex
     digits, two spaces, a name, and an LF. The name follows the *Names* and
     *Collisions* rules above, so a manifest whose own names would collide, or
@@ -740,9 +746,8 @@ normative.
     There is at least one line, no name occurs twice, and no line names
     `SHA256SUMS`, `SHA256SUMS.sigstore`, `SHA256SUMS.sigstore.json` or
     `.nojekyll`, none of which `scripts/build-manifest.mjs` ever lists. The
-    tarball may hold the first three, `SHA256SUMS`, `SHA256SUMS.sigstore` and
-    an empty `.nojekyll`, as *The binding* says (a genuine `out/` holds all
-    three). It may not hold `SHA256SUMS.sigstore.json`, which nothing in the
+    tarball may hold `SHA256SUMS`, `SHA256SUMS.sigstore` and an empty
+    `.nojekyll`, as *The binding* says (a genuine `out/` holds all three). It may not hold `SHA256SUMS.sigstore.json`, which nothing in the
     release writes: a tarball that packed it would be refused as an unlisted
     file, not allowed to carry it.
   - *The binding.* The member `SHA256SUMS` MUST be present and byte-identical
