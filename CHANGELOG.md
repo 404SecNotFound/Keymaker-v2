@@ -45,6 +45,46 @@
   device). `keym2.py` and `keym.py` say the same, asking for a lower memory or
   parallelism setting, and exit with status 3, also when the failure is that
   threads could not be started.
+- **`keym2.py` and `keym.py` no longer overwrite a file they are reading, and
+  an interrupted write no longer damages the output.** Refused before anything
+  is read, written or printed: an `--out` that is the same file as `--in`,
+  `--key-file`, `--shares-from` or a standard input redirected from a file that
+  the command reads (the same path, a relative or absolute spelling, a symlink
+  or a hard link); a standard output or standard error redirected to one of
+  those same files (`>>`, `<>`, `>`); and an `--out` that is the same file as a
+  standard output or standard error redirected to a file. So `decrypt --in X
+  --out X`, `decrypt --in X >> X`, `--out X 2>> X` and `cmd < X > X` are
+  refused, and before this `decrypt --in X --out X` replaced the container with
+  its plaintext and exited 0. For `>` the shell had already emptied the file,
+  so the refusal can only stop the command writing more. Not refused: a
+  standard input redirected from a file is compared only with `--out`, standard
+  output and standard error, so `--key-file K --out Y < K` runs, since nothing
+  is written to K. **A pipe from the same file
+  is not detected** (`cat X | keym2.py decrypt --out X`): the script is given no
+  file name to compare. When standard error is itself one of the files being
+  protected, the refusal is not written into it: it is printed on standard
+  output instead, and if that is protected too nothing is printed and the exit
+  status 1 is all there is.
+  The output is now written to a private temporary file beside `--out`
+  (`.keym-<random>.tmp`, mode 0600, a short name that does not repeat the
+  target's) and renamed into place, so an existing file at `--out` is never
+  left half-written. A full disk, an error or a single Ctrl-C leaves it as it
+  was and removes the temporary file. If the run is killed (SIGTERM, SIGHUP,
+  SIGKILL, power loss) or is interrupted twice, a file named
+  `.keym-<random>.tmp`, mode 0600, may remain beside the output and may hold
+  plaintext; delete it. The existing `--out` is unchanged in those cases too.
+  The scripts install no signal handlers: SIGTERM and SIGHUP end the command
+  at once, as before, and Ctrl-C ends it as before. If a temporary file that
+  was created cannot be removed, a warning names it.
+  Behaviour that changes with this: the directory of `--out` must be writable
+  and searchable even when the file is, and need not be readable; a nearly full
+  disk needs room for the old file and the new one together; the result is a new
+  file, so other hard links to the old one keep the old bytes and its group,
+  ACLs and extended attributes are the defaults for a new file; a file that
+  cannot be renamed over (a single file that is bind-mounted) is refused with
+  its reason, never written in place. A device such as `/dev/null` is no longer
+  given mode 0600 when the script is run as root, and a write error in
+  `keym.py` prints `error:` instead of a traceback.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB

@@ -808,6 +808,25 @@ warning, because an argument sits in your shell history and was visible in the
 process list to every other account on the machine while the KDF ran. Prefer
 the interactive prompt, or `--shares-from` with a file only you can read.
 
+**What it does so a recovery cannot overwrite the backup it is reading.** Both
+scripts write `--out` to a temporary file next to it (`.keym-<random>.tmp`,
+readable only by you) and rename that into place when it is complete, so an
+existing file at `--out` is never left half-written: a full disk, an error or a
+single Ctrl-C leaves it as it was and removes the temporary file. If the run is
+killed (SIGTERM, SIGHUP, SIGKILL, power loss) or interrupted twice, a file named
+`.keym-<random>.tmp`, mode 0600, may remain beside the output and may hold
+plaintext; delete it. They refuse an `--out` that is the same file as `--in`,
+`--key-file`, `--shares-from` or a standard input redirected from a file that the command
+reads; a standard output or standard error redirected to one of those files; and
+an `--out` that is the same file as a redirected standard output or error. When
+standard error is one of those files the refusal goes to standard output rather
+than into it. A standard input redirected from a file is compared only with
+`--out`, standard output and standard error, so `--key-file K --out Y < K` is
+not refused. They do not detect a pipe:
+`cat backup.keym | python3 keym2.py decrypt --out backup.keym` hands the script
+no file name to compare, so write the output to a new name. The directory of
+`--out` must be writable and searchable; it need not be readable.
+
 **Two scripts, because there are two container generations.** The app writes
 **KEYM v3**, and `keym2.py` reads v4, v3 and v2 alike — one command, whichever
 year your backup is from. Backups older than that are **v1** and need `keym.py`;
