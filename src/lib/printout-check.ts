@@ -29,7 +29,7 @@
  * or not, which is the half of the question paper can answer by itself.
  */
 
-import { dearmorKeym2, shamirSlotSaltsKeym2 } from "./keym-v2";
+import { dearmorKeym2, shareSlotsKeym2 } from "./keym-v2";
 import { secureErase } from "./keymaker-crypto";
 import {
   decodeShareAny,
@@ -51,7 +51,15 @@ import { asciiUpper, stripIgnorable } from "./keym-text";
 export type Belongs = "yes" | "no" | "unknown";
 
 export type PrintoutFinding =
-  | { kind: "strip"; index: number; threshold: number; setCode: string | null; belongs: Belongs }
+  | {
+      kind: "strip";
+      index: number;
+      threshold: number;
+      setCode: string | null;
+      belongs: Belongs;
+      /** §4.8: the slot this strip matched also needs the password. False when unknown. */
+      needsPassword: boolean;
+    }
   | { kind: "strip-damaged" }
   | { kind: "part"; index: number; total: number; belongs: Belongs }
   | { kind: "part-damaged"; index: number; total: number }
@@ -76,12 +84,23 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-/** The set ids of every share slot the backup carries, or null if unknown. */
-async function backupSetIds(backup: PrintoutBackup): Promise<Uint8Array[] | null> {
+/**
+ * The set id of every share slot the backup carries, 0x02 and 0x03 alike (§4.8:
+ * a passphrase-and-shares strip carries a set id like any other), or null if
+ * unknown.
+ */
+async function backupSetIds(
+  backup: PrintoutBackup
+): Promise<{ id: Uint8Array; needsPassword: boolean }[] | null> {
   const source = backup.container ?? backup.header;
   if (!source) return null;
   try {
-    return await Promise.all(shamirSlotSaltsKeym2(source).map((salt) => shareSetIdV2(salt)));
+    return await Promise.all(
+      shareSlotsKeym2(source).map(async (slot) => ({
+        id: await shareSetIdV2(slot.salt),
+        needsPassword: slot.needsPassword,
+      }))
+    );
   } catch {
     return null;
   }
@@ -107,19 +126,19 @@ export async function checkPrintoutCode(
     // Checking a printout needs the index, threshold and set id, never the
     // value, which is key material the check has no reason to keep.
     secureErase(share.value);
-    const ids = await backupSetIds(backup);
-    const belongs: Belongs =
-      ids === null
-        ? "unknown"
-        : ids.some((id) => bytesEqual(id.subarray(0, share.setId.length), share.setId))
-          ? "yes"
-          : "no";
+    const slots = await backupSetIds(backup);
+    const match =
+      slots === null
+        ? undefined
+        : slots.find((slot) => bytesEqual(slot.id.subarray(0, share.setId.length), share.setId));
+    const belongs: Belongs = slots === null ? "unknown" : match ? "yes" : "no";
     return {
       kind: "strip",
       index: share.index,
       threshold: share.threshold,
       setCode: shareTextSetCode(text),
       belongs,
+      needsPassword: match?.needsPassword ?? false,
     };
   }
 
@@ -171,7 +190,10 @@ export function describePrintoutFinding(f: PrintoutFinding): string {
   switch (f.kind) {
     case "strip":
       return (
-        `Recovery strip ${f.index}${f.setCode ? `, set ${f.setCode}` : ""}, any ${f.threshold} open it: ` +
+        `Recovery strip ${f.index}${f.setCode ? `, set ${f.setCode}` : ""}, ` +
+        (f.needsPassword
+          ? `any ${f.threshold} with the password open it: `
+          : `any ${f.threshold} open it: `) +
         verdict(f.belongs, "backup")
       );
     case "strip-damaged":

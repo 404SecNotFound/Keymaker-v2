@@ -30,6 +30,16 @@
   dialog.
 
 ### Fixed
+- **"Check this printout" no longer calls the strips of a backup whose strips
+  need the password too a different backup.** A backup made with "The strips
+  need the password too" has recovery strips like any other, but the check
+  looked for them only in backups whose strips open them alone, so every
+  correct strip was reported as belonging to another backup, and the paper
+  vault sheet printed no set code to match them by. The check now recognises
+  those strips, matches them against the backup in full as before, and says
+  that any of the threshold with the password open it. Strips of another
+  backup are still reported as another backup's. The container format is
+  unchanged.
 - **An update accepted in one tab no longer reloads a tab holding unsaved
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
