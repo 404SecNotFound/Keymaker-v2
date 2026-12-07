@@ -2014,12 +2014,25 @@ export function useEncryptorState() {
   const openInheritance = useCallback(() => {
     if (committingRef.current) return;
     setWorkspacePage("workbench");
+    // The input the Encrypt form will be on once the mode change below has
+    // landed. The closure's `inputType` is the one being left, and is the answer
+    // only when the form stays where it is: already on Encrypt, or coming back
+    // from the Tools peek to an Encrypt form that was never reset (the same
+    // `returning` test as `handleModeChange`). From Decrypt, or from Tools over
+    // a Decrypt form, the mode change resets the form to File and then puts back
+    // the input of a kept backup, if there is one.
+    const returning = mode === "tools" && formModeRef.current === "encrypt";
+    const landing: InputType =
+      mode === "encrypt" || returning ? inputType : (createdRef.current?.inputType ?? "file");
     if (mode !== "encrypt") handleModeChange("encrypt");
     // Text, because step 4 is the paper vault, and the paper vault prints a
     // container that is on screen: a sealed *file* is downloaded instead, so
     // the plan used to open on the one input where its own step 4 could not be
-    // followed. Only switched when needed, since the switch clears a result.
-    if (mode !== "encrypt" || inputType !== "text") handleInputTypeChange("text");
+    // followed. Only switched when the form is not landing on Text, since the
+    // switch ends a running job and clears a result, the backup just made
+    // included. Testing `mode` for this instead erased that backup, and
+    // cancelled a seal, whenever the plan was opened from Tools or Decrypt.
+    if (landing !== "text") handleInputTypeChange("text");
     setShamirEnabled(true);
     setIsAdvancedOpen(true);
     setInheritanceOpen(true);

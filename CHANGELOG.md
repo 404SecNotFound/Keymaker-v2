@@ -48,6 +48,14 @@
   cleared the decrypted text. Pressed while a seal or an unlock was running,
   it also stopped that job. These presses now do nothing. Switching to a
   different choice behaves as before.
+- **Setting up an inheritance no longer erases a backup you have just made.**
+  Opened from the Tools tab (the Recovery page or the command bar) or from
+  Decrypt's "Planning for someone to inherit this?" link, with the form
+  already on Encrypt and Text, the plan still treated that as a switch to
+  Text. It emptied the output box and dropped the receipt, which after a Text
+  or Seed phrase seal is the only copy of the backup, and from the Tools tab
+  it also stopped a seal that was still running. It now changes the input only
+  when the form is not landing on Text.
 - **An update accepted in one tab no longer reloads a tab holding unsaved
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
