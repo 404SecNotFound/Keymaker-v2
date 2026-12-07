@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { visible, useTextMode, decryptText, ARMOR_PREFIXES, STRONG_PASSWORD } from "./helpers";
+import { visible, useTextMode, decryptText, selectCrypto, ARMOR_PREFIXES, STRONG_PASSWORD } from "./helpers";
 
 /**
  * Entering Seed phrase mode cleans what the textarea held into the grid's
@@ -28,6 +28,8 @@ const cell = (page: Page, n: number): Locator =>
   visible(page.getByRole("combobox", { name: `Word ${n}`, exact: true }));
 const textarea = (page: Page) => visible(page.getByPlaceholder("Enter text to encrypt"));
 const wipeNow = (page: Page) => page.getByRole("button", { name: /Wipe now/i });
+const lengthButton = (page: Page, n: number) =>
+  visible(page.getByRole("group", { name: "Phrase length" }).getByRole("button", { name: String(n), exact: true }));
 
 /** Type `secret` in Text mode, switch to Seed phrase, and wait for the grid. */
 async function typeThenSeed(page: Page, secret: string) {
@@ -119,6 +121,48 @@ test("an edit made in the grid is kept: the restore applies only to an untouched
   await expect(textarea(page)).toHaveValue("legal pin safe combo upper");
 });
 
+// A grid change that leaves the words as they were is not an edit. The first
+// version of the fix dropped the held text on any grid change, so each of these
+// ended with the cleaned words in the box and sealed by the next Encrypt.
+test("pressing the phrase length already selected changes nothing, and the text still comes back", async ({ page }) => {
+  await typeThenSeed(page, NOT_A_PHRASE);
+  await lengthButton(page, 12).click();
+  await useTextMode(page);
+  await expect(textarea(page)).toHaveValue(NOT_A_PHRASE);
+});
+
+test("12 -> 24 -> 12 words with no word changed gives the typed text back", async ({ page }) => {
+  await typeThenSeed(page, NOT_A_PHRASE);
+  await lengthButton(page, 24).click();
+  await expect(visible(page.getByRole("combobox", { name: "Word 24", exact: true }))).toBeVisible();
+  await lengthButton(page, 12).click();
+  await expect(visible(page.getByRole("combobox", { name: "Word 12", exact: true }))).toBeVisible();
+  await useTextMode(page);
+  await expect(textarea(page)).toHaveValue(NOT_A_PHRASE);
+});
+
+test("a word changed and changed back gives the typed text back", async ({ page }) => {
+  await typeThenSeed(page, NOT_A_PHRASE);
+  await cell(page, 1).fill("legal");
+  await cell(page, 1).blur();
+  await cell(page, 1).fill("vault");
+  await cell(page, 1).blur();
+  await useTextMode(page);
+  await expect(textarea(page)).toHaveValue(NOT_A_PHRASE);
+});
+
+test("a held copy does not outlive its trip: a second text is not overwritten by the first", async ({ page }) => {
+  const second = "Second note, room 204 / 9:30";
+  await typeThenSeed(page, NOT_A_PHRASE);
+  await useTextMode(page);
+  await expect(textarea(page)).toHaveValue(NOT_A_PHRASE);
+  await textarea(page).fill(second);
+  await seedPill(page).click();
+  await expect(grid(page)).toBeVisible();
+  await useTextMode(page);
+  await expect(textarea(page)).toHaveValue(second);
+});
+
 test("leaving for File and coming back to Text also restores", async ({ page }) => {
   await typeThenSeed(page, NOT_A_PHRASE);
   await visible(page.getByRole("button", { name: "File", exact: true })).click();
@@ -126,12 +170,21 @@ test("leaving for File and coming back to Text also restores", async ({ page }) 
   await expect(textarea(page)).toHaveValue(NOT_A_PHRASE);
 });
 
-test("an empty textarea stays empty across the round trip", async ({ page }) => {
+test("an empty textarea stays empty across the round trip and holds nothing", async ({ page }) => {
   await useTextMode(page);
   await seedPill(page).click();
   await expect(grid(page)).toBeVisible();
+  // Nothing was rewritten, so nothing is held: no secret on screen, no Wipe now.
+  await expect(wipeNow(page)).toHaveCount(0);
   await useTextMode(page);
   await expect(textarea(page)).toHaveValue("");
+});
+
+test("a phrase that needs no cleaning round trips unchanged", async ({ page }) => {
+  await typeThenSeed(page, PHRASE_12);
+  await expect(cell(page, 12)).toHaveValue("about");
+  await useTextMode(page);
+  await expect(textarea(page)).toHaveValue(PHRASE_12);
 });
 
 test("a sealed secret is not resurrected by leaving seed mode", async ({ page }) => {
@@ -157,8 +210,39 @@ test("the held original is a secret: it arms Wipe now, and Wipe now removes it",
   // `textSecret`, so the original is held in one place only.
   await typeThenSeed(page, "4471 !! 12-34");
   for (let i = 1; i <= 12; i++) await expect(cell(page, i)).toHaveValue("");
+  // Fail here, by name, if nothing arms the button.
+  await expect(visible(wipeNow(page))).toBeVisible();
   await visible(wipeNow(page)).click();
   await expect(wipeNow(page)).toHaveCount(0);
   await useTextMode(page);
   await expect(textarea(page)).toHaveValue("");
+});
+
+test("a sealed seed-mode form arms no lock for the held original", async ({ page }) => {
+  // Sealing clears the cells and the secret. The held original goes with them;
+  // left behind it would keep the five-minute lock armed on a form that holds
+  // nothing but the container.
+  await page.clock.install();
+  await page.goto("/");
+  await useTextMode(page);
+  await selectCrypto(page, "pbkdf2", "aes");
+  await textarea(page).fill(`1. ${ABANDON_11.toUpperCase()} ABOUT`);
+  await seedPill(page).click();
+  await expect(grid(page)).toBeVisible();
+  await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+  await visible(page.getByRole("button", { name: /^Encrypt Text$/i })).click();
+  await page.waitForFunction(
+    (prefixes: readonly string[]) => {
+      const value = (document.querySelector("#output-text") as HTMLTextAreaElement | null)?.value;
+      return !!value && prefixes.some((p) => value.startsWith(p));
+    },
+    ARMOR_PREFIXES,
+    { timeout: 90_000 }
+  );
+  await page.clock.runFor("04:40");
+  await page.waitForTimeout(1_000);
+  expect(
+    await page.getByRole("button", { name: /Keep open/i }).count(),
+    "the lock is armed on a sealed form: the held original was not cleared by the seal"
+  ).toBe(0);
 });

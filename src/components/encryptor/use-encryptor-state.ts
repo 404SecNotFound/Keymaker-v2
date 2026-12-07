@@ -215,14 +215,18 @@ export function useEncryptorState() {
   const [seedMode, setSeedMode] = useState(false);
   const [seedWords, setSeedWords] = useState<string[]>(() => emptySeedWords(12));
   /**
-   * What the textarea held when Seed phrase mode was entered, kept only when
-   * entering rewrote it (the grid keeps letters a-z, lowercased, 24 words at
-   * most). Leaving the mode with the grid untouched puts it back, so a
+   * What the textarea held when Seed phrase mode was entered, and what entry
+   * wrote in its place, kept only when entering rewrote it (the grid keeps
+   * letters a-z, lowercased, 24 words at most). Leaving the mode puts the
+   * original back if the secret is still exactly `cleaned`, so a
    * Text -> Seed -> Text round trip, or a mis-click on the pill, never changes
-   * what a plain Encrypt seals. Any edit in the grid drops it: from then on the
-   * cells own the secret. It is a secret like the cells and is wiped with them.
+   * what a plain Encrypt seals. A grid edit that leaves the words as they were
+   * (a length button pressed and pressed back, a word changed and changed
+   * back) does not count as an edit; one that changes them does, and the
+   * cells' words are kept. Leaving always clears it, so it cannot overwrite a
+   * later secret. It is a secret like the cells and is wiped with them.
    */
-  const [preSeedText, setPreSeedText] = useState<string | null>(null);
+  const [preSeedText, setPreSeedText] = useState<{ original: string; cleaned: string } | null>(null);
   /** The lazily loaded wordlist, held as state so the grid re-renders when it lands. */
   const [bip39, setBip39] = useState<Bip39Module | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -1771,11 +1775,15 @@ export function useEncryptorState() {
         // punctuation, case, words past 24). Keep what was typed so that
         // leaving the mode can give it back. A second entry while already
         // holding one must not replace the original with its own cleaned copy.
-        setPreSeedText((held) => held ?? (cleaned === textSecret ? null : textSecret));
+        setPreSeedText((held) =>
+          held ?? (cleaned === textSecret ? null : { original: textSecret, cleaned })
+        );
       } else if (preSeedText !== null) {
-        // Leaving seed mode with the grid unedited (an edit clears this): the
-        // textarea gets back exactly what was typed, not the cleaned words.
-        setTextSecret(preSeedText);
+        // Leaving seed mode: if the secret is still exactly what entry wrote,
+        // the grid was not changed in substance and the textarea gets back
+        // what was typed. If it differs the cells' words are the secret now.
+        // Either way the held copy ends here.
+        if (textSecret === preSeedText.cleaned) setTextSecret(preSeedText.original);
         setPreSeedText(null);
       }
       // Clear any previous result when the input type changes. The blur and
@@ -1944,8 +1952,6 @@ export function useEncryptorState() {
   const handleSeedWordsChange = useCallback((words: string[]) => {
     setSeedWords(words);
     setTextSecret(words.filter(Boolean).join(" "));
-    // The cells own the secret from the first edit on.
-    setPreSeedText(null);
     setTextInputRejected(null);
   }, []);
 

@@ -35,8 +35,9 @@
   lower case, 24 words at most) and used to leave the cleaned words in the
   Text box when you clicked Text again, so Encrypt sealed "vault pin safe
   combo upper" for "Vault PIN 4471, Safe combo 12-34-56 Upper". Text now
-  comes back exactly as typed when you leave Seed phrase without editing the
-  grid. An edit in the grid keeps the grid's words, and what Seed phrase mode
+  comes back exactly as typed when you leave Seed phrase with the grid's words
+  as they were entered, including after pressing a phrase length and pressing
+  it back. A word you changed keeps the grid's words, and what Seed phrase mode
   seals is still what the grid shows. The kept text is wiped by Wipe now, the
   lock and a seal like the grid's cells.
 - **An update accepted in one tab no longer reloads a tab holding unsaved
