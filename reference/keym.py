@@ -690,6 +690,24 @@ def _selftest() -> int:
         print(f"  {'ok  ' if ok else 'FAIL'} the encrypt CLI exits 3, says nothing was written, "
               "and left no output file")
         failures += 0 if ok else 1
+        ok = not [n for n in os.listdir(tmp) if n.startswith(".keym-")]
+        print(f"  {'ok  ' if ok else 'FAIL'} ...and, through the atomic writer, no temporary "
+              "file beside --out")
+        failures += 0 if ok else 1
+        # An --out that already exists is what the atomic write protects: a refused write
+        # leaves it byte for byte as it was, and no temporary beside it.
+        with open(dst, "wb") as fh:
+            fh.write(b"the previous output")
+        status, msg = run_cli(["encrypt", "--in", src, "--out", dst, "--password", "pw",
+                               "--kdf", "argon2id", "--time-cost", "2", "--memory-kib",
+                               "19456", "--parallelism", "1"], MemoryError())
+        with open(dst, "rb") as fh:
+            kept = fh.read()
+        ok = (status == 3 and kept == b"the previous output"
+              and not [n for n in os.listdir(tmp) if n.startswith(".keym-")])
+        print(f"  {'ok  ' if ok else 'FAIL'} an existing --out is left as it was by a refused "
+              "write: exit 3, same bytes, no temporary file")
+        failures += 0 if ok else 1
         help_out = io.StringIO()
         sys.argv = ["keym.py", "--help"]
         try:

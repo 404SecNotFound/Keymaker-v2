@@ -4587,6 +4587,26 @@ def _selftest() -> int:
         check("§6.2 writing: the CLI exits 3, says nothing was written, and left no output file",
               _status == 3 and "Nothing was written" in _err.getvalue()
               and not os.path.exists(_dst))
+        check("§6.2 writing, through the atomic writer: no temporary file is left beside --out",
+              not [_n for _n in os.listdir(_d) if _n.startswith(".keym-")])
+        # An --out that already exists is the case the atomic write is for: a refused
+        # write must leave it byte for byte as it was, and no temporary beside it.
+        with open(_dst, "wb") as _fh:
+            _fh.write(b"the previous output")
+        _err = io.StringIO()
+        with argon2_allocation_fails(MemoryError()), contextlib.redirect_stderr(_err):
+            try:
+                _status = main(["encrypt", "--in", _src, "--out", _dst, "--password", pw,
+                                "--kdf", "argon2id", "--time-cost", "2", "--memory-kib", "19456",
+                                "--parallelism", "1"])
+            except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+                _status = f"raised {type(exc).__name__}"
+        with open(_dst, "rb") as _fh:
+            _kept = _fh.read()
+        check("§6.2 writing, through the atomic writer: an existing --out is left as it was, "
+              "with exit 3 and no temporary file",
+              _status == 3 and _kept == b"the previous output"
+              and not [_n for _n in os.listdir(_d) if _n.startswith(".keym-")])
 
     # Finding A6: a per-slot failure is scoped to the slot, never to the
     # container.
