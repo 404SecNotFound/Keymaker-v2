@@ -214,6 +214,15 @@ export function useEncryptorState() {
    */
   const [seedMode, setSeedMode] = useState(false);
   const [seedWords, setSeedWords] = useState<string[]>(() => emptySeedWords(12));
+  /**
+   * What the textarea held when Seed phrase mode was entered, kept only when
+   * entering rewrote it (the grid keeps letters a-z, lowercased, 24 words at
+   * most). Leaving the mode with the grid untouched puts it back, so a
+   * Text -> Seed -> Text round trip, or a mis-click on the pill, never changes
+   * what a plain Encrypt seals. Any edit in the grid drops it: from then on the
+   * cells own the secret. It is a secret like the cells and is wiped with them.
+   */
+  const [preSeedText, setPreSeedText] = useState<string | null>(null);
   /** The lazily loaded wordlist, held as state so the grid re-renders when it lands. */
   const [bip39, setBip39] = useState<Bip39Module | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -1386,6 +1395,7 @@ export function useEncryptorState() {
     // The grid's cells are the same secret in another shape. The count is a
     // layout choice and stays.
     setSeedWords((w) => w.map(() => ""));
+    setPreSeedText(null);
     setTextInputRejected(null);
     setShowTextSecret(false);
     setTextSecretSeedStatus("none");
@@ -1514,6 +1524,9 @@ export function useEncryptorState() {
     // one that fires — it is here so the list stays the same list as the one
     // in `clearSensitiveState`, by construction rather than by remembering.
     seedWords.some(Boolean) ||
+    // The pre-cleaning text can be the only holder: a secret of digits and
+    // punctuation cleans to no words at all.
+    preSeedText !== null ||
     // The container this page created is ciphertext, and the lock keeps it.
     // Counting it here re-armed the timer forever after a lock, with nothing
     // left to clear. Anything else in the box, decrypted output included, is
@@ -1751,8 +1764,19 @@ export function useEncryptorState() {
       setSeedMode(seed);
       if (seed) {
         const words = seedWordsFromText(textSecret);
+        const cleaned = words.filter(Boolean).join(' ');
         setSeedWords(words);
-        setTextSecret(words.filter(Boolean).join(' '));
+        setTextSecret(cleaned);
+        // The cleaning is lossy for anything that is not a seed phrase (digits,
+        // punctuation, case, words past 24). Keep what was typed so that
+        // leaving the mode can give it back. A second entry while already
+        // holding one must not replace the original with its own cleaned copy.
+        setPreSeedText((held) => held ?? (cleaned === textSecret ? null : textSecret));
+      } else if (preSeedText !== null) {
+        // Leaving seed mode with the grid unedited (an edit clears this): the
+        // textarea gets back exactly what was typed, not the cleaned words.
+        setTextSecret(preSeedText);
+        setPreSeedText(null);
       }
       // Clear any previous result when the input type changes. The blur and
       // reveal controls on the decrypted output are scoped to text mode, so
@@ -1778,7 +1802,7 @@ export function useEncryptorState() {
       // good: its completion path is now stale and writes nothing.
       setRehearsal((r) => (r.kind === "running" ? { kind: "idle" } : r));
       setWipeAck(false);
-  }, [textSecret, setPending]);
+  }, [textSecret, preSeedText, setPending]);
 
   /**
    * Loading another backup ends one opened and waiting to be saved: the save
@@ -1920,6 +1944,8 @@ export function useEncryptorState() {
   const handleSeedWordsChange = useCallback((words: string[]) => {
     setSeedWords(words);
     setTextSecret(words.filter(Boolean).join(" "));
+    // The cells own the secret from the first edit on.
+    setPreSeedText(null);
     setTextInputRejected(null);
   }, []);
 
@@ -2839,6 +2865,7 @@ export function useEncryptorState() {
             setTextSecret('');
             // The grid's cells hold the same plaintext; sealed means gone.
             setSeedWords((w) => w.map(() => ""));
+            setPreSeedText(null);
         }
 
       } else { // Decrypt — the KEYM container is self-describing, and legacy

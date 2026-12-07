@@ -30,6 +30,15 @@
   dialog.
 
 ### Fixed
+- **Switching to Seed phrase and back no longer changes what you typed.**
+  Entering Seed phrase from Text cleans the text into the grid (letters only,
+  lower case, 24 words at most) and used to leave the cleaned words in the
+  Text box when you clicked Text again, so Encrypt sealed "vault pin safe
+  combo upper" for "Vault PIN 4471, Safe combo 12-34-56 Upper". Text now
+  comes back exactly as typed when you leave Seed phrase without editing the
+  grid. An edit in the grid keeps the grid's words, and what Seed phrase mode
+  seals is still what the grid shows. The kept text is wiped by Wipe now, the
+  lock and a seal like the grid's cells.
 - **An update accepted in one tab no longer reloads a tab holding unsaved
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
