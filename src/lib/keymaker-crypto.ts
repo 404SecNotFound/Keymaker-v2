@@ -416,7 +416,14 @@ export type KeymakerErrorCode =
    */
   | "dependency-unavailable"
   /** The crypto worker died with an operation in flight. Nothing was checked. */
-  | "worker-failed";
+  | "worker-failed"
+  /**
+   * Argon2id could not get the memory the container or the chosen setting
+   * declares. The slot is legal and another device runs it. Reading: what the
+   * person entered could not be fully checked here. Writing: nothing was made.
+   * Never raised for a slot whose parameters were refused.
+   */
+  | "kdf-memory-unavailable";
 
 export class KeymakerError extends Error {
   readonly code: KeymakerErrorCode;
@@ -591,6 +598,142 @@ export function dependencyUnavailable(what: string, cause: unknown): KeymakerErr
     `A part of Keymaker needed for this file, ${what}, could not be loaded${detail}. ` +
       "The file and password were not checked. Reload the page while online and try again."
   );
+}
+
+/**
+ * Did Argon2id fail because memory could not be had?
+ *
+ * hash-wasm throws two different things, and only one of them is this.
+ *
+ *  - It *refuses parameters* with a plain `Error` whose text begins "Memory size
+ *    should be" (`memorySize` missing, or below 8 × `parallelism`), before it
+ *    touches any memory. That is a property of the slot, and a slot like that is
+ *    simply skipped (FORMAT-V2-DESIGN.md §4.4). It is not a `RangeError` and
+ *    its text matches none of the allocation wordings below, so it is not
+ *    claimed here without a rule of its own, and a test holds it to that.
+ *  - When memory *cannot be had*, the failure is a `RangeError`. Measured against
+ *    hash-wasm 4.13.0 on Node 22: `Invalid typed array length: 268436480` when
+ *    the module's memory would not grow to 256 MiB (the view over the grown
+ *    memory is what throws), and `WebAssembly.instantiate(): Out of memory:
+ *    Cannot allocate Wasm memory for new instance` when the address space was
+ *    short. Browsers word these differently and all use `RangeError`.
+ *
+ * A failure that is neither is not claimed: it is an ordinary disqualified slot,
+ * which keeps §6's rule that a refused slot reads like a wrong password.
+ * "Maximum call stack size exceeded" is also a `RangeError` and is not an
+ * allocation failure, which is why it is excluded by name.
+ *
+ * hash-wasm runs Argon2id's lanes on one thread, so the second resource the
+ * Python references classify (a thread that could not be started) cannot arise
+ * here.
+ */
+export function isKdfAllocationFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (/call stack/i.test(error.message)) return false;
+  if (error instanceof RangeError || error.name === "RangeError") return true;
+  // An engine that reports a failed allocation as some other error type still
+  // says so in words. "memory access out of bounds" is a bug, not this.
+  return /out of memory|cannot allocate|failed to allocate|allocation failed/i.test(error.message);
+}
+
+/**
+ * What the Argon2id was for. The same failure needs a different sentence.
+ *
+ *  - `"check"`: opening a container that may have several ways in (a v2 slot
+ *    table), where `memoryKiB` is what the file declares.
+ *  - `"check-one"`: opening a container with a single password (v1), where
+ *    "at least one of its ways in" would describe something that is not there.
+ *  - `"write"`: making one, where it is what the chosen setting asks for and the
+ *    person can change that setting (the main Encrypt tab's Memory control).
+ *  - `"write-fixed"`: making one where the person has no memory setting to lower
+ *    (the Audio tab seals with the defaults), so the advice is to change device.
+ */
+export type KdfMemoryOperation = "check" | "check-one" | "write" | "write-fixed";
+
+/**
+ * FORMAT-V2-DESIGN.md §6.2. The answer for "this device could not give Argon2id
+ * the memory".
+ *
+ * Reading, the message says what was entered could not be *fully* checked here:
+ * "not tested" would be false when another way in ran and rejected it, and
+ * "wrong" or "damaged" would be a verdict nobody reached. Writing, it says that
+ * no backup was made and what to change. `memoryKiB` is a header field when
+ * reading, so naming it discloses nothing the file does not already say.
+ */
+export function kdfMemoryUnavailable(memoryKiB: number, operation: KdfMemoryOperation): KeymakerError {
+  const mib = Math.ceil(memoryKiB / 1024);
+  if (operation === "write-fixed") {
+    return new KeymakerError(
+      "kdf-memory-unavailable",
+      `This device could not provide the ${mib} MiB of memory that sealing the ` +
+        "secret needs, so nothing was sealed. Try another device, such as a " +
+        "computer, or close other tabs and apps and try again."
+    );
+  }
+  if (operation === "check-one") {
+    return new KeymakerError(
+      "kdf-memory-unavailable",
+      `This backup needs about ${mib} MiB of memory to open, and this device ` +
+        "could not provide it, so what you entered could not be fully checked " +
+        "here. That does not mean it is wrong, or that the file is damaged. Try " +
+        "again on a device with more memory, such as a computer, or with other " +
+        "tabs and apps closed."
+    );
+  }
+  if (operation === "write") {
+    return new KeymakerError(
+      "kdf-memory-unavailable",
+      `This device could not provide the ${mib} MiB of memory the chosen setting ` +
+        "needs, so no backup was made. Lower the Memory setting under Advanced, or " +
+        "use another device."
+    );
+  }
+  return new KeymakerError(
+    "kdf-memory-unavailable",
+    `This backup needs about ${mib} MiB of memory for at least one of its ways in, ` +
+      "and this device could not provide it, so what you entered could not be " +
+      "fully checked here. That does not mean it is wrong, or that the file is " +
+      "damaged. Try again on a device with more memory, such as a computer, or " +
+      "with other tabs and apps closed."
+  );
+}
+
+/**
+ * Argon2id for a container's own parameters, with an allocation failure turned
+ * into the typed `kdf-memory-unavailable` error.
+ *
+ * Every Argon2id derivation goes through this, reading and writing, so the v1
+ * path and every v2 slot tell the two kinds of failure apart in one place.
+ * `operation` picks the sentence the error carries. Any other failure is
+ * rethrown as it came: the callers decide what an untyped failure means (v1:
+ * the generic decryption failure; the v2 walk: a disqualified slot).
+ */
+export async function runArgon2id(options: {
+  password: Uint8Array;
+  salt: Uint8Array;
+  timeCost: number;
+  memoryKiB: number;
+  parallelism: number;
+  hashLength: number;
+  operation: KdfMemoryOperation;
+}): Promise<Uint8Array> {
+  const { argon2id } = await loadHashWasm();
+  try {
+    // hash-wasm names: iterations = time_cost, memorySize = memory_kib
+    const hash = await argon2id({
+      password: options.password,
+      salt: options.salt,
+      iterations: options.timeCost,
+      memorySize: options.memoryKiB,
+      parallelism: options.parallelism,
+      hashLength: options.hashLength,
+      outputType: "binary",
+    });
+    return new Uint8Array(hash);
+  } catch (error) {
+    if (isKdfAllocationFailure(error)) throw kdfMemoryUnavailable(options.memoryKiB, options.operation);
+    throw error;
+  }
 }
 
 /**
@@ -775,7 +918,8 @@ function buildBaseMaterial(password: string, keyFileData: ArrayBuffer | null): U
 async function deriveMasterKey(
   baseMaterial: Uint8Array,
   salt: Uint8Array,
-  kdf: KdfParams
+  kdf: KdfParams,
+  operation: KdfMemoryOperation
 ): Promise<Uint8Array> {
   if (kdf.kdf === KdfId.PBKDF2) {
     const baseKey = await crypto.subtle.importKey("raw", baseMaterial as BufferSource, "PBKDF2", false, [
@@ -793,19 +937,16 @@ async function deriveMasterKey(
     );
     return new Uint8Array(bits);
   }
-  const { argon2id } = await loadHashWasm();
   const p = kdf.params;
-  // hash-wasm names: iterations = time_cost, memorySize = memory_kib
-  const hash = await argon2id({
+  return runArgon2id({
     password: baseMaterial,
     salt,
-    iterations: p.timeCost,
-    memorySize: p.memoryKiB,
+    timeCost: p.timeCost,
+    memoryKiB: p.memoryKiB,
     parallelism: p.parallelism,
     hashLength: 32,
-    outputType: "binary",
+    operation,
   });
-  return new Uint8Array(hash);
 }
 
 export interface CipherKeys {
@@ -948,7 +1089,7 @@ export async function encryptData(
 
     try {
       baseMaterial = buildBaseMaterial(password, keyFileBuffer);
-      const master = await deriveMasterKey(baseMaterial, salt, kdf);
+      const master = await deriveMasterKey(baseMaterial, salt, kdf, "write");
       keys = await masterToCipherKeys(master, cipher);
 
       // The settings block IS the header — pass it as AAD.
@@ -983,6 +1124,9 @@ export async function encryptData(
       out.set(ciphertext, header.length);
       return out.buffer;
     } catch (error) {
+      // §6.2, Writing: the device could not run the KDF this setting asks for,
+      // which is the one failure here the person can act on.
+      if (isUserFacingError(error) && error.code === "kdf-memory-unavailable") throw error;
       if (error instanceof Error && /required|too (large|long)|invalid characters|not available/i.test(error.message)) {
         throw error;
       }
@@ -1641,7 +1785,7 @@ export async function decryptData(
     try {
       parsed = parseKeym(fullData);
       baseMaterial = buildBaseMaterial(password, keyFileBuffer);
-      const master = await deriveMasterKey(baseMaterial, parsed.salt, parsed.kdf);
+      const master = await deriveMasterKey(baseMaterial, parsed.salt, parsed.kdf, "check-one");
       keys = await masterToCipherKeys(master, parsed.cipher);
 
       const aad = parsed.settingsBlock as BufferSource;

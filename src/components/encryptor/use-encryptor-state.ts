@@ -46,6 +46,7 @@ import { sha256Hex, verifyChanges, type VerifiedInput } from "@/lib/verify-evide
 import { looksLikePaperPart, describePaperPart, decodePaperPartsAny, splitPaperParts } from "@/lib/keym-v2-paper";
 import { decodeAllQrImage, decodeQrImages, QrDecodeError } from "@/lib/qr-decode";
 import { meetsPasswordPolicy } from "@/lib/password-policy";
+import { rehearsalFailureMessage } from "./rehearsal-message";
 import {
   BookOpen,
   KeyRound,
@@ -3964,15 +3965,18 @@ export function useEncryptorState() {
       // The pasted strips have done their job; the ones above are still there.
       setRehearsalInput("");
       setRehearsalPassword("");
-    } catch {
+    } catch (error) {
       if (isStale()) return;
       setRehearsal({
         kind: "failed",
-        message:
-          `These strips did not open the backup. Check each one against the sheet ` +
-          `— a single wrong character is enough — and that at least ` +
-          `${issuedShares.threshold} of the ${issuedShares.shares.length} are here` +
-          (issuedShares.withPassword ? `, and that the password is the one you set.` : `.`),
+        // The one failure that is about the device and not the strips is let
+        // through as it is; see rehearsalFailureMessage.
+        message: rehearsalFailureMessage(
+          error,
+          issuedShares.threshold,
+          issuedShares.shares.length,
+          issuedShares.withPassword
+        ),
       });
     }
   }, [issuedShares, createdArmor, rehearsalInput, rehearsalPassword]);
