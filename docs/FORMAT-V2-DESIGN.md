@@ -1708,11 +1708,17 @@ properties of the file.
 > the memory the chosen setting needs, and say what can be changed: to lower
 > the memory or the parallelism setting, since the failure may be either (a
 > machine that cannot start the threads fails the same way as one that cannot
-> give the memory), or to use another machine. A writer that offers no such
-> setting (an interface that always seals with fixed parameters) **MUST NOT**
-> tell the person to lower one, and says to use another machine. It **MUST
-> NOT** report that as a generic failure. The secret being stretched is the
-> writer's own, so there is nothing for this report to leak.
+> give the memory), or to use another machine. An implementation whose Argon2id
+> runs on one thread **MAY** name the memory setting alone, because there the
+> parallelism setting does not change what is allocated and lowering it cannot
+> help. The browser is such an implementation: its hash-wasm 4.13.0 sizes one
+> WebAssembly memory as `memory_kib` KiB plus a single 1 KiB block whatever the
+> parallelism is, and computes the lanes one after another on that thread, so it
+> cannot fail for want of threads. A writer that offers no such setting (an
+> interface that always seals with fixed parameters) **MUST NOT** tell the
+> person to lower one, and says to use another machine. It **MUST NOT** report
+> that as a generic failure. The secret being stretched is the writer's own, so
+> there is nothing for this report to leak.
 >
 > **Wording for what is being opened.** "At least one of its ways in" is true
 > only of a container that can have several. A reader of one with a single
