@@ -69,11 +69,11 @@ async function expectWords(page: Page, words: string[], from = 1) {
 }
 
 const SPACES: [string, string][] = [
-  ["no-break space U+00A0", " "],
-  ["em space U+2003", " "],
-  ["narrow no-break space U+202F", " "],
-  ["ideographic space U+3000", "　"],
-  ["zero-width space U+200B", "​"],
+  ["no-break space U+00A0", "\u00A0"],
+  ["em space U+2003", "\u2003"],
+  ["narrow no-break space U+202F", "\u202F"],
+  ["ideographic space U+3000", "\u3000"],
+  ["zero-width space U+200B", "\u200B"],
   ["tab", "\t"],
 ];
 
@@ -124,6 +124,20 @@ test("one word with a comma after it is still one word, in the cell it was paste
   await expect(cell(page, 5)).toHaveValue("");
 });
 
+test("a word pasted onto the end of a partial one extends it, even with a comma after it", async ({ page }) => {
+  // The browser's own paste is what appends: "ove," lands after "ab" in the
+  // cell and the change handler cleans it to "above". If the handler took over
+  // every paste of one or more words, "ove" would be placed as a word and the
+  // cell overwritten, so a single word with no whitespace must be left alone.
+  await cell(page, 1).fill("ab");
+  await page.evaluate((t) => navigator.clipboard.writeText(t), "ove,");
+  await cell(page, 1).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(cell(page, 1)).toHaveValue("above");
+  await expect(cell(page, 2)).toHaveValue("");
+});
+
 test("a digit inside a word does not cut it in two", async ({ page }) => {
   // A transcription slip is one flagged word in its own cell, not two cells
   // and every later word shifted along by one.
@@ -148,4 +162,47 @@ test("words run together with nothing between them are not split, and are visibl
   await expect(status(page)).toHaveAttribute("data-tone", "danger");
   await visible(page.getByPlaceholder("Enter a strong password")).fill("correct-horse-battery-staple-9271!X");
   await expect(visible(page.getByRole("button", { name: /^Encrypt Text$/i }))).toBeDisabled();
+});
+
+test.describe("a very long run of digits", () => {
+  // Numbering is digits closed by a full stop, bracket or colon. A run of
+  // digits that nothing closes used to be re-scanned from every start position
+  // by the splitter: 160k digits took about 9.4 s in Node, and a 200k-digit
+  // paste blocked the page for seconds. The paste is timed inside the page,
+  // from the paste event's capture phase to the first task after it, so the
+  // keyboard round trip and Playwright's own overhead are not in the number.
+  // BOUND_MS sits about 10x above the fixed code (50-60 ms measured) and about
+  // 10x below the quadratic one (5.9-6.3 s measured), on a loaded machine.
+  const DIGITS = 200_000;
+  const BOUND_MS = 600;
+
+  for (const [name, tail, expected] of [
+    ["with nothing after it", "", ""],
+    ["with a letter after it", "a", "a"],
+  ] as const) {
+    test(`pasted ${name} does not stall the page`, async ({ page }) => {
+      await page.evaluate(() => {
+        const w = window as unknown as { __pasteMs?: number };
+        document.addEventListener(
+          "paste",
+          () => {
+            const t0 = performance.now();
+            setTimeout(() => {
+              w.__pasteMs = performance.now() - t0;
+            }, 0);
+          },
+          { capture: true, once: true }
+        );
+      });
+      await pasteInto(page, 1, "1".repeat(DIGITS) + tail);
+      await page.waitForFunction(() => (window as unknown as { __pasteMs?: number }).__pasteMs !== undefined);
+      const ms = await page.evaluate(() => (window as unknown as { __pasteMs: number }).__pasteMs);
+      console.log(`200k-digit paste ${name}: ${ms.toFixed(1)} ms`);
+      expect(ms).toBeLessThan(BOUND_MS);
+      // Whatever the cell took, the digits are not letters and are gone.
+      await cell(page, 1).blur();
+      await expect(cell(page, 1)).toHaveValue(expected);
+      await expect(cell(page, 2)).toHaveValue("");
+    });
+  }
 });

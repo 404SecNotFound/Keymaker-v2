@@ -97,8 +97,13 @@ export function cleanSeedWord(raw: string): string {
  * grid shows it as the word it is not.
  */
 export function splitSeedText(text: string): string[] {
+  // Numbering becomes a space first, in one linear pass. Folding it into the
+  // split pattern as `\d+[.):\]]` made a long run of digits that nothing closes
+  // quadratic: the engine re-scanned the run from every start position. Digits
+  // with no closer are left in place for cleanSeedWord to drop.
   return text
-    .split(/[\s\u200B,;\uFF0C\u3001\uFF1B]+|\d+[.):\]]/)
+    .replace(/\d+([.):\]]?)/g, (m, closer: string) => (closer ? " " : m))
+    .split(/[\s\u200B,;\uFF0C\u3001\uFF1B]+/)
     .map(cleanSeedWord)
     .filter(Boolean);
 }
