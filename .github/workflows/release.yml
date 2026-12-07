@@ -307,11 +307,11 @@ jobs:
       #
       # The `find` line removes empty directories from the copy. The verifier
       # refuses one, and `next build` leaves one under out/_next/ (named for
-      # the build id). The artifact transfer between `build` and this job is
-      # expected to carry files and not empty directories, which is why the
-      # tarball has not held it; this line makes the tarball independent of
-      # that. It runs on the copy, not on `out/`, which the release assets are
-      # also taken from, and it removes no file.
+      # the build id). The tarballs of earlier releases hold no such directory
+      # and pass the reader; why the directory has not reached them is not
+      # established, and this line makes the tarball independent of the answer.
+      # It runs on the copy, not on `out/`, which the release assets are also
+      # taken from, and it removes no file.
       - name: Package
         env:
           TAG: ${{ github.ref_name }}

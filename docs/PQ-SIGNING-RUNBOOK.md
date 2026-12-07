@@ -430,7 +430,11 @@ matches. Use the machine you used in the previous release.
    the tarball to be, and section 11.4 says so. `release.yml` builds the tarball
    with
    `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'
-   --mode=go-w --format=gnu` piped to `gzip -n -9`. Those flags fix the order,
+   --mode=go-w --format=gnu` piped to `gzip -n -9`, after copying `out/` to
+   `keymaker-<tag>` and deleting the empty directories from the copy
+   (`find keymaker-<tag> -type d -empty -delete`; `next build` leaves one under
+   `_next/`, and the verifier refuses a tarball that holds an empty directory,
+   so a hand repack needs the same deletion). Those flags fix the order,
    the owner, the timestamps, the header format and the group and other write
    bits, which `--mode=go-w` clears whatever the runner's umask is. They do not
    fix the execute bits or the group and other read bits, which follow the

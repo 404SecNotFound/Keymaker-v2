@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { runCli } from './check-release-tarball.mjs';
 import {
   MAX_BUNDLE_BYTES,
   MAX_DECOMPRESSED_BYTES,
@@ -310,9 +311,24 @@ console.log('\nThe Package step of release.yml, run as written\n');
   const bash = spawnSync('bash', ['--version'], { encoding: 'utf8' });
   if (gnu.status === 0 && /GNU tar/.test(gnu.stdout) && findOk.status === 0 && bash.status === 0) {
     const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').split('\n');
-    /** The `run:` script of the step `name`, dedented, or null. */
+    // Only the steps of the `sign` job are read. A step of the same name in
+    // another job is not the one that packs the release.
+    const signStart = workflow.findIndex((line) => /^  sign:\s*$/.test(line));
+    const signEndAt = workflow.findIndex((line, i) => i > signStart && /^  [A-Za-z0-9_-]+:\s*$/.test(line));
+    const signEnd = signEndAt < 0 ? workflow.length : signEndAt;
+    check('the sign job was found in release.yml', signStart >= 0 && signEnd > signStart);
+    const stepsNamed = (name) => {
+      const found = [];
+      for (let i = signStart + 1; i < signEnd; i++) if (workflow[i].trim() === `- name: ${name}`) found.push(i);
+      return found;
+    };
+    const stepAt = (name) => {
+      const found = stepsNamed(name);
+      return found.length === 1 ? found[0] : -1;
+    };
+    /** The `run:` script of the step `name` of the sign job, dedented, or null. */
     const stepScript = (name) => {
-      const at = workflow.findIndex((line) => line.trim() === `- name: ${name}`);
+      const at = stepAt(name);
       if (at < 0) return null;
       const run = workflow.findIndex((line, i) => i > at && /^\s+run: \|\s*$/.test(line));
       if (run < 0) return null;
@@ -323,12 +339,52 @@ console.log('\nThe Package step of release.yml, run as written\n');
       }
       return body.join('\n').trimEnd() + '\n';
     };
-    const stepAt = (name) => workflow.findIndex((line) => line.trim() === `- name: ${name}`);
+    /**
+     * What the step is made of besides its script: the keys of the step, and
+     * under `env:` its entries, as trimmed lines. A step is the lines from its
+     * `- name:` to the next line indented no deeper than the dash.
+     */
+    const stepShape = (name) => {
+      const at = stepAt(name);
+      if (at < 0) return null;
+      const dash = workflow[at].indexOf('-');
+      const keyIndent = dash + 2;
+      const keys = [];
+      const env = [];
+      let inEnv = false;
+      for (let i = at + 1; i < workflow.length; i++) {
+        const line = workflow[i];
+        if (line.trim() === '') continue;
+        const indent = line.match(/^\s*/)[0].length;
+        if (indent <= dash) break;
+        if (indent === keyIndent) {
+          const key = /^([A-Za-z_-]+):/.exec(line.trim());
+          keys.push(key === null ? line.trim() : key[1]);
+          inEnv = key !== null && key[1] === 'env';
+        } else if (indent > keyIndent && inEnv) {
+          env.push(line.trim());
+        }
+      }
+      return { keys: keys.sort().join(','), env: env.join(' | ') };
+    };
 
     const PACKAGE = 'Package';
     const READER = 'The packaged archive must pass the tarball reader the verifier uses';
     const packageScript = stepScript(PACKAGE);
     const readerScript = stepScript(READER);
+    check(
+      'the sign job has exactly one Package step and one reader step',
+      stepsNamed(PACKAGE).length === 1 && stepsNamed(READER).length === 1,
+      `${stepsNamed(PACKAGE).length} and ${stepsNamed(READER).length}`
+    );
+    for (const name of [PACKAGE, READER]) {
+      const shape = stepShape(name);
+      check(
+        `the step "${name}" is its env TAG and its run, with no if, continue-on-error, shell or other key`,
+        shape !== null && shape.keys === 'env,run' && shape.env === 'TAG: ${{ github.ref_name }}',
+        JSON.stringify(shape)
+      );
+    }
     check('the Package step was found in release.yml', packageScript !== null && packageScript.includes('tar --sort=name'));
     check('and the reader step was found, after it', readerScript !== null && stepAt(READER) > stepAt(PACKAGE) && stepAt(PACKAGE) > 0, 'missing or out of order');
     check(
@@ -403,6 +459,38 @@ console.log('\nThe Package step of release.yml, run as written\n');
       );
       check('the step leaves out/ as it was, empty directories included', countEmpty(kept) >= 2);
 
+      // The step compared with the one before it, and not only with itself: the
+      // Package step as it stood before the find line, pinned here, run on the
+      // tree whose empty directories were already dropped. A change to the
+      // step that alters the bytes of a release, whatever it is, shows here.
+      const PREVIOUS =
+        'set -euo pipefail\ncp -r out "keymaker-$TAG"\n' +
+        'tar --sort=name --owner=0 --group=0 --numeric-owner \\\n' +
+        "    --mtime='UTC 1970-01-01' --mode=go-w --format=gnu \\\n" +
+        '    -cf - "keymaker-$TAG" | gzip -n -9 > "keymaker-$TAG.tar.gz"\n';
+      const previous = makeOut('previous', false);
+      const ranPrevious = runStep(PREVIOUS, previous);
+      check('the previous Package step, pinned in this test, runs on the tree without empty directories', ranPrevious.status === 0, ranPrevious.stderr);
+      check(
+        'and the step as written gives that same tarball from the tree with them',
+        sha256(tarballOf(kept)) === sha256(tarballOf(previous)),
+        `${sha256(tarballOf(kept))} against ${sha256(tarballOf(previous))}`
+      );
+      const members = spawnSync('tar', ['-tzf', `${ROOT}.tar.gz`], { cwd: kept, encoding: 'utf8' })
+        .stdout.split('\n')
+        .filter((name) => name !== '' && !name.endsWith('/'))
+        .map((name) => name.slice(ROOT.length + 1))
+        .sort();
+      const filesOfOut = spawnSync('find', ['out', '-type', 'f', '-printf', '%P\\n'], { cwd: kept, encoding: 'utf8' })
+        .stdout.split('\n')
+        .filter(Boolean)
+        .sort();
+      check(
+        'and the tarball holds every regular file of out/ and nothing else (the empty .nojekyll and the bundle included)',
+        filesOfOut.length > 0 && filesOfOut.includes('.nojekyll') && members.join('\n') === filesOfOut.join('\n'),
+        `${members.length} members against ${filesOfOut.length} files`
+      );
+
       // The negative control: the step without the line.
       const ranControl = runStep(unfixed, control);
       check('the Package step without the find line still runs on the tree with empty directories', ranControl.status === 0, ranControl.stderr);
@@ -467,6 +555,60 @@ console.log('\nThe command line the workflow runs\n');
     check('a bundle that is not the packed one exits 1', swapped.status === 1 && swapped.stderr.includes('is not the given Sigstore bundle'), swapped.stderr);
     const wrongTag = run('--tag', 'v1.0.0', '--tarball', goodPath, '--manifest', manifestPath);
     check('a tag that does not name the top directory exits 1', wrongTag.status === 1 && wrongTag.stderr.includes('outside the top directory'), wrongTag.stderr);
+    // The tag is the one the verifier accepts, and an option is given once.
+    for (const tag of ['v2.4.0-rc.1', 'v01.0.0', '2.4.0', 'v2.4', 'v2.4.0+build', ' v2.4.0']) {
+      const result = run('--tag', tag, '--tarball', goodPath, '--manifest', manifestPath);
+      check(
+        `the tag ${JSON.stringify(tag)} is a usage error naming the rule (exit 2), as the verifier would refuse it`,
+        result.status === 2 && result.stderr.includes('--tag must be vX.Y.Z'),
+        `${result.status}: ${result.stderr}`
+      );
+    }
+    for (const [name, args] of [
+      ['--tag', ['--tag', TAG, '--tag', TAG, '--tarball', goodPath, '--manifest', manifestPath]],
+      ['--tarball', ['--tag', TAG, '--tarball', goodPath, '--tarball', goodPath, '--manifest', manifestPath]],
+      ['--manifest', ['--tag', TAG, '--tarball', goodPath, '--manifest', manifestPath, '--manifest', manifestPath]],
+      ['--sigstore-bundle', ['--tag', TAG, '--tarball', goodPath, '--manifest', manifestPath, '--sigstore-bundle', bundlePath, '--sigstore-bundle', bundlePath]],
+    ]) {
+      const result = run(...args);
+      check(
+        `${name} given twice, even with the same value, is a usage error (exit 2)`,
+        result.status === 2 && result.stderr.includes(`${name} given more than once`),
+        `${result.status}: ${result.stderr}`
+      );
+    }
+    // A failure of the checker itself is not a verdict on the tarball, and not a stack trace.
+    {
+      const lines = [];
+      const status = ran(() =>
+        runCli(['--tag', TAG, '--tarball', goodPath, '--manifest', manifestPath], {
+          check: () => {
+            throw new TypeError('the reader fell over');
+          },
+          out: (line) => lines.push(`out ${line}`),
+          err: (line) => lines.push(`err ${line}`),
+        })
+      );
+      check(
+        'an error that is not a TarballError exits 2 with a one-line message and no stack',
+        status === 2 &&
+          lines.length === 1 &&
+          lines[0].startsWith('err check-release-tarball: internal error, the tarball was not checked: the reader fell over') &&
+          !lines[0].includes('\n') &&
+          !lines[0].includes(' at '),
+        `${String(status)}: ${JSON.stringify(lines)}`
+      );
+      const refused = ran(() =>
+        runCli(['--tag', TAG, '--tarball', goodPath, '--manifest', manifestPath], {
+          check: () => {
+            throw new TarballError('the reader refused');
+          },
+          out: () => {},
+          err: (line) => lines.push(`err ${line}`),
+        })
+      );
+      check('and a TarballError is still exit 1, so the two are told apart', refused === 1);
+    }
     for (const [name, args] of [
       ['no arguments', []],
       ['no tag', ['--tarball', goodPath, '--manifest', manifestPath]],
