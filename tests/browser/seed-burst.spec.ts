@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { visible } from "./helpers";
+import { visible, useTextMode, encryptText, STRONG_PASSWORD } from "./helpers";
 
 /**
  * A keystroke the browser delivered must reach the cell, however fast the
@@ -24,6 +24,9 @@ import { visible } from "./helpers";
  * what it proves is that no keystroke leaves work queued, so the count has
  * nothing to climb on, whatever the typing speed and whatever the device.
  *
+ * The Decrypt tab's text box failed the same way by a different write, and has
+ * its own test below.
+ *
  * The words are the first 24 of the list in order, which is not a phrase and
  * has nothing to do with a wallet. Each is typed in full, so what is checked
  * is that every letter arrived, not how completion treats a fragment.
@@ -44,6 +47,92 @@ async function enterSeedMode(page: Page) {
   await expect(page.getByTestId("seed-grid-status")).not.toContainText("Loading the word list");
 }
 
+/**
+ * What a burst came back with. `verified` is how many keystrokes had their
+ * result compared against what the box should hold; `lost` is every one where
+ * it held something else, with what it held.
+ */
+type Burst = {
+  verified: number;
+  lost: { at: number; expected: string; got: string }[];
+  rejections: string[];
+};
+
+/**
+ * Send keystrokes into whichever box has focus, all from one task, and check
+ * the box after each one.
+ *
+ * Checking afterwards is not enough. A lost letter in a word of five or more
+ * is not necessarily visible at the end, because Space completes a word from
+ * its first letters, and the final value of a box can look right when a
+ * keystroke on the way to it was dropped. So the value is compared as it goes.
+ *
+ * `unhandledrejection` is collected here, inside the page, because a handler
+ * that is async turns a throw into a rejected promise, and neither Playwright's
+ * pageerror nor its console events see one. The Decrypt tab's text box is such
+ * a handler: it lost characters with nothing reported by either.
+ *
+ * The rejection event fires after the task that caused it ends, so the page
+ * waits a moment before reporting.
+ */
+async function burst(
+  page: Page,
+  keys: { text: string; then?: "space" }[]
+): Promise<Burst> {
+  return page.evaluate(async (items) => {
+    const rejections: string[] = [];
+    const onRejection = (e: PromiseRejectionEvent) => {
+      rejections.push(String(e.reason && (e.reason.message ?? e.reason)));
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+
+    // The setter on the prototype, not the element: React keeps its own on the
+    // element to notice a change, and a script that went through it would be
+    // read as no change at all. This is what the browser itself does.
+    const setters = {
+      INPUT: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!,
+      TEXTAREA: Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!,
+    } as const;
+
+    const lost: Burst["lost"] = [];
+    let verified = 0;
+    let at = 0;
+    for (const item of items) {
+      let expected = (document.activeElement as HTMLInputElement | null)?.value ?? "";
+      for (const letter of item.text) {
+        const el = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+        if (!el || !(el.tagName in setters)) {
+          lost.push({ at, expected: `a focused box for ${JSON.stringify(letter)}`, got: String(el?.tagName) });
+          at++;
+          continue;
+        }
+        expected += letter;
+        setters[el.tagName as keyof typeof setters].call(el, el.value + letter);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        verified++;
+        // React puts the old value back when the handler throws, so this is
+        // where a dropped keystroke shows, straight after it.
+        if (el.value !== expected) {
+          lost.push({ at, expected, got: el.value });
+          expected = el.value;
+        }
+        at++;
+      }
+      if (item.then === "space") {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })
+        );
+        verified++;
+        at++;
+      }
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    window.removeEventListener("unhandledrejection", onRejection);
+    return { verified, lost, rejections };
+  }, keys);
+}
+
 test("every keystroke of a 24-word phrase sent with no idle time between them is applied", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -52,32 +141,87 @@ test("every keystroke of a 24-word phrase sent with no idle time between them is
   await page.getByRole("button", { name: "24", exact: true }).click();
   await cell(page, 1).click();
 
-  const keystrokes = await page.evaluate((words) => {
-    // The setter on the prototype, not the element: React keeps its own on the
-    // element to notice a change, and a script that went through it would be
-    // read as no change at all. This is what the browser itself does.
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    let sent = 0;
-    for (const word of words) {
-      for (const letter of word) {
-        const el = document.activeElement as HTMLInputElement;
-        set.call(el, el.value + letter);
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        sent++;
-      }
-      document.activeElement!.dispatchEvent(
-        new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })
-      );
-      sent++;
-    }
-    return sent;
-  }, WORDS);
+  const result = await burst(
+    page,
+    WORDS.map((text) => ({ text, then: "space" as const }))
+  );
 
-  // Well past the 50 React allows, or the test is not testing what it says.
-  expect(keystrokes).toBeGreaterThan(100);
+  // Every letter and every Space was sent and looked at: if the loop stopped
+  // short, or skipped a box, this is the number that says so.
+  expect(result.verified, "keystrokes sent and checked").toBe(
+    WORDS.reduce((n, w) => n + w.length + 1, 0)
+  );
+  expect.soft(result.lost, "a box held something other than what had been typed into it").toEqual([]);
+  expect.soft(result.rejections, "nothing thrown from inside an async handler").toEqual([]);
   expect.soft(errors, "no error thrown from inside a keystroke").toEqual([]);
   for (const [i, word] of WORDS.entries()) {
     // Everything was applied in one task, so there is nothing to wait for.
     await expect.soft(cell(page, i + 1), `word ${i + 1}`).toHaveValue(word, { timeout: 1_000 });
   }
+});
+
+/**
+ * The Decrypt tab's text box, which is not the grid and failed the same way.
+ *
+ * Its effect that reads the pasted container's header cleared the result at
+ * its end, before any await, so for any text that is not a container it wrote
+ * null over null on every keystroke, and each write left a re-render queued.
+ * Its change handler is async, so the 51st throw was a rejected promise and
+ * not an error event, and the letter was lost with nothing in the console.
+ *
+ * Three hundred characters is above the 50 React allows by a wide margin, and
+ * they are not a container, which is the case that wrote null over null.
+ */
+const NOT_A_CONTAINER = (
+  WORDS.join(" ") + " " + WORDS.slice().reverse().join(" ") + " " + WORDS.join(" ")
+).slice(0, 300);
+
+test("every character of a 300-character paste-speed burst into the Decrypt box is applied", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+
+  await page.goto("/");
+  await visible(page.getByRole("tab", { name: "Decrypt" })).click();
+  await useTextMode(page);
+  const field = visible(page.getByPlaceholder("Enter text to decrypt"));
+  await field.click();
+
+  expect(NOT_A_CONTAINER).toHaveLength(300);
+  const result = await burst(page, [{ text: NOT_A_CONTAINER }]);
+
+  expect(result.verified, "keystrokes sent and checked").toBe(300);
+  expect.soft(result.lost, "the box held something other than what had been typed into it").toEqual([]);
+  expect.soft(result.rejections, "nothing thrown from inside an async handler").toEqual([]);
+  expect.soft(errors, "no error thrown from inside a keystroke").toEqual([]);
+  await expect.soft(field).toHaveValue(NOT_A_CONTAINER, { timeout: 1_000 });
+});
+
+/**
+ * Not writing null over null must not leave a real result behind. Loading a
+ * container fills the pane; replacing it with text that is not one has to
+ * empty it again, which is the one write the fix above still makes.
+ */
+test("the container pane empties again when the Decrypt box stops holding a container", async ({ page }) => {
+  await page.goto("/");
+  await useTextMode(page);
+  const armored = await encryptText(page, "abandon ability able about", STRONG_PASSWORD);
+
+  await visible(page.getByRole("tab", { name: "Decrypt" })).click();
+  await useTextMode(page);
+  const field = visible(page.getByPlaceholder("Enter text to decrypt"));
+  const rows = page.getByTestId("inspector-slot-row");
+
+  await field.fill(armored);
+  const map = page.getByTestId("inspector-byte-map");
+  await expect(rows).toHaveCount(1);
+  await expect(map).toHaveCount(1);
+
+  await field.fill("this is not a container");
+  await expect(rows).toHaveCount(0);
+  await expect(map).toHaveCount(0);
+
+  // And it fills again, so the guard is not stuck on "already empty".
+  await field.fill(armored);
+  await expect(rows).toHaveCount(1);
+  await expect(map).toHaveCount(1);
 });
