@@ -41,13 +41,20 @@
  *  9. **The rehearsal** lets that one failure through in the crypto core's own
  *     words and keeps its "check the strips" text for every other.
  * 10. **The Audio tab** has no Memory setting, so it says the same failure
- *     without "lower the Memory setting under Advanced"; every other failure
- *     keeps the tab's own text.
+ *     without "lower the Memory setting under Advanced". The whole choice of
+ *     text lives in one pure helper that returns the final message for every
+ *     case (a carrier problem, the lack of memory, any other typed error, and
+ *     anything else), is tested with the real typed error, and is checked to
+ *     answer the lack of memory before any typed error is shown as it is.
  * 11. **A v1 container has one password**, so its sentence does not speak of
  *     "ways in"; the v2 one still does.
- * 12. **PBKDF2 stays out of the class on v2 even when it is given a typed memory
- *     error**, so the reader's own Argon2id-only gate is what is held, not only
- *     the classifier.
+ * 12. **PBKDF2 contributes no memory on v2, even when it raises the typed error
+ *     itself.** The file is still not reported as a lack of memory for a slot
+ *     that declares none, and a PBKDF2 slot ahead of an Argon2id slot that
+ *     cannot allocate does not hide that report: the Argon2id slot's own MiB is
+ *     named. What this holds is the number the reader takes from a slot (zero
+ *     for PBKDF2, never a non-number), not the classifier, which cannot be
+ *     reached alone on v2 because that number guards it.
  *
  * The allocator cannot be made to fail on demand, so hash-wasm's `argon2id` is
  * wrapped by a shim, and wrapped the way the library behaves: it checks the
@@ -120,7 +127,8 @@ await esbuild.build({
         encryptContainer, encryptContainerWithSlots, encryptContainerWithSharesRequired, encryptContainerToSink,
       } from "./keymaker-crypto";
       export { rehearsalFailureMessage } from "../components/encryptor/rehearsal-message";
-      export { audioPackFailureMessage } from "../components/audio-pack-message";
+      export { audioPackFailureMessage, AUDIO_PACK_GENERIC_MESSAGE } from "../components/audio-pack-message";
+      export { AudioStegoError } from "./audio-stego";
       export { kdfMemoryUnavailable, DEFAULT_ARGON2ID } from "./keymaker-crypto";
       export {
         encryptKeym2WithSlots, decryptKeym2, keym2SlotTableOffset, keym2SlotLen, keym2SlotCountOffset,
@@ -436,6 +444,34 @@ ok(Object.values(ALLOCATION_FAILURES).every((make) => m.isKdfAllocationFailure(m
        "precedence: the same damaged container, but the secret reaches only the slot that cannot run: still a lack of memory",
        String(nothingUnwrapped.error?.message ?? "opened"));
   });
+
+  // A PBKDF2 slot that raises the typed error itself, ahead of an Argon2id slot that cannot
+  // allocate. The PBKDF2 slot declares no memory, so it must add none: a non-number taken from
+  // it would win Math.max silently and the Argon2id slot's lack of memory would go unreported.
+  {
+    const subtle = globalThis.crypto.subtle;
+    const realDeriveBits = subtle.deriveBits.bind(subtle);
+    Object.defineProperty(subtle, "deriveBits", {
+      configurable: true,
+      value: (algorithm, ...rest) => {
+        if (algorithm?.name === "PBKDF2") throw m.kdfMemoryUnavailable(1024, "check");
+        return realDeriveBits(algorithm, ...rest);
+      },
+    });
+    try {
+      await withFault(KIND, async () => {
+        const after = await attempt(() => m.decryptKeym2(mixedBad, PASSWORD, null));
+        ok(isMemoryError(after, 32) && !/about 1 MiB/.test(after.error.message),
+           "a PBKDF2 slot that raises the typed error, then an Argon2id slot that cannot allocate: the Argon2id slot's own 32 MiB is reported",
+           String(after.error?.message ?? "opened"));
+        const damaged = await attempt(() => m.decryptKeym2(mixed, PASSWORD, null));
+        ok(isMemoryError(damaged, 32),
+           "...and the same for the intact container, where the PBKDF2 slot cannot open it either", String(damaged.error?.message ?? "opened"));
+      });
+    } finally {
+      delete subtle.deriveBits;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -569,25 +605,38 @@ await withFault(ALLOCATION_FAILURES["RangeError: Invalid typed array length"], a
      !/fully checked|not tested|ways in|no backup was made/.test(said),
      "...and does not send the person to a Memory setting the tab does not have", String(said));
   ok(said !== failure.error.message, "...which differs from the main tab's writing sentence", String(said));
-  ok(m.audioPackFailureMessage(new Error("Encryption failed."), AUDIO_KIB) === null &&
-     m.audioPackFailureMessage(new m.KeymakerError("invalid-input", "another typed message"), AUDIO_KIB) === null &&
-     m.audioPackFailureMessage(undefined, AUDIO_KIB) === null,
-     "every other failure is left to the Audio tab's own text");
+  // The helper decides the whole message now, so each case is held to the final text.
+  ok(said === m.kdfMemoryUnavailable(AUDIO_KIB, "write-fixed").message,
+     "the real typed failure gets exactly the fixed-setting sentence, not the core's own text", String(said));
+  ok(m.audioPackFailureMessage(new m.AudioStegoError("This audio file is too short."), AUDIO_KIB) === "This audio file is too short.",
+     "a carrier problem keeps its own text");
+  ok(m.audioPackFailureMessage(new m.KeymakerError("invalid-input", "another typed message"), AUDIO_KIB) === "another typed message",
+     "any other typed error is shown as it is");
+  ok(m.audioPackFailureMessage(new Error("Encryption failed."), AUDIO_KIB) === m.AUDIO_PACK_GENERIC_MESSAGE &&
+     m.audioPackFailureMessage(undefined, AUDIO_KIB) === m.AUDIO_PACK_GENERIC_MESSAGE &&
+     m.audioPackFailureMessage("a string", AUDIO_KIB) === m.AUDIO_PACK_GENERIC_MESSAGE,
+     "anything else is the generic line");
+  // The order is the point: a typed error is "user facing" too, and showing it as it is would put
+  // the core's "Lower the Memory setting under Advanced" back in front of a tab with no such setting.
+  ok(!/Memory setting|Advanced/.test(m.audioPackFailureMessage(failure.error, AUDIO_KIB)),
+     "...and the typed lack of memory is answered before any typed error is shown as it is");
   // The main tab keeps its advice: the sentence above is the Audio tab's alone.
   ok(isWriteMemoryError(failure, 19) && /Lower the Memory setting under Advanced/.test(failure.error.message),
      "the main tab's writing sentence still points at the Memory setting under Advanced", failure.error.message);
 }
 
-// The tab's catch has to use it: the helper above is only half of the fix. The component
-// cannot be loaded here (it is a client component), so this reads its source, which is
-// weaker than running it and is said to be.
+// The tab's catch has to do nothing but display it: the choice is made in the helper above, and
+// a catch that tested the error itself first would bring the wrong advice back. The component
+// cannot be loaded here (it is a client component), so this reads its source, which is weaker than
+// running it and is said to be.
 {
   const tab = readFileSync(join(HERE, "..", "src", "components", "audio-stego-tool.tsx"), "utf8");
   const at = tab.indexOf('title: "Could not pack the secret"');
-  const catchBlock = tab.slice(at - 700, at);
+  const catchBlock = tab.slice(tab.lastIndexOf("} catch (e) {", at), at);
   ok(/from "@\/components\/audio-pack-message"/.test(tab) &&
-     /audioPackFailureMessage\(e, OPTIONS\.kdf\.params\.memoryKiB\)/.test(catchBlock),
-     "the Audio tab's pack catch asks the helper, with the memory it seals with (source check)");
+     /const description = audioPackFailureMessage\(e, OPTIONS\.kdf\.params\.memoryKiB\);/.test(catchBlock) &&
+     !/isUserFacingError|\be\.message|instanceof/.test(catchBlock),
+     "the Audio tab's pack catch only displays what the helper returns, with the memory it seals with (source check)");
 }
 
 // ---------------------------------------------------------------------------

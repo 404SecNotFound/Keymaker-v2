@@ -15,8 +15,11 @@ import { visible, useTextMode, selectCrypto, encryptText, STRONG_PASSWORD } from
  *
  * The flag is applied by launching Chromium inside the test, as camera-scan.spec.ts
  * does, never as a file-level `test.use`: that would hand a Chromium switch to
- * Firefox and WebKit before the skip below could run. The skip is file-level in the
- * form a11y.spec.ts uses, so those two projects never reach a launch at all.
+ * Firefox and WebKit launch options for every test in the file. The skip is a
+ * `test.describe`-level callback, in the form a11y.spec.ts uses. It is decided
+ * from `browserName`, a worker fixture, before any test body or `page` fixture
+ * runs and before this file launches anything, so no browser is started for
+ * Firefox or WebKit.
  *
  *  - Writing: a backup made at 256 MiB says that no backup was made and to lower
  *    the Memory setting, not "Processing failed", and the Result box stays empty;

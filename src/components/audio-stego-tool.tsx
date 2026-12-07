@@ -328,13 +328,10 @@ export function AudioStegoTool() {
           "Downloaded as a WAV. It plays normally. Open it here with Unpack from audio, or without this site with keym2.py from the recovery kit.",
       });
     } catch (e) {
-      // The Audio tab has no Memory setting, so the core's "lower the setting" advice
-      // would be false here; say it for a fixed setting.
-      const description =
-        e instanceof AudioStegoError
-          ? e.message
-          : (audioPackFailureMessage(e, OPTIONS.kdf.params.memoryKiB) ??
-            (isUserFacingError(e) ? e.message : "Something went wrong sealing the secret into the audio."));
+      // Which text to show is decided in audio-pack-message.ts, where a test reaches it:
+      // the Audio tab has no Memory setting, so the core's "lower the setting" advice
+      // would be false here.
+      const description = audioPackFailureMessage(e, OPTIONS.kdf.params.memoryKiB);
       toast({ title: "Could not pack the secret", description, variant: "destructive" });
     } finally {
       setBusy(false);

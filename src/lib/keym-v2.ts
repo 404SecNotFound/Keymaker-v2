@@ -1515,9 +1515,7 @@ async function* unwrapCandidates(
       // wrong password.
       if (isUserFacingError(error)) {
         if (error.code !== "kdf-memory-unavailable") throw error;
-        if (slot.kdf.kdf === KdfId.ARGON2ID) {
-          memoryShortKiB = Math.max(memoryShortKiB, slot.kdf.params.memoryKiB);
-        }
+        memoryShortKiB = Math.max(memoryShortKiB, declaredMemoryKiB(slot));
       }
       continue;
     }
@@ -1564,6 +1562,20 @@ async function* unwrapCandidates(
   // slot's declared memory, this device and which slots were attempted, never on
   // the value of the secret.
   if (memoryShortKiB > 0 && !unwrapped) throw kdfMemoryUnavailable(memoryShortKiB, "check");
+}
+
+/**
+ * What a slot declares to need for Argon2id, as a number that is safe to compare.
+ *
+ * Zero for a slot that declares no memory (PBKDF2, HKDF) and for anything that
+ * is not a positive finite number. A non-number must never reach `Math.max`:
+ * `NaN` wins every comparison silently, and the walk would then fail to report
+ * a real lack of memory on a *later* Argon2id slot (§6.2).
+ */
+function declaredMemoryKiB(slot: Keym2Slot): number {
+  if (slot.kdf.kdf !== KdfId.ARGON2ID) return 0;
+  const kib = slot.kdf.params.memoryKiB;
+  return Number.isFinite(kib) && kib > 0 ? kib : 0;
 }
 
 /**
