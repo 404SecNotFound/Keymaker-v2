@@ -81,6 +81,29 @@ export function cleanSeedWord(raw: string): string {
 }
 
 /**
+ * Pasted text as candidate words, in order.
+ *
+ * A word ends at whitespace of any kind, at a comma or semicolon, at a
+ * zero-width space (which `\s` does not cover), and at list numbering: digits
+ * closed by a full stop, bracket or colon, so "1.abandon2.ability" reads as
+ * two words with nothing but the numbering between them. A bare digit inside
+ * a token is not a boundary, because a slip like "abi1ity" should stay one
+ * flagged word in one cell rather than become two and shift every word after
+ * it along.
+ *
+ * What it does not do is cut a run of letters. "abandonability" has no
+ * separator to cut at, and a program choosing where to cut it could produce a
+ * different phrase that is also valid; it comes back as one token, and the
+ * grid shows it as the word it is not.
+ */
+export function splitSeedText(text: string): string[] {
+  return text
+    .split(/[\s\u200B,;\uFF0C\u3001\uFF1B]+|\d+[.):\]]/)
+    .map(cleanSeedWord)
+    .filter(Boolean);
+}
+
+/**
  * Free text as grid words: split on whitespace, cleaned, sized to a valid
  * length. Numbering ("1." / "7)") falls away with the other non-letters, so a
  * phrase copied from a numbered list lands in the right cells.
@@ -306,9 +329,14 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
 
   const handlePaste = (i: number, e: ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text");
-    if (!/\s/.test(text.trim())) return;
+    const parts = splitSeedText(text);
+    // One word and no whitespace is the browser's to paste: it lands in this
+    // cell and the change handler cleans it, which is what a lone "absent,"
+    // wants. Anything with more than one word, or with whitespace to act on,
+    // is placed here. Gating on whitespace alone left commas and numbering to
+    // the browser, which glued every word into the one cell.
+    if (parts.length < 2 && !/\s/.test(text.trim())) return;
     e.preventDefault();
-    const parts = text.split(/\s+/).map(cleanSeedWord).filter(Boolean);
     if (parts.length > 0) distribute(i, parts);
   };
 
