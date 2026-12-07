@@ -186,7 +186,6 @@ import math
 import os
 import re
 import secrets
-import signal
 import stat
 import struct
 import sys
@@ -6595,15 +6594,19 @@ def _selftest() -> int:
         else:
             print("  skip the swapped-directory write (no dir_fd support here)")
 
-        # --- SIGTERM and SIGHUP unwind and clean up ---------------------------
-        # A real signal to a real process, sent while the temporary file exists
-        # and holds the whole output but the rename has not happened: the
-        # process is stopped in fsync by a small wrapper that then runs this
-        # file as the program, handlers and exit path included.
-        if os.name == "posix" and hasattr(_signal, "SIGHUP"):
-            _wrapper_dir = _s7_dir("sig-wrapper")
-            _wrapper = os.path.join(_wrapper_dir, "stall.py")
-            with open(_wrapper, "w") as fh:
+        # --- a killed process leaves the target alone; one Ctrl-C cleans up ------
+        # There are no signal handlers. SIGTERM ends the process at once, as it
+        # always did, so a temporary file may be left behind. What has to hold
+        # is that the existing target is byte-identical, that nothing is
+        # printed, that whatever is left is a 0600 `.keym-<12 hex>.tmp`, and
+        # that a single Ctrl-C removes the temporary file. Real processes, run
+        # through small wrappers that then run this file as the program.
+        if os.name == "posix" and hasattr(_signal, "SIGTERM"):
+            _wrapper_dir = _s7_dir("kill-wrapper")
+            _stall = os.path.join(_wrapper_dir, "stall.py")
+            with open(_stall, "w") as fh:
+                # Stops in fsync, when the temporary file holds the whole
+                # output and the rename has not happened.
                 fh.write(
                     "import os, runpy, sys, time\n"
                     "marker, script = sys.argv[1], sys.argv[2]\n"
@@ -6617,285 +6620,85 @@ def _selftest() -> int:
                     "os.fsync = stall\n"
                     "sys.argv = [script] + sys.argv[3:]\n"
                     "runpy.run_path(script, run_name='__main__')\n")
-            def _default_signals():
-                # A suite run under `nohup` has SIGHUP ignored, and a child
-                # inherits that, so the handlers would never be installed.
-                for _s in (_signal.SIGTERM, _signal.SIGHUP):
-                    _signal.signal(_s, _signal.SIG_DFL)
-
-            for _sig in (_signal.SIGTERM, _signal.SIGHUP):
-                _sub = _s7_dir(f"sig-{_sig.name}", **{"in.dat": _s7_ct})
-                _tgt = os.path.join(_sub, "out.dat")
-                with open(_tgt, "wb") as fh:
-                    fh.write(b"the file that must survive" * 20)
-                _snap = _s7_snapshot(_tgt)
-                _listing = _s7_ls(_sub)
-                _marker = os.path.join(_wrapper_dir, f"stalled-{_sig.name}")
-                _p = _subprocess.Popen(
-                    [sys.executable, _wrapper, _marker, _s7_self, "decrypt",
-                     "--password", pw, "--in", os.path.join(_sub, "in.dat"), "--out", _tgt],
-                    stdin=_subprocess.DEVNULL, stdout=_subprocess.PIPE,
-                    stderr=_subprocess.PIPE, preexec_fn=_default_signals)
-                _t0 = _time.monotonic()
-                while (not os.path.exists(_marker) and _p.poll() is None
-                       and _time.monotonic() - _t0 < 120):
-                    _time.sleep(0.02)
-                _mid = _s7_ls(_sub)
-                _temp_existed = any(n.endswith(".tmp") for n in _mid)
-                if _p.poll() is None:
-                    _p.send_signal(_sig)
-                try:
-                    _p.wait(timeout=60)
-                except _subprocess.TimeoutExpired:
-                    _p.kill()
-                    _p.wait()
-                _so, _se = _p.communicate()
-                check(f"{_sig.name} while the temporary file exists leaves the target "
-                      f"as it was, removes the temporary file and ends by the signal",
-                      _temp_existed and _p.returncode == -_sig
-                      and _s7_snapshot(_tgt) == _snap and _s7_ls(_sub) == _listing
-                      and _so == b"")
-
-            # A signal the process was started ignoring stays ignored. `nohup`
-            # starts a command with SIGHUP ignored so that closing the terminal
-            # does not end it; a handler that exited would defeat that. The
-            # signal is sent mid-run, while the temporary file exists, and the
-            # run must go on to finish, exit 0 and leave the complete output.
-            _go_wrapper = os.path.join(_wrapper_dir, "stall_go.py")
-            with open(_go_wrapper, "w") as fh:
-                fh.write(
-                    "import os, runpy, sys, time\n"
-                    "marker, go, script = sys.argv[1:4]\n"
-                    "real, fired = os.fsync, []\n"
-                    "def stall(fd):\n"
-                    "    if not fired:\n"
-                    "        fired.append(1)\n"
-                    "        open(marker, 'w').close()\n"
-                    "        t0 = time.monotonic()\n"
-                    "        while not os.path.exists(go) and time.monotonic() - t0 < 120:\n"
-                    "            time.sleep(0.02)\n"
-                    "    return real(fd)\n"
-                    "os.fsync = stall\n"
-                    "sys.argv = [script] + sys.argv[4:]\n"
-                    "runpy.run_path(script, run_name='__main__')\n")
-            for _sig in (_signal.SIGHUP, _signal.SIGTERM):
-                _sub = _s7_dir(f"ign-{_sig.name}", **{"in.dat": _s7_ct})
-                _tgt = os.path.join(_sub, "out.dat")
-                _marker = os.path.join(_wrapper_dir, f"ign-stalled-{_sig.name}")
-                _go = os.path.join(_wrapper_dir, f"ign-go-{_sig.name}")
-
-                def _start_ignoring(_s=_sig):
-                    _signal.signal(_s, _signal.SIG_IGN)
-
-                _p = _subprocess.Popen(
-                    [sys.executable, _go_wrapper, _marker, _go, _s7_self, "decrypt",
-                     "--password", pw, "--in", os.path.join(_sub, "in.dat"), "--out", _tgt],
-                    stdin=_subprocess.DEVNULL, stdout=_subprocess.PIPE,
-                    stderr=_subprocess.PIPE, preexec_fn=_start_ignoring)
-                _t0 = _time.monotonic()
-                while (not os.path.exists(_marker) and _p.poll() is None
-                       and _time.monotonic() - _t0 < 120):
-                    _time.sleep(0.02)
-                _temp_existed = any(n.endswith(".tmp") for n in _s7_ls(_sub))
-                if _p.poll() is None:
-                    _p.send_signal(_sig)
-                    _time.sleep(0.3)
-                _alive = _p.poll() is None
-                open(_go, "w").close()
-                try:
-                    _p.wait(timeout=60)
-                except _subprocess.TimeoutExpired:
-                    _p.kill()
-                    _p.wait()
-                _so, _se = _p.communicate()
-                check(f"{_sig.name} sent to a process that was started ignoring it is "
-                      f"ignored: it finishes, exits 0 and the output is complete",
-                      _temp_existed and _alive and _p.returncode == 0
-                      and open(_tgt, "rb").read() == _s7_plain
-                      and _s7_ls(_sub) == ["in.dat", "out.dat"])
-
-            _saved_handlers = {_s: _signal.getsignal(_s)
-                               for _s in (_signal.SIGTERM, _signal.SIGHUP)}
-            try:
-                _signal.signal(_signal.SIGHUP, _signal.SIG_IGN)
-                _signal.signal(_signal.SIGTERM, _signal.SIG_DFL)
-                _install_termination_handlers()
-                _kept_ignored = _signal.getsignal(_signal.SIGHUP) == _signal.SIG_IGN
-                _handled = _signal.getsignal(_signal.SIGTERM) == _on_termination
-            finally:
-                for _s, _h in _saved_handlers.items():
-                    _signal.signal(_s, _h)
-            check("installing the handlers leaves an ignored signal ignored and handles "
-                  "the other", _kept_ignored and _handled)
-
-            # Two signals close together. The first handled one wins: the
-            # cleanup runs once, no second exception is raised over it, there is
-            # no traceback, and the process ends by a signal it was sent. Both
-            # are made pending at once (blocked, sent, unblocked) inside the
-            # key derivation and inside the write, so no timing is involved.
-            with open(os.path.join(_wrapper_dir, "burst.py"), "w") as fh:
-                fh.write(
-                    "import os, runpy, signal, sys\n"
-                    "stage, a, b, script = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]\n"
-                    "fired = []\n"
-                    "def both():\n"
-                    "    if fired:\n"
-                    "        return\n"
-                    "    fired.append(1)\n"
-                    "    signal.pthread_sigmask(signal.SIG_BLOCK, [a, b])\n"
-                    "    os.kill(os.getpid(), a)\n"
-                    "    os.kill(os.getpid(), b)\n"
-                    "    signal.pthread_sigmask(signal.SIG_UNBLOCK, [a, b])\n"
-                    "if stage == 'write':\n"
-                    "    real = os.fsync\n"
-                    "    def hook(fd):\n"
-                    "        both()\n"
-                    "        return real(fd)\n"
-                    "    os.fsync = hook\n"
-                    "else:\n"
-                    "    import cryptography.hazmat.primitives.kdf.pbkdf2 as m\n"
-                    "    Real = m.PBKDF2HMAC\n"
-                    "    class W:\n"
-                    "        def __init__(self, *x, **k):\n"
-                    "            self._r = Real(*x, **k)\n"
-                    "        def derive(self, material):\n"
-                    "            both()\n"
-                    "            return self._r.derive(material)\n"
-                    "    m.PBKDF2HMAC = W\n"
-                    "sys.argv = [script] + sys.argv[5:]\n"
-                    "runpy.run_path(script, run_name='__main__')\n")
-            _burst = os.path.join(_wrapper_dir, "burst.py")
-            for _stage in ("kdf", "write"):
-                for _a, _b in ((_signal.SIGTERM, _signal.SIGHUP),
-                               (_signal.SIGHUP, _signal.SIGTERM),
-                               (_signal.SIGTERM, _signal.SIGTERM)):
-                    _sub = _s7_dir(f"burst-{_stage}-{_a.name}-{_b.name}", **{"in.dat": _s7_ct})
-                    _tgt = os.path.join(_sub, "out.dat")
-                    with open(_tgt, "wb") as fh:
-                        fh.write(b"the file that must survive" * 20)
-                    _snap = _s7_snapshot(_tgt)
-                    _listing = _s7_ls(_sub)
-                    _done = _subprocess.run(
-                        [sys.executable, _burst, _stage, str(int(_a)), str(int(_b)),
-                         _s7_self, "decrypt", "--password", pw,
-                         "--in", os.path.join(_sub, "in.dat"), "--out", _tgt],
-                        stdin=_subprocess.DEVNULL, capture_output=True, timeout=120,
-                        preexec_fn=_default_signals)
-                    _text = _done.stderr.decode("utf-8", "replace")
-                    check(f"{_a.name} then {_b.name} pending together during the {_stage}: "
-                          f"ends by a signal it was sent, no traceback, no temporary file, "
-                          f"target as it was",
-                          _done.returncode in (-_a, -_b) and "Traceback" not in _text
-                          and _s7_snapshot(_tgt) == _snap and _s7_ls(_sub) == _listing
-                          and _done.stdout == b"")
-
-            # The same from outside: a burst sent while the process is stopped
-            # in fsync, repeated a few times.
-            for _n in range(5):
-                _sub = _s7_dir(f"burst-sent-{_n}", **{"in.dat": _s7_ct})
-                _tgt = os.path.join(_sub, "out.dat")
-                with open(_tgt, "wb") as fh:
-                    fh.write(b"the file that must survive" * 20)
-                _snap = _s7_snapshot(_tgt)
-                _listing = _s7_ls(_sub)
-                _marker = os.path.join(_wrapper_dir, f"burst-stalled-{_n}")
-                _p = _subprocess.Popen(
-                    [sys.executable, _wrapper, _marker, _s7_self, "decrypt",
-                     "--password", pw, "--in", os.path.join(_sub, "in.dat"), "--out", _tgt],
-                    stdin=_subprocess.DEVNULL, stdout=_subprocess.PIPE,
-                    stderr=_subprocess.PIPE, preexec_fn=_default_signals)
-                _t0 = _time.monotonic()
-                while (not os.path.exists(_marker) and _p.poll() is None
-                       and _time.monotonic() - _t0 < 120):
-                    _time.sleep(0.02)
-                for _burst_sig in (_signal.SIGTERM, _signal.SIGHUP, _signal.SIGTERM,
-                                   _signal.SIGHUP):
-                    if _p.poll() is None:
-                        _p.send_signal(_burst_sig)
-                try:
-                    _p.wait(timeout=60)
-                except _subprocess.TimeoutExpired:
-                    _p.kill()
-                    _p.wait()
-                _so, _se = _p.communicate()
-                check(f"a burst of four signals sent while the temporary file exists (run "
-                      f"{_n + 1} of 5): ends by a signal, no traceback, nothing left",
-                      _p.returncode in (-_signal.SIGTERM, -_signal.SIGHUP)
-                      and b"Traceback" not in _se and _s7_snapshot(_tgt) == _snap
-                      and _s7_ls(_sub) == _listing)
-
-            # A second signal arriving while the first is being cleaned up. The
-            # first handler is unlinking the temporary file when the unlink
-            # itself delivers SIGHUP. The cleanup completes, the exception that
-            # unwinds is the first signal's, and the signals are not left blocked.
-            _sub = _s7_dir("sig-reentrant")
+            _sub = _s7_dir("kill-sigterm", **{"in.dat": _s7_ct})
             _tgt = os.path.join(_sub, "out.dat")
             with open(_tgt, "wb") as fh:
                 fh.write(b"the file that must survive" * 20)
             _snap = _s7_snapshot(_tgt)
             _listing = _s7_ls(_sub)
-            _real_unlink = os.unlink
-            _fired = []
-
-            def _unlink_then_second_signal(p, *a, **k):
-                if str(p).endswith(".tmp") and not _fired:
-                    _fired.append(1)
-                    os.kill(os.getpid(), _signal.SIGHUP)
-                return _real_unlink(p, *a, **k)
-
-            _caught = None
-            _saved_int = _signal.getsignal(_signal.SIGINT)
+            _marker = os.path.join(_wrapper_dir, "stalled")
+            _p = _subprocess.Popen(
+                [sys.executable, _stall, _marker, _s7_self, "decrypt",
+                 "--password", pw, "--in", os.path.join(_sub, "in.dat"), "--out", _tgt],
+                stdin=_subprocess.DEVNULL, stdout=_subprocess.PIPE,
+                stderr=_subprocess.PIPE)
+            _t0 = _time.monotonic()
+            while (not os.path.exists(_marker) and _p.poll() is None
+                   and _time.monotonic() - _t0 < 120):
+                _time.sleep(0.02)
+            _mid = [n for n in _s7_ls(_sub) if n not in _listing]
+            if _p.poll() is None:
+                _p.send_signal(_signal.SIGTERM)
             try:
-                globals()["_first_signal"] = None
-                for _s in _saved_handlers:
-                    _signal.signal(_s, _on_termination)
-                os.unlink = _unlink_then_second_signal
-                try:
-                    with open_private(_tgt) as _fh:
-                        _fh.write(b"half of the new bytes")
-                        os.kill(os.getpid(), _signal.SIGTERM)
-                        _time.sleep(5)
-                except _Terminated as _t:
-                    _caught = _t
-            finally:
-                os.unlink = _real_unlink
-                for _s, _h in _saved_handlers.items():
-                    _signal.signal(_s, _h)
-                _signal.signal(_signal.SIGINT, _saved_int)
-                globals()["_first_signal"] = None
-            check("a second signal during the cleanup of the first leaves no temporary "
-                  "file and the target as it was, and the first signal is the one reported",
-                  bool(_fired) and _caught is not None and _caught.signum == _signal.SIGTERM
-                  and _s7_snapshot(_tgt) == _snap and _s7_ls(_sub) == _listing)
-            _blocked_now = _signal.pthread_sigmask(_signal.SIG_BLOCK, [])
-            check("and the handled signals are not left blocked",
-                  _signal.SIGTERM not in _blocked_now and _signal.SIGHUP not in _blocked_now)
+                _p.wait(timeout=60)
+            except _subprocess.TimeoutExpired:
+                _p.kill()
+                _p.wait()
+            _so, _se = _p.communicate()
+            _left = [n for n in _s7_ls(_sub) if n not in _listing]
+            # --password makes the command print one warning of its own; that is
+            # all standard error may hold, and no traceback.
+            _se_lines = [l for l in _se.decode("utf-8", "replace").splitlines()
+                         if l and not l.startswith("warning: --password")]
+            check("SIGTERM while the temporary file exists ends the process by the "
+                  "signal, with nothing printed and no traceback",
+                  len(_mid) == 1 and _p.returncode == -_signal.SIGTERM
+                  and _so == b"" and _se_lines == [])
+            check("and the existing target is byte-identical: same bytes, same file, "
+                  "same mode", _s7_snapshot(_tgt) == _snap)
+            check("and what is left is one .keym-<12 hex>.tmp readable only by its owner",
+                  len(_left) == 1 and re.fullmatch(r"\.keym-[0-9a-f]{12}\.tmp", _left[0]) is not None
+                  and _stat.S_IMODE(os.stat(os.path.join(_sub, _left[0])).st_mode) == 0o600)
 
-            # A second Ctrl-C during the cleanup after a first one: the unlink
-            # must not be skipped. The second SIGINT is delivered by the unlink
-            # itself, before it runs.
-            _fired = []
-
-            def _unlink_then_ctrl_c(p, *a, **k):
-                if str(p).endswith(".tmp") and not _fired:
-                    _fired.append(1)
-                    os.kill(os.getpid(), _signal.SIGINT)
-                return _real_unlink(p, *a, **k)
-
-            os.unlink = _unlink_then_ctrl_c
-            try:
-                with open_private(_tgt) as _fh:
-                    _fh.write(b"half of the new bytes")
-                    raise KeyboardInterrupt
-            except KeyboardInterrupt:
-                pass
-            finally:
-                os.unlink = _real_unlink
-            check("a second Ctrl-C during the cleanup of the first still removes the "
-                  "temporary file and leaves the target as it was",
-                  bool(_fired) and _s7_snapshot(_tgt) == _snap and _s7_ls(_sub) == _listing)
+            # One Ctrl-C part-way through the write, raised by injection (the
+            # first write raises KeyboardInterrupt) so nothing depends on timing.
+            # The exit status is what a Ctrl-C always gave: 130 and "interrupted".
+            _interrupt = os.path.join(_wrapper_dir, "interrupt.py")
+            with open(_interrupt, "w") as fh:
+                fh.write(
+                    "import os, runpy, sys\n"
+                    "real = os.fdopen\n"
+                    "class Proxy:\n"
+                    "    def __init__(self, fh):\n"
+                    "        self._fh = fh\n"
+                    "    def write(self, data):\n"
+                    "        raise KeyboardInterrupt\n"
+                    "    def __getattr__(self, name):\n"
+                    "        return getattr(self._fh, name)\n"
+                    "os.fdopen = lambda *a, **k: Proxy(real(*a, **k))\n"
+                    "script = sys.argv[1]\n"
+                    "sys.argv = [script] + sys.argv[2:]\n"
+                    "runpy.run_path(script, run_name='__main__')\n")
+            _sub = _s7_dir("kill-ctrl-c", **{"in.dat": _s7_ct})
+            _tgt = os.path.join(_sub, "out.dat")
+            with open(_tgt, "wb") as fh:
+                fh.write(b"the file that must survive" * 20)
+            _snap = _s7_snapshot(_tgt)
+            _listing = _s7_ls(_sub)
+            _done = _subprocess.run(
+                [sys.executable, _interrupt, _s7_self, "decrypt", "--password", pw,
+                 "--in", os.path.join(_sub, "in.dat"), "--out", _tgt],
+                stdin=_subprocess.DEVNULL, capture_output=True, timeout=120)
+            _se_lines = [l for l in _done.stderr.decode("utf-8", "replace").splitlines()
+                         if l and not l.startswith("warning: --password")]
+            check("a single Ctrl-C part-way through the write ends as it always did "
+                  "(status 130, \"interrupted\")",
+                  _done.returncode == 130 and _done.stdout == b""
+                  and _se_lines == ["interrupted"])
+            check("and removes the temporary file and leaves the target as it was",
+                  _s7_snapshot(_tgt) == _snap and _s7_ls(_sub) == _listing)
         else:
-            print("  skip the signal tests (needs POSIX signals)")
+            print("  skip the kill and Ctrl-C tests (needs POSIX)")
 
         # --- the directory need not be readable ------------------------------
         # A directory that is writable and searchable but not readable (0333)
@@ -7123,7 +6926,7 @@ def _selftest() -> int:
                     except OSError:
                         return -1
 
-                _fds0, _live0 = _fd_count(), len(_live_writers)
+                _fds0 = _fd_count()
                 _loop_ok = True
                 try:
                     for _ in range(1100):
@@ -7132,9 +6935,8 @@ def _selftest() -> int:
                 except (OSError, UsageError):
                     _loop_ok = False
                 check(f"[{_mode_name}] 1100 writers built and never entered leave no "
-                      f"descriptor, no temporary file and nothing registered",
-                      _loop_ok and _s7_ls(_sub) == [] and len(_live_writers) == _live0
-                      and _fd_count() == _fds0)
+                      f"descriptor and no temporary file",
+                      _loop_ok and _s7_ls(_sub) == [] and _fd_count() == _fds0)
         finally:
             globals()["_DIR_FD"] = _saved_dir_fd
             os.unlink, os.replace = _real_unlink, _real_replace
@@ -7742,152 +7544,6 @@ def _selftest() -> int:
     return 0
 
 
-# Writers that are entered and own a temporary file. The termination handler
-# below removes their files, because a signal can arrive between any two
-# statements, including the one between creating a temporary file and the
-# `try` that would have guarded it. A writer that was never entered is not in
-# the set: it holds nothing.
-_live_writers: set = set()
-
-# The signals `_install_termination_handlers` takes over. SIGINT is not one of
-# them (Python already unwinds it as KeyboardInterrupt), and nothing else is:
-# SIGQUIT, SIGABRT, SIGUSR1 and SIGUSR2, SIGALRM and SIGKILL keep their default
-# action, which ends the process with no cleanup, so any of them arriving while
-# a temporary file exists can strand it.
-_HANDLED_SIGNAL_NAMES = ("SIGTERM", "SIGHUP")
-
-# The first handled signal this process received, once there is one. Every
-# later call of the handler sees it and returns, so cleanup runs once and only
-# the first signal's exception is raised.
-_first_signal: Optional[int] = None
-
-
-def _handled_signals() -> list:
-    found = (getattr(signal, name, None) for name in _HANDLED_SIGNAL_NAMES)
-    return [sig for sig in found if sig is not None]
-
-
-class _Terminated(BaseException):
-    """
-    Raised by the SIGTERM and SIGHUP handler. A BaseException, like
-    KeyboardInterrupt, so no `except Exception` on the way out swallows it and
-    every `with` block and `finally` on the way up still runs.
-    """
-
-    def __init__(self, signum: int) -> None:
-        super().__init__(signum)
-        self.signum = signum
-
-
-def _on_termination(signum, frame) -> None:
-    """
-    Remove every open writer's temporary file, then unwind with `_Terminated`.
-
-    Runs once. A second signal, of either kind, that arrives while the first is
-    being handled or while the stack unwinds finds `_first_signal` set and does
-    nothing, so it cannot raise a second exception over the first, and the
-    process still ends by the first signal. Ctrl-C is ignored from then on for
-    the same reason: the process is already on its way out.
-    """
-    global _first_signal
-    if _first_signal is not None:
-        return
-    _first_signal = signum
-    try:
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-    except (ValueError, OSError):
-        pass
-    for writer in list(_live_writers):
-        writer._discard_temp()
-    raise _Terminated(signum)
-
-
-def _install_termination_handlers() -> None:
-    """
-    Make SIGTERM and SIGHUP unwind instead of killing the process on the spot,
-    except where the process was started ignoring them.
-
-    Their default action ends the process with no cleanup, which strands the
-    hidden temporary file the writer made, and that file holds the whole
-    output, plaintext included, mode 0600 in a directory the person may not
-    look in. SIGINT already unwinds as KeyboardInterrupt.
-
-    A signal whose disposition is already SIG_IGN is left alone. `nohup cmd &`
-    starts the command ignoring SIGHUP so that closing the terminal does not
-    kill it, and replacing that with a handler that exits would turn a
-    long-running recovery into one that dies when the terminal does. Ignored
-    stays ignored: the command carries on, finishes and renames as usual.
-
-    A Python signal handler runs between bytecodes, so while a single C call
-    such as the key derivation is running the signal waits for it: a SIGTERM
-    during key derivation takes effect when the derivation returns, which is
-    under a second at the default settings and longer at the maximum ones.
-    Without the handler it ended the process at once.
-
-    Only SIGTERM and SIGHUP are handled. Any other signal whose default action
-    terminates the process (SIGQUIT, SIGABRT, SIGUSR1 and SIGUSR2, SIGALRM, and
-    SIGKILL, which cannot be caught at all) can still strand a temporary file;
-    it is then still named `.keym-<random>.tmp`, mode 0600, in the target's
-    directory.
-
-    Called from the `__main__` guard and nowhere else: a library caller that
-    imports this module keeps the handlers it set. Where the platform has no
-    SIGHUP, only SIGTERM is handled.
-    """
-    global _first_signal
-    _first_signal = None
-    for sig in _handled_signals():
-        try:
-            if signal.getsignal(sig) == signal.SIG_IGN:
-                continue
-            signal.signal(sig, _on_termination)
-        except (ValueError, OSError):  # not the main thread, or not allowed
-            pass
-
-
-def _die_by_signal(signum: int) -> None:
-    """
-    Finish as the first signal would have: restore its default action and raise
-    it again. Only reached for a signal `_install_termination_handlers` handled,
-    that is one that was not ignored, and for those the default action ends the
-    process, so the parent sees "terminated by that signal" (143 in a shell for
-    SIGTERM). Any other handled signal that arrived meanwhile finds
-    `_first_signal` set and does nothing, so it neither prints a traceback nor
-    changes how the process ends. A signal that was ignored never gets here.
-    The `sys.exit` is the fallback for a platform where raising a signal at
-    oneself does not end the process; the status is then 128 plus the number.
-    """
-    try:
-        signal.signal(signum, signal.SIG_DFL)
-        if hasattr(signal, "pthread_sigmask"):
-            signal.pthread_sigmask(signal.SIG_UNBLOCK, [signum])
-        os.kill(os.getpid(), signum)
-    except (ValueError, OSError):
-        pass
-    sys.exit(128 + signum)
-
-
-def _block_signals():
-    """
-    Defer SIGINT and the handled signals for this thread and return the mask to
-    restore, or None where the platform cannot (no `pthread_sigmask`, as on
-    Windows). A signal that arrives meanwhile stays pending and is delivered on
-    restore, so the few statements between are not interrupted.
-    """
-    mask = getattr(signal, "pthread_sigmask", None)
-    if mask is None:
-        return None
-    try:
-        return mask(signal.SIG_BLOCK, [signal.SIGINT, *_handled_signals()])
-    except (ValueError, OSError):
-        return None
-
-
-def _restore_signals(old) -> None:
-    if old is not None:
-        signal.pthread_sigmask(signal.SIG_SETMASK, old)
-
-
 # `dir_fd` support: with it the writer holds the target's directory open and
 # does every step relative to that descriptor, so replacing the directory with
 # a symlink while the command runs cannot move the output to somewhere else.
@@ -7926,7 +7582,8 @@ class _AtomicPrivateWriter:
     temporary file over the target, so the target is either the old bytes or
     the complete new ones and never a prefix of them. Leaving it with an
     exception, including a write that failed part-way and a Ctrl-C, closes and
-    unlinks the temporary file and leaves the target exactly as it was.
+    unlinks the temporary file and leaves the target exactly as it was. That
+    is an ordinary `__exit__`, best effort.
 
     The temporary file has to be in the same directory because `os.replace` is
     only atomic within one filesystem. It is named `.keym-<random>.tmp`: a
@@ -7934,16 +7591,13 @@ class _AtomicPrivateWriter:
     cannot exceed the filesystem's limit however long or non-ASCII the target
     name is. It is only ever unlinked, and only ever reported, once it has
     actually been created; a failure to create it leaves nothing to clean up.
-    SIGINT, SIGTERM and SIGHUP unwind and remove it: the first by Python's own
-    KeyboardInterrupt, the other two through `_install_termination_handlers`,
-    which only the command line installs, and which leaves a signal alone that
-    the process was started ignoring. The unlink and the statements around the
-    creation run with those three deferred, so a second Ctrl-C cannot skip it.
-    Any other signal that terminates the process (SIGQUIT, SIGABRT, SIGUSR1
-    and SIGUSR2, SIGALRM, SIGKILL), a power cut or a kernel crash cannot be
-    handled and can strand one; it is then still mode 0600. If the temporary
-    file was created and cannot be removed, a warning on standard error names
-    it.
+    A single Ctrl-C unwinds as KeyboardInterrupt and removes it. A second one
+    that lands while the first is being cleaned up can skip the removal, and a
+    process that is killed (SIGTERM, SIGHUP, SIGKILL), or loses power, never
+    runs the cleanup at all: the temporary file then stays, mode 0600, beside
+    the target, and may hold plaintext. The target is untouched either way,
+    because it is only ever replaced by the rename. If the temporary file was
+    created and cannot be removed, a warning on standard error names it.
 
     The directory is opened O_RDONLY, else O_PATH (Linux, which needs no read
     permission on it, so a directory that is only writable and searchable, mode
@@ -7969,12 +7623,13 @@ class _AtomicPrivateWriter:
         self._dirfd: Optional[int] = None
         self._fh = None
         self._tmpname = ""
+        # Set only once the temporary file exists; `None` means there is
+        # nothing to unlink and nothing to warn about.
         self._tmp_ref: Optional[str] = None
         self._tmp_display = ""
         self.stranded: Optional[str] = None
 
     def __enter__(self):
-        _live_writers.add(self)
         try:
             self._dirfd = self._open_dir()
             self._create_temp()
@@ -8006,20 +7661,13 @@ class _AtomicPrivateWriter:
                 tmpname = ".keym-" + secrets.token_hex(6) + ".tmp"
                 ref = (tmpname if self._dirfd is not None
                        else os.path.join(directory, tmpname))
-                # Creating the file and recording that it exists must not be
-                # split by a signal: before, there is nothing to remove, and
-                # after, `_discard_temp` must find it.
-                old = _block_signals()
                 try:
-                    try:
-                        fd = os.open(ref, flags, 0o600, dir_fd=self._dirfd)
-                    except FileExistsError:
-                        continue
-                    self._tmpname, self._tmp_ref = tmpname, ref
-                    self._tmp_display = os.path.join(directory, tmpname)
-                    break
-                finally:
-                    _restore_signals(old)
+                    fd = os.open(ref, flags, 0o600, dir_fd=self._dirfd)
+                except FileExistsError:
+                    continue
+                self._tmpname, self._tmp_ref = tmpname, ref
+                self._tmp_display = os.path.join(directory, tmpname)
+                break
             else:
                 raise UsageError(f"cannot write {path}: could not find an unused "
                                  f"temporary file name in {directory}")
@@ -8102,32 +7750,18 @@ class _AtomicPrivateWriter:
                 f"was not changed. Write to another path."
             ) from None
         self._tmp_ref = None
-        _live_writers.discard(self)
 
     def _discard_temp(self) -> None:
-        """
-        Unlink the temporary file, if one was created. Safe to call from a
-        signal handler that interrupted another call to it. SIGINT and the
-        handled signals are deferred for the duration where the platform allows,
-        so a second one waits until the unlink is done; and the reference is
-        cleared only after the unlink succeeded, so where they cannot be
-        deferred a second call still finds the file and removes it (or finds it
-        already gone, which is success).
-        """
-        old = _block_signals()
+        """Unlink the temporary file if one was created, once."""
+        ref, self._tmp_ref = self._tmp_ref, None
+        if ref is None:
+            return
         try:
-            ref = self._tmp_ref
-            if ref is not None:
-                try:
-                    os.unlink(ref, dir_fd=self._dirfd)
-                except FileNotFoundError:
-                    pass
-                except OSError as e:
-                    self._strand(e)
-                self._tmp_ref = None
-            _live_writers.discard(self)
-        finally:
-            _restore_signals(old)
+            os.unlink(ref, dir_fd=self._dirfd)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            self._strand(e)
 
     def _strand(self, e: OSError) -> None:
         self.stranded = self._tmp_display
@@ -8151,17 +7785,13 @@ class _AtomicPrivateWriter:
                 pass
 
     def _abort(self) -> None:
-        old = _block_signals()
-        try:
-            if self._fh is not None:
-                try:
-                    self._fh.close()
-                except (OSError, ValueError):
-                    pass
-            self._discard_temp()
-            self._close_dir()
-        finally:
-            _restore_signals(old)
+        if self._fh is not None:
+            try:
+                self._fh.close()
+            except (OSError, ValueError):
+                pass
+        self._discard_temp()
+        self._close_dir()
 
 
 def _cannot_create_message(path: str, directory: str, e: OSError) -> str:
@@ -8210,10 +7840,11 @@ def open_private(path: str, protected=()):
     A regular file, or no file at all, is written through a temporary file and
     replaced atomically; see `_AtomicPrivateWriter`. The target is never opened
     for writing for real, so it is never truncated: a write that fails part-way
-    (a full disk, a quota, Ctrl-C, SIGTERM) leaves an existing target as it was
-    and leaves no temporary file behind, except after a signal that cannot be
-    handled (see `_install_termination_handlers`). The new file is 0600
-    whatever the old one was, which is also what narrows an existing
+    (a full disk, a quota, a single Ctrl-C, a kill) leaves an existing target as
+    it was. The temporary file is removed on an exception, a single Ctrl-C
+    included; a process that is killed (SIGTERM, SIGHUP, SIGKILL) or loses
+    power leaves it behind, mode 0600, and it may hold plaintext. The new file
+    is 0600 whatever the old one was, which is also what narrows an existing
     world-readable target. What that costs, all of it deliberate:
       * the target's directory must be writable, even when the file is; it
         need not be readable;
@@ -9267,14 +8898,8 @@ if __name__ == "__main__":
     # would let it be fixed. It exits 2 rather than 1 to stay distinguishable
     # from an ordinary refusal.
     #
-    # SIGTERM and SIGHUP are made to unwind here, and only here, so that the
-    # temporary file an interrupted write was using is removed. The process then
-    # ends as the signal would have ended it.
-    _install_termination_handlers()
     try:
         sys.exit(main())
-    except _Terminated as _t:
-        _die_by_signal(_t.signum)
     except (UsageError, KeymError) as _e:
         print(f"error: {_e}", file=sys.stderr)
         sys.exit(1)

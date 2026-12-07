@@ -200,6 +200,12 @@ reported one was required. Omit `--out` to print to the terminal. Give `--out`
 a new file name: naming the backup itself is refused, so it cannot be replaced by
 its own plaintext.
 
+The output is written to a private temporary file beside `--out` and renamed
+into place, so an existing file at `--out` is never left half-written. If the
+run is killed (SIGTERM, SIGHUP, SIGKILL, power loss) or interrupted twice, a
+file named `.keym-<random>.tmp`, mode 0600, may remain beside the output and may
+hold plaintext; delete it. A single Ctrl-C removes it.
+
 **Do not pass `--password` on the command line** unless you have a reason to.
 It lands in your shell history and is visible to every other user on the
 machine while the key derivation runs — seconds, for Argon2id.

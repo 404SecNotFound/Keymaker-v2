@@ -54,22 +54,17 @@
   protected, the refusal is not written into it: it is printed on standard
   output instead, and if that is protected too nothing is printed and the exit
   status 1 is all there is.
-  Output is now written to a hidden temporary file beside `--out`
+  The output is now written to a private temporary file beside `--out`
   (`.keym-<random>.tmp`, mode 0600, a short name that does not repeat the
-  target's) and moved into place only when complete. A full disk, Ctrl-C,
-  SIGTERM or SIGHUP leaves an existing `--out` as it was and removes the
-  temporary file. After SIGTERM or SIGHUP the command ends as that signal would
-  have ended it, without a traceback, and a second signal that arrives while it
-  is stopping changes nothing. Because Python acts on a signal between
-  operations, a SIGTERM or SIGHUP during key derivation now takes effect when
-  the derivation returns, about a second at the largest settings, where it used
-  to end the command at once. SIGTERM or SIGHUP is left alone if the command
-  was started ignoring it, as `nohup` does for SIGHUP: it then carries on to
-  the end as it did before. Any other signal that terminates a process
-  (SIGQUIT, SIGABRT, SIGUSR1, SIGUSR2, SIGALRM, SIGKILL), a power cut or a crash
-  cannot be handled and can strand the temporary file, which is still readable
-  only by you. If a temporary file that was created cannot be removed, a
-  warning names it.
+  target's) and renamed into place, so an existing file at `--out` is never
+  left half-written. A full disk, an error or a single Ctrl-C leaves it as it
+  was and removes the temporary file. If the run is killed (SIGTERM, SIGHUP,
+  SIGKILL, power loss) or is interrupted twice, a file named
+  `.keym-<random>.tmp`, mode 0600, may remain beside the output and may hold
+  plaintext; delete it. The existing `--out` is unchanged in those cases too.
+  The scripts install no signal handlers: SIGTERM and SIGHUP end the command
+  at once, as before, and Ctrl-C ends it as before. If a temporary file that
+  was created cannot be removed, a warning names it.
   Behaviour that changes with this: the directory of `--out` must be writable
   and searchable even when the file is, and need not be readable; a nearly full
   disk needs room for the old file and the new one together; the result is a new

@@ -809,14 +809,13 @@ the interactive prompt, or `--shares-from` with a file only you can read.
 
 **What it does so a recovery cannot overwrite the backup it is reading.** Both
 scripts write `--out` to a temporary file next to it (`.keym-<random>.tmp`,
-readable only by you) and move that into place only when it is complete, so a
-full disk, Ctrl-C, SIGTERM or SIGHUP leaves an existing `--out` as it was. A
-SIGTERM or SIGHUP during key derivation takes effect when the derivation
-returns. A command started ignoring SIGTERM or SIGHUP (as `nohup` does for
-SIGHUP) keeps ignoring it and runs to the end. Any other signal that kills a
-process (SIGQUIT, SIGKILL, a power cut) can leave that temporary file behind;
-delete it. They refuse an `--out` that is the same file as `--in`, `--key-file`,
-`--shares-from` or a standard input redirected from a file that the command
+readable only by you) and rename that into place when it is complete, so an
+existing file at `--out` is never left half-written: a full disk, an error or a
+single Ctrl-C leaves it as it was and removes the temporary file. If the run is
+killed (SIGTERM, SIGHUP, SIGKILL, power loss) or interrupted twice, a file named
+`.keym-<random>.tmp`, mode 0600, may remain beside the output and may hold
+plaintext; delete it. They refuse an `--out` that is the same file as `--in`,
+`--key-file`, `--shares-from` or a standard input redirected from a file that the command
 reads; a standard output or standard error redirected to one of those files; and
 an `--out` that is the same file as a redirected standard output or error. When
 standard error is one of those files the refusal goes to standard output rather
