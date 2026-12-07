@@ -23,6 +23,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import {
   MAX_BUNDLE_BYTES,
@@ -288,6 +289,199 @@ check(
   } else {
     skips++;
     console.log('  SKIP the GNU tar round trip (no GNU tar and gzip on this machine)');
+  }
+}
+
+// ---- The Package step of release.yml, run as written ----
+//
+// `next build` leaves an empty directory under out/_next/, and the reader
+// refuses one. Whether a genuine release carries it into the tarball therefore
+// has to be decided by the Package step, and not by what the artifact transfer
+// between the build job and the sign job happens to drop. This runs the step's
+// own text, read out of the workflow, on a copy of a release tree that does
+// have empty directories, and requires the same tarball as for a tree that does
+// not. What upload-artifact and download-artifact do is not tested here.
+
+console.log('\nThe Package step of release.yml, run as written\n');
+
+{
+  const gnu = spawnSync('tar', ['--version'], { encoding: 'utf8' });
+  const findOk = spawnSync('find', ['--version'], { encoding: 'utf8' });
+  const bash = spawnSync('bash', ['--version'], { encoding: 'utf8' });
+  if (gnu.status === 0 && /GNU tar/.test(gnu.stdout) && findOk.status === 0 && bash.status === 0) {
+    const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').split('\n');
+    /** The `run:` script of the step `name`, dedented, or null. */
+    const stepScript = (name) => {
+      const at = workflow.findIndex((line) => line.trim() === `- name: ${name}`);
+      if (at < 0) return null;
+      const run = workflow.findIndex((line, i) => i > at && /^\s+run: \|\s*$/.test(line));
+      if (run < 0) return null;
+      const indent = workflow[run + 1].match(/^\s*/)[0].length;
+      const body = [];
+      for (let i = run + 1; i < workflow.length && (workflow[i] === '' || workflow[i].match(/^\s*/)[0].length >= indent); i++) {
+        body.push(workflow[i].slice(indent));
+      }
+      return body.join('\n').trimEnd() + '\n';
+    };
+    const stepAt = (name) => workflow.findIndex((line) => line.trim() === `- name: ${name}`);
+
+    const PACKAGE = 'Package';
+    const READER = 'The packaged archive must pass the tarball reader the verifier uses';
+    const packageScript = stepScript(PACKAGE);
+    const readerScript = stepScript(READER);
+    check('the Package step was found in release.yml', packageScript !== null && packageScript.includes('tar --sort=name'));
+    check('and the reader step was found, after it', readerScript !== null && stepAt(READER) > stepAt(PACKAGE) && stepAt(PACKAGE) > 0, 'missing or out of order');
+    check(
+      'the reader step runs scripts/check-release-tarball.mjs on the packed tarball, the manifest and the bundle',
+      readerScript !== null &&
+        /node scripts\/check-release-tarball\.mjs\b/.test(readerScript) &&
+        ['--tag "$TAG"', '--tarball "keymaker-$TAG.tar.gz"', '--manifest out/SHA256SUMS', '--sigstore-bundle out/SHA256SUMS.sigstore'].every((a) =>
+          readerScript.includes(a)
+        ),
+      String(readerScript)
+    );
+    check(
+      'the Package step deletes empty directories from the copy, after the copy and before tar',
+      packageScript !== null &&
+        packageScript.indexOf('cp -r out "keymaker-$TAG"') >= 0 &&
+        packageScript.indexOf('cp -r out "keymaker-$TAG"') < packageScript.indexOf('find "keymaker-$TAG" -type d -empty -delete') &&
+        packageScript.indexOf('find "keymaker-$TAG" -type d -empty -delete') < packageScript.indexOf('tar '),
+      String(packageScript)
+    );
+
+    // Without the line: the step as it stood before.
+    const unfixed = packageScript === null ? null : packageScript.replace(/^find "keymaker-\$TAG" -type d -empty -delete\n/m, '');
+    check('the control removes exactly the find line from the step', unfixed !== null && unfixed !== packageScript && !unfixed.includes('find '));
+
+    const work = mkdtempSync(join(tmpdir(), 'release-package-'));
+    try {
+      // A release tree: `out/` as the sign job holds it, with or without the
+      // empty directories `next build` leaves (the build-id one, and a nested
+      // chain, which is the case that needs the deletion to be depth-first).
+      const emptyDirs = ['_next/0123456789abcdef0123456789abcdef01234567', 'verify/a/b/c'];
+      const makeOut = (name, withEmpty) => {
+        const base = join(work, name);
+        const out = join(base, 'out');
+        for (const [file, data] of FILES) {
+          mkdirSync(join(out, ...file.split('/').slice(0, -1)), { recursive: true });
+          writeFileSync(join(out, file), data);
+        }
+        writeFileSync(join(out, 'SHA256SUMS'), MANIFEST);
+        writeFileSync(join(out, 'SHA256SUMS.sigstore'), BUNDLE_BYTES);
+        writeFileSync(join(out, '.nojekyll'), '');
+        if (withEmpty) for (const dir of emptyDirs) mkdirSync(join(out, dir), { recursive: true });
+        const setModes = (at) => {
+          for (const entry of readdirSync(at, { withFileTypes: true })) {
+            if (entry.isDirectory()) setModes(join(at, entry.name));
+            else chmodSync(join(at, entry.name), 0o644);
+          }
+          chmodSync(at, 0o755);
+        };
+        setModes(out);
+        return base;
+      };
+      const countEmpty = (base) => spawnSync('find', ['out', '-type', 'd', '-empty'], { cwd: base, encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length;
+      const runStep = (script, base) =>
+        spawnSync('bash', ['-c', script], { cwd: base, encoding: 'utf8', env: { ...process.env, TAG } });
+      const tarballOf = (base) => readFileSync(join(base, `${ROOT}.tar.gz`));
+      const bindPacked = (base) =>
+        thrownBy(() => checkReleaseTarball({ tarball: tarballOf(base), manifest: MANIFEST, tag: TAG, sigstoreBundle: BUNDLE_BYTES }));
+
+      const dropped = makeOut('dropped', false);
+      const kept = makeOut('kept', true);
+      const control = makeOut('control', true);
+      check('the tree without empty directories has none, and the other two have them', countEmpty(dropped) === 0 && countEmpty(kept) >= 2 && countEmpty(control) >= 2);
+
+      const ranDropped = runStep(packageScript, dropped);
+      const ranKept = runStep(packageScript, kept);
+      check('the Package step, as written, succeeds on both trees', ranDropped.status === 0 && ranKept.status === 0, `${ranDropped.stderr}${ranKept.stderr}`);
+      check('and the tarball from the tree that still had empty directories is accepted by the reader', bindPacked(kept) === null, String(bindPacked(kept)));
+      check(
+        'and it is byte for byte the tarball from the tree whose empty directories were already dropped',
+        sha256(tarballOf(kept)) === sha256(tarballOf(dropped)),
+        `${sha256(tarballOf(kept))} against ${sha256(tarballOf(dropped))}`
+      );
+      check('the step leaves out/ as it was, empty directories included', countEmpty(kept) >= 2);
+
+      // The negative control: the step without the line.
+      const ranControl = runStep(unfixed, control);
+      check('the Package step without the find line still runs on the tree with empty directories', ranControl.status === 0, ranControl.stderr);
+      const refusedControl = bindPacked(control);
+      check(
+        'and its tarball is refused for the empty directory',
+        refusedControl instanceof TarballError && refusedControl.message.includes('lies above no file'),
+        String(refusedControl)
+      );
+      check('and it is not the tarball the step with the line writes', sha256(tarballOf(control)) !== sha256(tarballOf(dropped)));
+
+      // The reader step, run as written, with the script path made absolute.
+      const reader = (script) => script.replace('scripts/check-release-tarball.mjs', fileURLToPath(new URL('./check-release-tarball.mjs', import.meta.url)));
+      check('the reader step names the script once, so the path can be made absolute for the test', readerScript !== null && reader(readerScript) !== readerScript);
+      const readOk = runStep(reader(readerScript), kept);
+      check('the reader step passes on the tarball the Package step wrote from the tree with empty directories', readOk.status === 0, `${readOk.stdout}${readOk.stderr}`);
+      const readBad = runStep(reader(readerScript), control);
+      check(
+        'and it fails the step, naming the reason, on the tarball packed without the find line',
+        readBad.status === 1 && readBad.stderr.includes('would be refused by the verifier') && readBad.stderr.includes('lies above no file'),
+        `${readBad.status}: ${readBad.stderr}`
+      );
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  } else {
+    skips++;
+    console.log('  SKIP the Package step run (no GNU tar, find and bash on this machine)');
+  }
+}
+
+// ---- The command line: scripts/check-release-tarball.mjs ----
+
+console.log('\nThe command line the workflow runs\n');
+
+{
+  const dir = mkdtempSync(join(tmpdir(), 'release-cli-'));
+  try {
+    const cli = fileURLToPath(new URL('./check-release-tarball.mjs', import.meta.url));
+    const write = (name, data) => {
+      writeFileSync(join(dir, name), data);
+      return join(dir, name);
+    };
+    const manifestPath = write('SHA256SUMS', MANIFEST);
+    const bundlePath = write('SHA256SUMS.sigstore', BUNDLE_BYTES);
+    const goodPath = write('good.tar.gz', good);
+    const emptyDirPath = write('empty-dir.tar.gz', packRelease({ raw: [tarDir(`${ROOT}/empty`)] }));
+    const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+    const full = (tarball, extra = []) => run('--tag', TAG, '--tarball', tarball, '--manifest', manifestPath, ...extra);
+
+    const ok = full(goodPath, ['--sigstore-bundle', bundlePath]);
+    check('a good release exits 0 and says how many files it matched', ok.status === 0 && ok.stdout.includes(`${FILES.size} listed files`), `${ok.status}: ${ok.stdout}${ok.stderr}`);
+    check('the bundle is optional', full(goodPath).status === 0);
+    const bad = full(emptyDirPath, ['--sigstore-bundle', bundlePath]);
+    check(
+      'a tarball with an empty directory exits 1 and names the directory on stderr',
+      bad.status === 1 && bad.stderr.includes('would be refused by the verifier') && bad.stderr.includes('lies above no file') && bad.stdout === '',
+      `${bad.status}: ${bad.stdout}${bad.stderr}`
+    );
+    const wrongBundle = write('other.sigstore', Buffer.from('{"other":true}'));
+    const swapped = full(goodPath, ['--sigstore-bundle', wrongBundle]);
+    check('a bundle that is not the packed one exits 1', swapped.status === 1 && swapped.stderr.includes('is not the given Sigstore bundle'), swapped.stderr);
+    const wrongTag = run('--tag', 'v1.0.0', '--tarball', goodPath, '--manifest', manifestPath);
+    check('a tag that does not name the top directory exits 1', wrongTag.status === 1 && wrongTag.stderr.includes('outside the top directory'), wrongTag.stderr);
+    for (const [name, args] of [
+      ['no arguments', []],
+      ['no tag', ['--tarball', goodPath, '--manifest', manifestPath]],
+      ['no tarball', ['--tag', TAG, '--manifest', manifestPath]],
+      ['no manifest', ['--tag', TAG, '--tarball', goodPath]],
+      ['an unknown option', ['--tag', TAG, '--tarball', goodPath, '--manifest', manifestPath, '--force']],
+      ['a positional argument', ['--tag', TAG, '--tarball', goodPath, '--manifest', manifestPath, 'extra']],
+      ['an unreadable tarball', ['--tag', TAG, '--tarball', join(dir, 'missing.tar.gz'), '--manifest', manifestPath]],
+      ['an unreadable bundle', ['--tag', TAG, '--tarball', goodPath, '--manifest', manifestPath, '--sigstore-bundle', join(dir, 'missing')]],
+    ]) {
+      const result = run(...args);
+      check(`${name} is a usage error (exit 2), not a refusal`, result.status === 2 && result.stderr.includes('usage:'), `${result.status}: ${result.stderr}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

@@ -716,14 +716,19 @@ normative.
     directory or lies above a regular file of the tarball. An empty directory,
     a directory that matches no listed file's path, and a directory named
     like a file the release never lists (`.git`, `SHA256SUMS.sigstore`,
-    `.nojekyll`) are refused. A genuine release relies on one fact outside the
-    verifier here: `out/` reaches the packaging job through
-    `actions/upload-artifact` and `actions/download-artifact`, which carry
-    files and not empty directories, so an empty directory in a build output is
-    dropped before `tar` sees it. If that behaviour changed, an empty directory
-    would reach the tarball and the verifier would refuse the release; it would
-    not accept it. That behaviour of the actions is not checked by any test in
-    this repository.
+    `.nojekyll`) are refused. `next build` left one empty directory in `out/` when
+    measured, under `_next/` and named for the build id, so the Package step of
+    `release.yml` deletes empty directories from its copy of `out/` before it
+    runs `tar` (`find "keymaker-$TAG" -type d -empty -delete`), and does not
+    rely on `actions/upload-artifact` and `actions/download-artifact` having
+    dropped it on the way to that job. The deletion removes no file, so the
+    tarball is the one a transfer that drops empty directories gives; a test
+    runs the step as written on both trees and requires the same bytes. A
+    later step runs this reader on the packed tarball
+    (`scripts/check-release-tarball.mjs`), so a tarball the verifier would
+    refuse fails the workflow. Neither step has been run by GitHub Actions
+    here, and what the two artifact actions do with an empty directory is not
+    tested.
   - *Limits.* The reader keeps every name, and a tree node for every path
     part, in memory, so a small hostile archive could otherwise exhaust the
     heap and abort the process instead of failing. A tarball is refused when it
@@ -838,7 +843,7 @@ Each row MUST be shown to fail when the thing it tests is removed.
 | A replayed statement fails. A valid signature over an older tag's statement is rejected | Remove the tag comparison |
 | A swapped manifest or tarball fails. The tarball case is shown with a second genuine tarball of the same manifest (the same files packed with another gzip level, without the record padding or without directory entries), which the reader accepts, so that only the comparison of the tarball's SHA-256 with the statement's can refuse it. A fake tarball does not show it, because the reader refuses that first | Remove either hash comparison |
 | A tarball that is not the tarball of the Sigstore-verified manifest fails. A validly SLH-DSA-signed statement over a genuine manifest and a swapped tarball is rejected, and so is a tarball with an unlisted file, a missing file, a changed file, a different embedded `SHA256SUMS` or a repeated name | Remove the tarball contents check of step 8 |
-| A tarball that unpacks into more than the manifest lists fails. An unlisted or empty directory, a name that collides with another once case or Unicode form is ignored, a Windows-special name, a mode with a set-ID, sticky, group-write or other-write bit, a mode that leaves a file unreadable, and an owner, time or name field the workflow does not write are each rejected, and a genuine tarball from GNU tar with the flags read out of `release.yml` still passes, under umask 022 and under 002 | Remove the directory, collision, name or metadata rule, or remove `--mode=go-w --format=gnu` from `release.yml` |
+| A tarball that unpacks into more than the manifest lists fails. An unlisted or empty directory, a name that collides with another once case or Unicode form is ignored, a Windows-special name, a mode with a set-ID, sticky, group-write or other-write bit, a mode that leaves a file unreadable, and an owner, time or name field the workflow does not write are each rejected, and a genuine tarball from GNU tar with the flags read out of `release.yml` still passes, under umask 022 and under 002 | Remove the directory, collision, name or metadata rule, remove `--mode=go-w --format=gnu` or the `find` line that deletes empty directories from the Package step of `release.yml`, or remove the step after it that runs the reader |
 | A hostile archive is refused early. More than 20,000 members, or names totalling more than 1 MiB, in a tarball or in a manifest, are rejected after the first members past the limit, not after the whole archive is read | Remove the member or name-size limit |
 | A missing signature file fails with a non-zero exit | Treat missing as a separate state |
 | The Sigstore step is on by default | Make the skip switch the default |

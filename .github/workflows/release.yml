@@ -304,15 +304,39 @@ jobs:
       # tarball with a group or other write bit: --mode=go-w makes the modes
       # independent of the runner's umask, and --format=gnu pins the header
       # format the verifier reads. Under umask 022 they change no byte.
+      #
+      # The `find` line removes empty directories from the copy. The verifier
+      # refuses one, and `next build` leaves one under out/_next/ (named for
+      # the build id). The artifact transfer between `build` and this job is
+      # expected to carry files and not empty directories, which is why the
+      # tarball has not held it; this line makes the tarball independent of
+      # that. It runs on the copy, not on `out/`, which the release assets are
+      # also taken from, and it removes no file.
       - name: Package
         env:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           cp -r out "keymaker-$TAG"
+          find "keymaker-$TAG" -type d -empty -delete
           tar --sort=name --owner=0 --group=0 --numeric-owner \
               --mtime='UTC 1970-01-01' --mode=go-w --format=gnu \
               -cf - "keymaker-$TAG" | gzip -n -9 > "keymaker-$TAG.tar.gz"
+
+      # The tarball must be one the post-quantum verifier will read: the
+      # same reader (scripts/release-tarball.mjs) the owner's verifier and a
+      # user's run, against the manifest and bundle this job just signed. Here
+      # a tarball it would refuse fails the workflow, and not the first person
+      # to run the verifier on the published release.
+      - name: The packaged archive must pass the tarball reader the verifier uses
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node scripts/check-release-tarball.mjs --tag "$TAG" \
+              --tarball "keymaker-$TAG.tar.gz" \
+              --manifest out/SHA256SUMS \
+              --sigstore-bundle out/SHA256SUMS.sigstore
 
       # Run the first command the release notes will print, against the archive
       # a user will actually download. `sha256sum` is not this project's code,
