@@ -57,8 +57,12 @@ export type PrintoutFinding =
       threshold: number;
       setCode: string | null;
       belongs: Belongs;
-      /** §4.8: the slot this strip matched also needs the password. False when unknown. */
-      needsPassword: boolean;
+      /**
+       * §4.8: whether the slot this strip matched also needs the password. Null
+       * when the strip matched no slot (a different backup, or none to compare
+       * with), because the slot type is then not known and nothing may be said.
+       */
+      needsPassword: boolean | null;
     }
   | { kind: "strip-damaged" }
   | { kind: "part"; index: number; total: number; belongs: Belongs }
@@ -138,7 +142,7 @@ export async function checkPrintoutCode(
       threshold: share.threshold,
       setCode: shareTextSetCode(text),
       belongs,
-      needsPassword: match?.needsPassword ?? false,
+      needsPassword: match ? match.needsPassword : null,
     };
   }
 
@@ -191,9 +195,11 @@ export function describePrintoutFinding(f: PrintoutFinding): string {
     case "strip":
       return (
         `Recovery strip ${f.index}${f.setCode ? `, set ${f.setCode}` : ""}, ` +
-        (f.needsPassword
-          ? `any ${f.threshold} with the password open it: `
-          : `any ${f.threshold} open it: `) +
+        (f.needsPassword === null
+          ? `any ${f.threshold} open it, with the password if the backup was made that way: `
+          : f.needsPassword
+            ? `any ${f.threshold} with the password open it: `
+            : `any ${f.threshold} open it: `) +
         verdict(f.belongs, "backup")
       );
     case "strip-damaged":

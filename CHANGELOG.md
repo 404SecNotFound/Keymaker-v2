@@ -38,8 +38,11 @@
   vault sheet printed no set code to match them by. The check now recognises
   those strips, matches them against the backup in full as before, and says
   that any of the threshold with the password open it. Strips of another
-  backup are still reported as another backup's. The container format is
-  unchanged.
+  backup are still reported as another backup's, and for a strip that matches
+  no backup on screen, or none at all, the check no longer says whether the
+  password is needed, since it cannot know: it says that any of the threshold
+  open it, with the password if the backup was made that way. The container
+  format is unchanged.
 - **An update accepted in one tab no longer reloads a tab holding unsaved
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
