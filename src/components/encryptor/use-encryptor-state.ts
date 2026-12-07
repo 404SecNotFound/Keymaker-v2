@@ -1073,12 +1073,22 @@ export function useEncryptorState() {
   // seed phrase is caught BEFORE it gets encrypted into a long-term backup.
   // Deliberately color-only (border tint) — no text badge that would tell a
   // shoulder-surfer the blurred field holds a seed phrase.
+  //
+  // The reset to "none" is its own effect, keyed on whether the check applies
+  // at all, and not a branch of the one that depends on `textSecret`. In seed
+  // mode that effect ran after every keystroke and wrote "none" over "none";
+  // React cannot always tell that changed nothing, so each keystroke queued a
+  // re-render of the whole form behind its own. Enough of those without a gap
+  // between them and React throws "Maximum update depth exceeded" from inside
+  // a keystroke, which drops the letter. See tests/browser/seed-burst.spec.ts.
+  // The grid reports per word and never needs this whole-phrase verdict.
+  const seedCheckIdle =
+    mode !== "encrypt" || inputType !== "text" || seedMode || !textSecret.trim();
   useEffect(() => {
-    // The grid reports per word and never needs this whole-phrase verdict.
-    if (mode !== "encrypt" || inputType !== "text" || seedMode || !textSecret.trim()) {
-      setTextSecretSeedStatus("none");
-      return;
-    }
+    if (seedCheckIdle) setTextSecretSeedStatus("none");
+  }, [seedCheckIdle]);
+  useEffect(() => {
+    if (seedCheckIdle) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
@@ -1096,7 +1106,7 @@ export function useEncryptorState() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [textSecret, mode, inputType, seedMode]);
+  }, [textSecret, seedCheckIdle]);
 
   /**
    * Gate the text field before its contents reach React state or the DOM.
@@ -3646,11 +3656,16 @@ export function useEncryptorState() {
    * pathological paste costs the same as a healthy one (§ the paste gate
    * bounds the full decode separately).
    */
+  //
+  // Clearing the peek off the Decrypt tab is its own effect, keyed on `mode`,
+  // for the reason the seed check's reset is: written inside the effect that
+  // follows `textSecret`, it ran on every keystroke in the Encrypt tab's seed
+  // grid and queued a no-op re-render of the whole form each time.
   useEffect(() => {
-    if (mode !== "decrypt") {
-      setDecryptPeek(null);
-      return;
-    }
+    if (mode !== "decrypt") setDecryptPeek(null);
+  }, [mode]);
+  useEffect(() => {
+    if (mode !== "decrypt") return;
     let cancelled = false;
     (async () => {
       try {
