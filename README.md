@@ -416,10 +416,6 @@ cd keymaker-local && python3 -m http.server 8000
 From then on the code is a file you control: nothing re-fetches it, and an
 attacker needs your machine rather than the host.
 
-The **Download for offline use** control in the app's top bar opens a short dialog
-with links to the latest release, to the verification steps and to this section.
-It points at the procedure above; it is not a one-click offline app.
-
 **Do not open `index.html` directly from disk.** The release is built for the
 path it is served from, so its scripts and stylesheets are referenced
 absolutely — from a `file://` URL those resolve against the filesystem root and
@@ -432,6 +428,10 @@ the server root fails the same way.
 [docs/VERIFYING.md](docs/VERIFYING.md) has the commands, and the in-app
 [verify page](https://404secnotfound.github.io/Keymaker-v2/verify.html) prints
 them filled in for the build in front of you.
+
+The **Download for offline use** control in the app's top bar opens a short dialog
+with links to the latest release, to the verification steps and to this section.
+It points at the procedure above; it is not a one-click offline app.
 
 **Built-from-source removes the last party**, at the cost of trusting Node and
 the dependency tree instead. The build is reproducible and CI enforces that, so
@@ -930,7 +930,7 @@ licensed GPL-3. The cryptographic design — Argon2id, chained AEAD ciphers, the
 self-describing authenticated container, and the dice entropy calculator — is ported
 from the Morpheus project.
 
-The in-app offline download button and several roadmap ideas (Phase 10 in
+The in-app offline download control and several roadmap ideas (Phase 10 in
 [docs/ROADMAP.md](docs/ROADMAP.md)) were inspired by
 [EntropyLab](https://github.com/OogaBoogaX/entropylab), which is released into the
 public domain. No code was taken from it.

@@ -25,20 +25,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { KEYMAKER_REPO } from "./shared";
-
-export const OFFLINE_RELEASE_URL = `${KEYMAKER_REPO}/releases/latest`;
-export const OFFLINE_VERIFY_URL = `${KEYMAKER_REPO}/blob/main/docs/VERIFYING.md#the-same-check-against-a-tagged-release`;
-export const OFFLINE_SERVE_URL = `${KEYMAKER_REPO}#three-ways-to-run-this-and-what-each-one-costs`;
+import { OFFLINE_RELEASE_URL, OFFLINE_SERVE_URL, OFFLINE_VERIFY_URL } from "@/lib/offline-links";
 
 const linkClass =
-  "block rounded-lg border border-border px-3 py-2 text-[0.8125rem] font-medium text-foreground transition-colors hover:border-border-strong";
+  "block rounded-lg border border-border px-3 py-2 text-[0.8125rem] font-medium text-foreground transition-colors hover:border-border-strong focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
 export function OfflineDownload() {
+  // `km-offline` collapses to an icon at 900px, not the 760px the other two
+  // use, because this label is long: between 761 and about 850px the three
+  // together did not fit the bar and it wrapped onto two lines.
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <button type="button" data-testid="offline-open" className="km-command" title="Download for offline use">
+        <button type="button" data-testid="offline-open" className="km-command km-offline">
           <Download className="h-4 w-4" aria-hidden="true" />
           <span>Download for offline use</span>
         </button>
@@ -55,7 +54,7 @@ export function OfflineDownload() {
         </DialogHeader>
 
         <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">
-          It is not a one-click app. The release is a tarball: check its signature, unpack it and
+          It is not a one-click app. The release is a tarball: check it against the signed <code className="rounded bg-inset px-1 py-0.5 text-[0.75rem]">SHA256SUMS</code> file that comes with it, unpack it and
           serve the folder from a local web server. It does not open from a <code className="rounded bg-inset px-1 py-0.5 text-[0.75rem]">file://</code> address.
         </p>
 

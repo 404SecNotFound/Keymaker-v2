@@ -1659,6 +1659,16 @@ download button, for the reason 10.1 gives. The offline control and several of
 these ideas came from reading EntropyLab, a public-domain project; no code was
 taken from it.
 
+**Considered and left out.** A multi-signer release threshold (several
+maintainers, k of n must sign) does not fit a project with one maintainer; the
+nearest equivalent is the offline owner key in `docs/PQ-RELEASE-SIGNATURE.md`
+section 11, and a threshold becomes a question only if a second maintainer
+joins. Non-selectable secret text (`user-select: none` on revealed secrets) is
+not proposed: secrets are already masked until revealed and copying is an
+explicit action with a 60-second clipboard clear, `user-select` stops neither a
+screenshot nor the copy button, and it gets in the way of keyboard and
+assistive-technology users. Either can be reopened.
+
 ### 10.1 A single-file `keymaker.html` that opens from `file://`
 
 **Why.** Today the offline route is a tarball that has to be verified, extracted
@@ -1686,12 +1696,14 @@ Open questions, none of them settled:
   offline cache, the precache manifest and the "sealed status" check of the
   running files against the manifest (`sealed-status.tsx`) do not apply there.
   What replaces the in-place check, if anything, is open.
-- **Signing and verification.** The release workflow signs `SHA256SUMS`, attests
-  the tarball and carries the tarball-bound post-quantum signature
-  (`docs/PQ-RELEASE-SIGNATURE.md`, S-03). How a single file is signed and
-  verified, whether it joins the manifest or is a second asset with its own
-  signature, and what the PQ signature binds to when the thing a user holds is
-  not the tarball, all need a decision before the file is published.
+- **Signing and verification.** The release workflow signs `SHA256SUMS` and
+  attests the tarball. A post-quantum signature bound to the tarball is designed
+  and its verifier is merged (`docs/PQ-RELEASE-SIGNATURE.md` section 11, S-03),
+  but no release carries one until the owner's key ceremony (stage S3) is done.
+  How a single file is signed and verified, whether it joins the manifest or is
+  a second asset with its own signature, and what a tarball-bound signature
+  would bind to when the thing a user holds is not the tarball, all need a
+  decision before the file is published.
 - **Reproducibility.** The build is checked byte for byte across two clean
   builds. A generated single file has to meet the same bar, including the order
   it inlines things and any embedded build identifier.
@@ -1733,8 +1745,10 @@ route, while Compact SeedQR is raw entropy bytes in a binary QR, and whether
 `jsqr` returns those bytes intact has to be tested against real codes. Where
 the decoded words land, and that a scanned seed is held and erased like a typed
 one, need the same ownership rules as 9.4. Which wordlist and word counts to
-accept, and how to refuse a code that is neither, are open. It must not widen
-what `qr-decode.ts` accepts for container codes.
+accept, and how to refuse a code that is neither, are open. `qr-decode.ts` only
+turns an image into a string; the new branch belongs in the text routing
+(`handleTextSecretChange`), and must not change how a `keym2:`, `KMPART2:` or
+`KMSHARE2:` string is routed.
 
 ### 10.4 A notice for an internet-connected device
 
@@ -1747,8 +1761,9 @@ is small and consistent with the control now in the header, but it only helps
 people who read it.
 
 Open questions: shown to everyone on the hosted site or only when the page
-detects it is online (`navigator.onLine` is a hint, not a fact, and this app
-already says so); how not to become a banner that is dismissed without being
+detects it is online (`navigator.onLine` reports the browser's own view, not
+whether the network is reachable; `sealed-status.tsx` notices it and claims
+nothing from it); how not to become a banner that is dismissed without being
 read, which the disclaimer was designed against; and how it reads on the
 single-file build, where it should say something different.
 
@@ -1758,9 +1773,7 @@ single-file build, where it should say something different.
 by tapping, which suits a touch device and avoids a hardware keylogger on a
 shared machine. It is ranked fifth because the benefit is narrower than it
 sounds: it does nothing against a compromised operating system or browser, and
-the word buttons are visible to anyone looking at the screen. Separately,
-fast typing into the seed grid is under investigation; this item is not a
-claim about that, and the two should not be confused.
+the word buttons are visible to anyone looking at the screen.
 
 Open questions: a picker of the 2048 words, or only the words the typed prefix
 still allows (four letters identify any BIP-39 word); whether it fits a 320 px
@@ -1770,16 +1783,17 @@ usability.
 
 ### 10.6 An OpenTimestamps proof for each release digest
 
-**Why.** A GitHub build attestation is already attached to the tarball and to
+**Why.** A GitHub build attestation is already made for the tarball and for
 `SHA256SUMS` (`.github/workflows/release.yml`, `docs/VERIFYING.md`, "A second
-statement about the same bytes, from GitHub"), and the tarball-bound
-post-quantum signature is in the release process (`docs/PQ-RELEASE-SIGNATURE.md`),
-so neither is repeated here. What neither gives is a time: proof that this
+statement about the same bytes, from GitHub"), and a tarball-bound post-quantum
+signature is designed, with its verifier merged, though no release carries one
+yet (`docs/PQ-RELEASE-SIGNATURE.md`, stage S3 is outstanding), so neither is
+repeated here. What neither gives is a time: proof that this
 digest existed before some date, independent of any signing key. That is the
 property the Docs chapter asks users to approximate by writing a digest down.
-Ranked last because the existing signatures already cover the claim most
-people check, and a timestamp matters only to someone worried about a
-forged-later release.
+Ranked last because the Sigstore signature and the attestation already cover
+the claim most people check, and a timestamp matters only to someone worried
+about a forged-later release.
 
 Open questions: where the `.ots` proof is made and attached (the release
 workflow, or the owner after the fact, since Bitcoin confirmation takes hours);

@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { OFFLINE_RELEASE_URL, OFFLINE_SERVE_URL, OFFLINE_VERIFY_URL } from "../../src/lib/offline-links";
 
 /**
  * "Download for offline use" in the top bar.
@@ -12,6 +14,8 @@ import type { Page } from "@playwright/test";
  */
 
 const REPO = "https://github.com/404SecNotFound/Keymaker-v2";
+// Spelled out here as well as imported: the component's constants are what the
+// page renders, these are what the page is supposed to say.
 const RELEASE = `${REPO}/releases/latest`;
 const VERIFY = `${REPO}/blob/main/docs/VERIFYING.md#the-same-check-against-a-tagged-release`;
 const SERVE = `${REPO}#three-ways-to-run-this-and-what-each-one-costs`;
@@ -55,6 +59,22 @@ for (const width of [320, 761, 800, 1440]) {
   });
 }
 
+for (const width of [761, 800, 840, 880, 900]) {
+  test(`the top bar stays on one line at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    await expect(control(page)).toBeVisible();
+    const m = await page.locator(".km-topbar").evaluate((bar) => ({
+      bar: bar.getBoundingClientRect().height,
+      kids: Array.from(bar.children).map((el) => ({ cls: el.className.toString().slice(0, 40), h: el.getBoundingClientRect().height })),
+    }));
+    // A wrapped bar is a second line of controls: the bar roughly doubles and
+    // the wrapped buttons grow to two lines of text each.
+    expect(m.bar, `the bar is ${m.bar}px tall at ${width}px`).toBeLessThanOrEqual(64);
+    for (const k of m.kids) expect(k.h, `${k.cls} is ${k.h}px tall at ${width}px`).toBeLessThanOrEqual(40);
+  });
+}
+
 test("it opens a dialog with three plain links to the right places", async ({ page }) => {
   await page.goto("/");
   await control(page).click();
@@ -94,7 +114,7 @@ test("its copy says what the download is and does not promise more", async ({ pa
   const text = await page.getByTestId("offline-dialog").innerText();
   expect(text).toMatch(/not a one-click app/i);
   expect(text).toMatch(/tarball/i);
-  expect(text).toMatch(/signature/i);
+  expect(text).toMatch(/signed\s+SHA256SUMS/);
   expect(text).toMatch(/local web server/i);
   expect(text).toContain("file://");
   // No version number: /releases/latest is what follows the newest release.
@@ -128,16 +148,90 @@ test("the dialog fits a 320px screen and closes back to the control", async ({ p
   await expect(control(page)).toBeFocused();
 });
 
-test("opening it makes no request off this origin", async ({ page }) => {
-  const foreign: string[] = [];
-  page.on("request", (req) => {
-    const url = new URL(req.url());
-    if (url.protocol.startsWith("http") && url.hostname !== "127.0.0.1") foreign.push(req.url());
+test("opening it attempts no network access of any kind", async ({ page }) => {
+  // Attempts, not completed requests. Under `connect-src 'none'` the browser
+  // refuses a fetch() before a request exists, so page.on("request") would see
+  // nothing and a fetch added to the open handler would pass. These wrap the
+  // calls themselves, and a CSP violation is recorded too.
+  await page.addInitScript(() => {
+    const attempts: string[] = [];
+    (window as unknown as { __attempts: string[] }).__attempts = attempts;
+    const note = (kind: string, detail: unknown) => attempts.push(`${kind} ${String(detail)}`);
+    const realFetch = window.fetch;
+    window.fetch = function (this: unknown, ...args: Parameters<typeof fetch>) {
+      note("fetch", args[0] instanceof Request ? args[0].url : args[0]);
+      return realFetch.apply(window, args);
+    };
+    const realOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, ...args: unknown[]) {
+      note("xhr", args[1]);
+      return (realOpen as (...a: unknown[]) => void).apply(this, args);
+    } as typeof XMLHttpRequest.prototype.open;
+    const realBeacon = navigator.sendBeacon?.bind(navigator);
+    navigator.sendBeacon = (url: string | URL, data?: BodyInit | null) => {
+      note("beacon", url);
+      return realBeacon ? realBeacon(url, data) : false;
+    };
+    const RealWebSocket = window.WebSocket;
+    window.WebSocket = function (this: unknown, url: string | URL, protocols?: string | string[]) {
+      note("websocket", url);
+      return new RealWebSocket(url, protocols);
+    } as unknown as typeof WebSocket;
+    document.addEventListener("securitypolicyviolation", (e) => note("csp", `${e.violatedDirective} ${e.blockedURI}`), true);
   });
+
   await page.goto("/");
+  const attempts = () => page.evaluate(() => (window as unknown as { __attempts: string[] }).__attempts.slice());
+  // The page may legitimately do things while it starts. The claim is about
+  // opening the dialog, so the record starts from the moment before the click.
+  await page.evaluate(() => { (window as unknown as { __attempts: string[] }).__attempts.length = 0; });
+
   await control(page).click();
   await expect(page.getByTestId("offline-dialog")).toBeVisible();
-  // The links are not followed and nothing is prefetched.
   await page.waitForTimeout(500);
-  expect(foreign).toEqual([]);
+  expect(await attempts()).toEqual([]);
+});
+
+/**
+ * The dialog's two documentation anchors have to name headings that exist. A
+ * link whose `#fragment` matches nothing still lands on the right page and
+ * silently scrolls nowhere, so it never looks broken. GitHub's slug rule:
+ * lower-case, keep letters, digits, spaces, underscores and hyphens, spaces
+ * become hyphens. Headings inside code fences are not headings.
+ */
+const slugs = (file: string): Set<string> => {
+  const out = new Set<string>();
+  let fenced = false;
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; continue; }
+    if (fenced) continue;
+    const m = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    if (!m || m[1] === undefined) continue;
+    const text = m[1].replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_~]/g, (c) => (c === "_" ? "_" : ""));
+    out.add(text.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replace(/ /g, "-"));
+  }
+  return out;
+};
+
+test("the dialog's documentation anchors name headings that exist", () => {
+  // Expected anchors come from the constants the page renders, not from copies
+  // of them here, so the link and this check cannot drift apart.
+  const verify = new URL(OFFLINE_VERIFY_URL);
+  const serve = new URL(OFFLINE_SERVE_URL);
+  expect(verify.pathname.endsWith("/docs/VERIFYING.md")).toBe(true);
+  expect(serve.pathname.replace(/\/$/, "").endsWith("/Keymaker-v2")).toBe(true);
+
+  const verifyAnchor = verify.hash.slice(1);
+  const serveAnchor = serve.hash.slice(1);
+  expect(verifyAnchor).not.toBe("");
+  expect(serveAnchor).not.toBe("");
+  expect([...slugs("docs/VERIFYING.md")], `no heading in docs/VERIFYING.md slugs to #${verifyAnchor}`).toContain(verifyAnchor);
+  expect([...slugs("README.md")], `no heading in README.md slugs to #${serveAnchor}`).toContain(serveAnchor);
+
+  // The three URLs are the ones the page is meant to carry, and the repository
+  // address agrees with the one the rest of the app uses.
+  expect(OFFLINE_RELEASE_URL).toBe(RELEASE);
+  expect(OFFLINE_VERIFY_URL).toBe(VERIFY);
+  expect(OFFLINE_SERVE_URL).toBe(SERVE);
+  expect(readFileSync("src/components/encryptor/shared.ts", "utf8")).toContain(`KEYMAKER_REPO = "${REPO}"`);
 });
