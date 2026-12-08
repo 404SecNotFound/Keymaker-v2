@@ -57,9 +57,9 @@
   judged only then.
 - **A paste of words the seed grid cannot read now says so.** Words written in
   bold or fullwidth letters, or in another script, and separated by spaces,
-  were dropped without a word. The status line now says nothing was placed and
-  that the words need to be in plain letters. What the grid accepts is
-  unchanged.
+  were dropped without a word. The status line now says nothing was placed,
+  that none of the pasted text is made of the letters a to z, and asks for the
+  words again in plain letters. What the grid accepts is unchanged.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB

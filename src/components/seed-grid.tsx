@@ -472,7 +472,7 @@ export function placeWords(
 
 /** Said when a paste has whitespace in it and not one word in the letters a to z. */
 export const NO_PLAIN_LETTERS =
-  "None of the pasted text is made of the letters a to z, so no word could be read. Words written in bold, fullwidth, accented or other styled letters are not read; paste them again in plain letters.";
+  "None of the pasted text is made of the letters a to z, so no word could be read. Paste the words again in plain letters.";
 
 /**
  * What a paste into cell `i` does to a grid holding `words`. `refuse`: nothing

@@ -1203,6 +1203,18 @@ test.describe("a numbered paste writes the cells its numbers name and leaves the
     await expect(status(page)).toHaveText("15 of 18 words entered.");
   });
 
+  test("11 to 13 pasted into a 12-word grid holding 1 to 12 starts inside it, grows it to 15, and leaves 1 to 10", async ({ page }) => {
+    await pasteInto(page, 1, TWELVE.join(" "));
+    await pasteInto(page, 1, numberedRun(LIST.slice(12, 15), 11));
+    await expectWords(page, TWELVE.slice(0, 10));
+    await expectWords(page, LIST.slice(12, 15), 11);
+    for (const n of [14, 15]) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+    await expect(page.getByRole("button", { name: "15", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(status(page)).toHaveText("13 of 15 words entered.");
+    await expect(status(page)).toHaveAttribute("data-tone", "muted");
+    await expect(status(page)).not.toContainText("Checksum");
+  });
+
   test("7 to 12 into an empty grid lands in cells 7 to 12", async ({ page }) => {
     await pasteInto(page, 1, numberedRun(LIST.slice(6, 12), 7).split("\n").reverse().join("\n"));
     for (let n = 1; n <= 6; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
@@ -1249,7 +1261,9 @@ test.describe("a paste of words in no letters the grid reads says so, and takes 
     test(`${name}: refused with a message, and the grid is as it was`, async ({ page }) => {
       await pasteInto(page, 1, text);
       await expectRefused(page, NO_PLAIN_LETTERS);
-      await expect(status(page)).toContainText("paste them again in plain letters");
+      await expect(status(page)).toContainText(
+        "Nothing was placed. None of the pasted text is made of the letters a to z, so no word could be read. Paste the words again in plain letters."
+      );
     });
   }
 
@@ -1312,4 +1326,32 @@ test.describe("a paste of words in no letters the grid reads says so, and takes 
     await expectWords(page, ["abandon", "ability", "able"]);
     await expect(status(page)).not.toContainText("Nothing was placed.");
   });
+});
+
+test.describe("a paste of whitespace alone is left to the browser, as it always was", () => {
+  // Pinned as it is, not as it should be: the paste is not taken over, so it
+  // replaces the selected word with nothing and no message is said. Whether it
+  // ought to is the owner's to decide; a change here must be a decision.
+  for (const [name, text] of [
+    ["a space", " "],
+    ["a newline", "\n"],
+    ["a no-break space", "\u00a0"],
+  ] as const) {
+    test(`${name} pasted over the selected word in cell 3 clears that cell and nothing else, with no message`, async ({ page }) => {
+      await pasteInto(page, 1, "abandon ability able about above");
+      await expectWords(page, ["abandon", "ability", "able", "about", "above"]);
+      await cell(page, 3).click();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+      await page.keyboard.press("ControlOrMeta+V");
+      await expect(cell(page, 3)).toHaveValue("");
+      await expectWords(page, ["abandon", "ability"]);
+      await expectWords(page, ["about", "above"], 4);
+      for (let n = 6; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+      await expect(status(page)).not.toContainText("Nothing was placed.");
+      await expect(status(page)).not.toContainText(NO_PLAIN_LETTERS);
+      await expect(status(page)).toHaveText("4 of 12 words entered.");
+      await expect(status(page)).toHaveAttribute("data-tone", "muted");
+    });
+  }
 });
