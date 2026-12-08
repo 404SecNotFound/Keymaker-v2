@@ -1,9 +1,10 @@
 # Security and bug scan, 3 December 2026
 
 A findings register. It records what an automated scan found so the owner can
-decide what to fix and in what order. Five findings, S-01, S-02, S-03, S-07 and
-S-08, have since been fixed, and the fixes are merged into `main`. Every other
-finding is unfixed.
+decide what to fix and in what order. Seven findings, S-01, S-02, S-03, S-04,
+S-05, S-07 and S-08, have since been fixed, and the fixes are merged into
+`main`. One more, S-06, is fixed in part, and its entry says which part is still
+open. Every other finding is unfixed.
 
 **Read this first.** Every finding below was produced by automated review agents
 and then checked by one or two further agents told to refute it. No human has
@@ -56,12 +57,13 @@ Limits that affect how far to trust the result.
 
 | Fix status | Count |
 |---|---|
-| Fixed and merged into `main` (S-01, S-02, S-03, S-07, S-08) | 5 |
-| Not fixed | 68 |
+| Fixed and merged into `main` (S-01, S-02, S-03, S-04, S-05, S-07, S-08) | 7 |
+| Fixed in part, merged into `main` (S-06) | 1 |
+| Not fixed | 65 |
 | Total | 73 |
 
 The counts above describe the scan result and have not been changed. S-01 is
-fixed by pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), S-02 by pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), S-03 by pull request [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) with a follow-up in pull request [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340), S-07 by pull request [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335) and S-08 by pull request [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337), all merged into `main`.
+fixed by pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), S-02 by pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), S-03 by pull request [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) with a follow-up in pull request [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340), S-04 by pull request [#345](https://github.com/404SecNotFound/Keymaker-v2/pull/345), S-05 by pull request [#346](https://github.com/404SecNotFound/Keymaker-v2/pull/346), S-06 in part by pull request [#347](https://github.com/404SecNotFound/Keymaker-v2/pull/347), S-07 by pull request [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335) and S-08 by pull request [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337), all merged into `main`. S-06 is fixed in part by pull request [#347](https://github.com/404SecNotFound/Keymaker-v2/pull/347), and a switch to a different input pill is still open.
 
 What the scan did not find. No path was reported that lets someone holding only
 a container file read the secret, forge a container that authenticates, or
@@ -84,9 +86,9 @@ places.
 | [S-01](#s-01) | high / medium | New. Fixed in [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), merged | yes | `docs/VERIFYING.md:47` | The documented verification recipe writes server-chosen paths to disk before any signature is checked |
 | [S-02](#s-02) | medium | New. Fixed in [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), merged | no | `src/components/encryptor/use-encryptor-state.ts:3548` | "Use key file" can be on with no file selected, so the backup is sealed with the password only while the summary says "key file" |
 | [S-03](#s-03) | medium | New. Fixed in [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) and [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340), merged | yes | `scripts/verify-pq-signature.mjs:555` | PQ release verifier does not tie the tarball to the Sigstore-signed manifest, so the SLH-DSA key alone can vouch for a swapped tarball |
-| [S-04](#s-04) | medium | Partly recorded | yes | `src/lib/keym-v2.ts:2633` | Printout check reports genuine strips of a password-and-shares backup as belonging to a different backup |
-| [S-05](#s-05) | medium / low | Partly recorded | yes | `src/components/encryptor/use-encryptor-state.ts:1750` | Switching Text to Seed phrase rewrites the typed secret irreversibly and the rewritten text is what gets sealed |
-| [S-06](#s-06) | medium / low | Recorded before, still open | no | `src/components/encryptor/use-encryptor-state.ts:1719` | Clicking an input pill, including the one already selected, destroys an unsaved Text-mode backup or cancels a running job |
+| [S-04](#s-04) | medium | Partly recorded. Fixed in [#345](https://github.com/404SecNotFound/Keymaker-v2/pull/345), merged | yes | `src/lib/keym-v2.ts:2633` | Printout check reports genuine strips of a password-and-shares backup as belonging to a different backup |
+| [S-05](#s-05) | medium / low | Partly recorded. Fixed in [#346](https://github.com/404SecNotFound/Keymaker-v2/pull/346), merged | yes | `src/components/encryptor/use-encryptor-state.ts:1750` | Switching Text to Seed phrase rewrites the typed secret irreversibly and the rewritten text is what gets sealed |
+| [S-06](#s-06) | medium / low | Recorded before. Fixed in part in [#347](https://github.com/404SecNotFound/Keymaker-v2/pull/347), merged. A switch to a different input pill is still open | no | `src/components/encryptor/use-encryptor-state.ts:1719` | Clicking an input pill, including the one already selected, destroys an unsaved Text-mode backup or cancels a running job |
 | [S-07](#s-07) | medium / low | Recorded before. Fixed in [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335), merged | yes | `reference/keym2.py:6610` | keym2.py with --out equal to --in can truncate the only container or replace it with plaintext |
 | [S-08](#s-08) | medium / low | Recorded before. Fixed in [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337), merged | yes | `src/lib/keym-v2.ts:1473` | Argon2id memory-allocation failure is reported as a wrong password in the app, keym2.py and the v1 path |
 | [S-09](#s-09) | low | New | yes | `public/sw.js:265` | Service worker does not fall back to the cached app when the host answers with an HTTP error |
@@ -256,7 +258,7 @@ Fixed in pull request [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/
 
 - Kind. bug
 - Severity. medium
-- Status. Partly recorded
+- Status. Partly recorded. Fixed in pull request [#345](https://github.com/404SecNotFound/Keymaker-v2/pull/345), merged into `main`.
 - Location. `src/lib/keym-v2.ts:2633`
 - Demonstrated by running code. yes
 - Reported by 1 finder(s), checked by 2 verifier(s). All verdicts were "confirmed".
@@ -277,13 +279,17 @@ Have shamirSlotSaltsKeym2 include KEYM2_SLOT_TYPE_BOTH slots (or add a share-set
 
 Not recorded as such. docs/ROADMAP.md:984 (item 9.1) covers a sibling defect, the inheritance plan ignoring "The strips need the password too", but not the printout check or the missing set code on the paper-vault sheet.
 
+**Resolution**
+
+Fixed in pull request [#345](https://github.com/404SecNotFound/Keymaker-v2/pull/345) (branch `claude/s-04-printout-check-shares`, head commit `7cbfe12`). The pull request is merged into `main`, and all 15 CI checks passed on its head commit before merging. The head commit is a merge of `main` into the branch that resolved a conflict in `CHANGELOG.md`, and an earlier merge did the same. The container format is unchanged. A new function, `shareSlotsKeym2` in `src/lib/keym-v2.ts`, returns every slot that carries a share set, the Shamir slot (0x02) and the password-and-shares slot (0x03), with a flag for whether the strips also need the password. `shamirSlotSaltsKeym2` now returns the salts of both slot types, so the paper vault sheet prints a set code for a password-and-shares backup. `src/lib/printout-check.ts` matches a strip in full against either slot type. A strip that matches a 0x03 slot is described as opened by any k of them with the password. A strip that matches no slot, because it is from another backup or no backup is on screen, says nothing definite about the password and reads that any k open it, with the password if the backup was made that way. The second commit made that change, because a flag that read false for an unmatched strip would have told its holder that the strips alone suffice. The new cases in `scripts/printout-check-test.mjs` and `tests/browser/printout-check.spec.ts` accept password-and-shares strips against their own backup, refuse them against another password-and-shares backup, a shares-only backup, a password-only backup and a four-byte near match, refuse strips that differ in one set id byte, and match each set to its own slot in a backup that holds both slot types. Not verified. The pull request reports that typecheck, release-notes, recovery, a plain build and the Chromium browser run passed locally before `main` moved, and says CI covers the current base. No source says the new tests were shown to fail with the fix removed. Beyond the scan's own run, no source says the finding was reproduced on unmodified `main` before the fix.
+
 ### S-05
 
 **Switching Text to Seed phrase rewrites the typed secret irreversibly and the rewritten text is what gets sealed**
 
 - Kind. bug
 - Severity. medium / low
-- Status. Partly recorded
+- Status. Partly recorded. Fixed in pull request [#346](https://github.com/404SecNotFound/Keymaker-v2/pull/346), merged into `main`.
 - Location. `src/components/encryptor/use-encryptor-state.ts:1750`
 - Demonstrated by running code. yes
 - Reported by 2 finder(s), checked by 4 verifier(s). All verdicts were "confirmed".
@@ -304,13 +310,17 @@ Keep the pre-clean text (a ref or state wiped with the other secrets) when enter
 
 Partly recorded: docs/reports/REVIEW-2026-10-22.md item 8 (line 85) proposes "keep the pre-clean text in a ref across the Text-to-Seed rewrite" as part of a different finding (same-type pill click); that fix has not landed. The lossy truncation/stripping itself is not recorded as its own finding in SECURITY-AUDIT.md, docs/ROADMAP.md or docs/reports.
 
+**Resolution**
+
+Fixed in pull request [#346](https://github.com/404SecNotFound/Keymaker-v2/pull/346) (branch `claude/s-05-text-to-seed-rewrite`, head commit `1c9b7f7`). The pull request is merged into `main`, and all 15 CI checks passed on its head commit before merging. The head commit is a merge of `main` into the branch that resolved a conflict in `CHANGELOG.md`. Entering Seed phrase from Text still cleans the text into the grid and writes the cleaned words to the secret, so the cells and the sealed bytes agree. When the cleaning changed the text, `handleInputTypeChange` in `src/components/encryptor/use-encryptor-state.ts` now also keeps the typed text and the cleaned string it wrote. Leaving Seed phrase, to Text or to File, puts the typed text back if the secret still equals the cleaned string, and the held copy is always cleared on leaving, so it cannot overwrite a later secret. Pressing a phrase length and pressing it back, or changing a word and changing it back, gives the typed text back, because the test is on the secret and not on whether the grid was touched. The held text is cleared by Wipe now, the lock and a seal, and it arms the lock timer and the Wipe now button, because a secret of digits and punctuation cleans to no words. What is not changed. What seed mode seals is still the grid's words, so a backup sealed while Seed phrase is selected still holds the cleaned text. A word changed to a different word keeps the grid's words, and the typed text is not restored. The other option in the suggested fix, a refusal or a confirmation when the text is not seed-shaped, is not implemented, and the switch still shows no warning. `tests/browser/seed-text-restore.spec.ts` covers the round trip by value and by sealed bytes, text past 24 tokens, an edited grid, File, an empty box, a sealed secret not coming back and the wipe. The commit messages report that each guard was shown to fail with its line removed and the round-trip tests with the change reverted. Not verified. The pull request reports that typecheck, release-notes, recovery, a plain build and the Chromium browser run passed locally before `main` moved, and says CI covers the current base. Beyond the scan's own run, no source says the finding was reproduced on unmodified `main` before the fix.
+
 ### S-06
 
 **Clicking an input pill, including the one already selected, destroys an unsaved Text-mode backup or cancels a running job**
 
 - Kind. bug
 - Severity. medium / low
-- Status. Recorded before, still open
+- Status. Recorded before. Fixed in part in pull request [#347](https://github.com/404SecNotFound/Keymaker-v2/pull/347), merged into `main`. A switch to a different input pill is not fixed.
 - Location. `src/components/encryptor/use-encryptor-state.ts:1719`
 - Demonstrated by running code. no, code reading only
 - Reported by 3 finder(s), checked by 5 verifier(s). All verdicts were "confirmed".
@@ -343,6 +353,10 @@ Make `handleInputTypeChange` a no-op when the requested type equals the current 
 **Prior record**
 
 docs/ROADMAP.md:1366-1369 (section 9.6, part e) records "An input switch on the Encrypt tab and a new encrypt also clear it" as intended; mirrored in use-encryptor-state.ts:755 and 1763-1765. The same-pill click (no actual switch) and the cancel of a running operation by that click are not recorded there.
+
+**Resolution**
+
+Fixed in part in pull request [#347](https://github.com/404SecNotFound/Keymaker-v2/pull/347) (branch `claude/s-06-input-pill-click`, head commit `6648c02`). The pull request is merged into `main`, and all 15 CI checks passed on its head commit before merging. It was opened stacked on the S-05 branch, so that it showed only its own diff, and was retargeted to `main` before merging. The head commit merges the S-05 branch and `main` into it and resolved a conflict in `CHANGELOG.md`. What is closed. The File and Text pills in `src/components/encryptor/secret-form.tsx` now do nothing when they are already pressed, and the Seed phrase pill already had that guard. A press on the selected pill no longer ends a running seal or decrypt, empties the output box, or on Encrypt clears the receipt and the created backup, and on Decrypt it no longer clears the decrypted text. Text pressed over the Seed phrase grid is still a switch, because the Text pill is not selected there. `openInheritance` in `use-encryptor-state.ts` also called the input handler when the form was already landing on Encrypt with Text. It now works out the input the form lands on first and calls the handler only when that is not Text. So setting up an inheritance from the Tools tab, the command bar or Decrypt no longer erases the backup just made or stops a running seal. The guard sits on the pills and not in `handleInputTypeChange`, because the door and inheritance callers call the handler straight after a mode change, when its closure still holds the previous mode's input type. What is not closed. A switch to a different input pill is unchanged. It still ends a running job and, on Encrypt, empties the output box and clears the receipt and the created backup, with no confirmation, and after a Text or Seed phrase seal that container is the page's only copy. The pull request records this as intended in `docs/ROADMAP.md` section 9.6 part e and leaves it for a decision. The finding's title is therefore closed for the pill that is already selected and for the inheritance path, and open for every other pill. The alternative in the suggested fix, keeping the container across a switch or asking first, is not implemented. `tests/browser/input-pill-click.spec.ts` covers the selected Text, File and Seed phrase pills after a seal, the Text pill on Decrypt and during a seal, a real switch still switching, and the inheritance paths from Tools, the command bar and Decrypt. Two of its tests skip outside Chromium. The commit messages report that each pill's guard was shown to fail with its line removed, that with the change reverted the tests for Text after a seal, File, Decrypt and a press during a seal fail, and that the Seed phrase test passes either way because that pill already had its guard. Not verified. The pull request reports that typecheck, release-notes, recovery, a plain build and the Chromium browser run passed locally before `main` moved, and says CI covers the current base. The scan marked this finding as code reading only, and no source says it was reproduced in a browser on unmodified `main` before the fix.
 
 ### S-07
 
