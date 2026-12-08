@@ -9,8 +9,10 @@ import { join } from "node:path";
  * The entropy is 128 random bits and the last word carries the BIP-39
  * checksum (the first four bits of the SHA-256 of the entropy), so the grid
  * accepts it as a valid phrase. The words come from the app's own list, read
- * out of src/lib/bip39.ts. The phrase differs on every call and is never
- * logged or written anywhere; it belongs to no wallet.
+ * out of src/lib/bip39.ts. The phrase is generated afresh on every call and
+ * belongs to no wallet. It is not logged by the helper, but a test that fails
+ * has its `fill` values in the Playwright trace, and CI uploads that report,
+ * so it can appear there.
  */
 let list: string[] | null = null;
 

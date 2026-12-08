@@ -82,12 +82,14 @@
   had a download, a print or a save started from it, a question now says what
   would be lost and that it may be the only copy. It opens on Keep the backup,
   and Escape, a click outside and Close all keep it, with everything as it
-  was. Switch and lose it does what the switch did before. A download, a print
-  of the paper vault or a save counts, since the page cannot see more than
-  that it was started. Copying, the QR picture and the self-extracting page do
-  not count, so the question is still asked. With no backup on screen, or one
-  that was downloaded or printed, a switch is instant, as it is on Decrypt and
-  while a seal is running.
+  was. Switch and lose it does what the switch did before. A .keym download, a
+  print of the paper vault or a save counts, since the page cannot see more
+  than that it was started. Copying, the QR picture and the self-extracting
+  page do not count, so the question is still asked, and it says so: it reads
+  "This backup has not been downloaded as a .keym file or printed from this
+  page", not that nothing was downloaded. With no backup on screen, or one that
+  was downloaded as a .keym file or printed as a paper vault, a switch is
+  instant, as it is on Decrypt and while a seal is running.
 - **A click on a seed phrase cell no longer picks a suggestion.** The list of
   suggested words was drawn over the cells below the one being typed in, so a
   click or tap meant for one of them chose a suggestion instead. The word you
@@ -163,13 +165,6 @@
   the directory.
 
 ### Changed
-- **The question before an input switch says exactly what it counted.** Its
-  first sentence read "has not been downloaded or printed from this page",
-  which was untrue once the QR picture or the self-extracting page had been
-  saved, because those are downloads and do not count. It now reads "has not
-  been downloaded as a .keym file or printed from this page". What counts is
-  unchanged: a started .keym download, a paper vault sent to print, or a saved
-  file. Copy still does not.
 - **The file box says which limit applies in this browser.** It reads "1 GB
   max, saved where you choose" where the browser can stream, and "100 MB max
   in this browser" where it cannot. Firefox and Safari have no save dialog and

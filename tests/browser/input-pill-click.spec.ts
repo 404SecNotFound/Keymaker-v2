@@ -29,6 +29,20 @@ const receipt = (page: Page) => page.getByTestId("seal-receipt");
 const outputValue = (page: Page) =>
   page.evaluate(() => (document.querySelector("#output-text") as HTMLTextAreaElement | null)?.value ?? "");
 
+/**
+ * A press on the pill that is already pressed is not a switch, so the S-06
+ * question must not open. Asserted first and by itself: with the question open
+ * the receipt is still on screen behind it, which would pass a check that only
+ * looks for the receipt. The question opens in the same commit as the press,
+ * so a short wait is enough and a failure is reported at once, not after the
+ * default timeout.
+ */
+const expectNoQuestion = (page: Page) =>
+  expect(
+    page.getByTestId("input-switch-dialog"),
+    "the question about losing the backup opened for a press that switched nothing",
+  ).toHaveCount(0, { timeout: 2_000 });
+
 const nav = (page: Page, name: string) => visible(page.getByRole("tab", { name, exact: true }));
 
 /** Twelve words generated for this run, checksum valid; not a wallet. */
@@ -84,7 +98,8 @@ test("clicking the already-selected Text pill after a seal keeps the container a
 
   await pill(page, "Text").click();
 
-  await expect(receipt(page), "the receipt went with a click that switched nothing").toBeVisible();
+  await expectNoQuestion(page);
+  await expect(receipt(page), "the receipt went with a click that switched nothing").toBeVisible({ timeout: 5_000 });
   expect(await outputValue(page), "the only copy of the container was erased").toBe(container);
   await expect(pill(page, "Text")).toHaveAttribute("aria-pressed", "true");
 });
@@ -94,8 +109,9 @@ test("clicking the already-selected Seed phrase pill after a seal keeps the cont
 
   await pill(page, "Seed phrase").click();
 
-  await expect(receipt(page)).toBeVisible();
-  expect(await outputValue(page)).toBe(container);
+  await expectNoQuestion(page);
+  await expect(receipt(page), "the receipt went with a click that switched nothing").toBeVisible({ timeout: 5_000 });
+  expect(await outputValue(page), "the only copy of the container was erased").toBe(container);
 });
 
 test("clicking the already-selected File pill after a seal keeps the receipt", async ({ page }) => {
@@ -111,7 +127,8 @@ test("clicking the already-selected File pill after a seal keeps the receipt", a
 
   await pill(page, "File").click();
 
-  await expect(receipt(page), "the receipt went with a click that switched nothing").toBeVisible();
+  await expectNoQuestion(page);
+  await expect(receipt(page), "the receipt went with a click that switched nothing").toBeVisible({ timeout: 5_000 });
 });
 
 test("clicking the already-selected Text pill on the Decrypt tab keeps the decrypted text", async ({ page }) => {
