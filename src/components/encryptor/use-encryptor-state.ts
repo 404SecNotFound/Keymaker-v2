@@ -1871,6 +1871,82 @@ export function useEncryptorState() {
   }, [textSecret, preSeedText, setPending]);
 
   /**
+   * A backup is on screen and no export (download, print, save) has been started
+   * from it. The one definition: the cross-tab update guard (`holdsUnsaved`) and
+   * the S-06 input-switch question below both read it. A File-mode backup has
+   * `onScreen` false (it was written to a file as it was sealed) and a seal that
+   * is still running is not in the "created" phase, so neither counts.
+   */
+  const unexportedBackup =
+    workflow.phase === "created" && receipt?.onScreen === true && workflow.exports.length === 0;
+
+  /**
+   * S-06. A backup made in Text or Seed phrase mode lives only on this page:
+   * the seal cleared the text and the password, so the container in the output
+   * box is the one copy until it has been taken off. An input switch on the
+   * Encrypt tab discards it (section 06e), so a switch that would do that to a
+   * backup nobody has exported waits for an answer.
+   *
+   * "Exported" is the workflow's own ledger: a download, a print or a saved
+   * file has been started from this backup (`exports`). That is what the page
+   * can know, and no more: the browser does not say whether a file was kept or
+   * a sheet printed. Nothing else counts. Copying is out because the page
+   * overwrites the clipboard a minute later and a paste is not a saved file;
+   * the QR picture, the self-extracting page and a verify on the Decrypt tab
+   * are not recorded as exports, so they do not count either. When in doubt the
+   * answer is to ask.
+   *
+   * A File-mode backup has `armored` empty (it was written to a file as it was
+   * sealed), so there is nothing on screen to lose and no question. A seal that
+   * is still running has no backup yet: starting it cleared the last one.
+   */
+  const unexportedBackupOnScreen = mode === "encrypt" && unexportedBackup;
+
+  /**
+   * The question, while it is open. `resume` is the switch that was asked for,
+   * run unchanged on "Switch" and dropped on anything else. `opener` is the
+   * control that was pressed, so focus can go back to it.
+   */
+  const [inputSwitchAsk, setInputSwitchAsk] = useState<{
+    label: string;
+    opener: HTMLElement | null;
+    resume: () => void;
+  } | null>(null);
+  // The question has no meaning once the backup is gone (a wipe clears it) or
+  // the tab has changed, and answering it then would switch a form nobody asked
+  // to switch. The idle lock does not close it: the lock keeps an unsaved Text
+  // backup, so the question stands and its answers still work.
+  useEffect(() => {
+    if (inputSwitchAsk && !unexportedBackupOnScreen) setInputSwitchAsk(null);
+  }, [inputSwitchAsk, unexportedBackupOnScreen]);
+  const cancelInputSwitch = useCallback(() => setInputSwitchAsk(null), []);
+  const confirmInputSwitch = useCallback(() => {
+    const ask = inputSwitchAsk;
+    setInputSwitchAsk(null);
+    ask?.resume();
+  }, [inputSwitchAsk]);
+
+  /**
+   * What the input pills call. A press that is a real switch and would discard
+   * an unexported backup asks first; every other press goes straight through.
+   * `handleInputTypeChange` itself stays unguarded: openInheritance, the doors
+   * and the Decrypt side call it straight after a mode change, when its closure
+   * still holds the previous mode's input type, and none of them can reach it
+   * with an unexported backup on screen (see the callers).
+   */
+  const requestInputTypeChange = useCallback((newType: InputChoice, opener: HTMLElement | null = null) => {
+    if (unexportedBackupOnScreen) {
+      setInputSwitchAsk({
+        label: newType === 'seed' ? 'Seed phrase' : newType === 'file' ? 'File' : 'Text',
+        opener,
+        resume: () => handleInputTypeChange(newType),
+      });
+      return;
+    }
+    handleInputTypeChange(newType);
+  }, [unexportedBackupOnScreen, handleInputTypeChange]);
+
+  /**
    * Loading another backup ends one opened and waiting to be saved: the save
    * would write the old backup's contents under a page now showing the new
    * one. The worker drops the session and erases what it held.
@@ -2035,7 +2111,7 @@ export function useEncryptorState() {
    * seal for someone else; a file does not. Pressing the door already pressed
    * is a no-op, so a form in progress is never reset by a stray click.
    */
-  const openDoor = useCallback((door: Door) => {
+  const runDoor = useCallback((door: Door) => {
     if (committingRef.current) return;
     setWorkspacePage("workbench");
     if (door === currentDoor) return;
@@ -2063,6 +2139,31 @@ export function useEncryptorState() {
       setShamirEnabled(false);
     }
   }, [currentDoor, mode, inputType, handleModeChange, handleInputTypeChange]);
+
+  /**
+   * S-06. What the doors call. On the Encrypt tab the seed and file doors are
+   * input switches, the same as the pills, and discard the same backup, so
+   * they ask first, before anything moves: a "keep" leaves the page where it
+   * was, the workspace page included. The open door goes to Decrypt, which
+   * keeps the backup, and a door pressed from another tab goes through
+   * `handleModeChange`, which puts the kept backup back and never reaches the
+   * input switch. Those, and the door already pressed, go straight through.
+   */
+  const openDoor = useCallback((door: Door, opener: HTMLElement | null = null) => {
+    if (committingRef.current) return;
+    if (
+      unexportedBackupOnScreen && door !== currentDoor &&
+      mode === "encrypt" && (door === "seed" || door === "file")
+    ) {
+      setInputSwitchAsk({
+        label: door === "seed" ? "Seed phrase" : "File",
+        opener,
+        resume: () => runDoor(door),
+      });
+      return;
+    }
+    runDoor(door);
+  }, [unexportedBackupOnScreen, currentDoor, mode, runDoor]);
 
   /**
    * 4.5. Open the inheritance plan. Like a door, it configures the existing
@@ -3935,10 +4036,7 @@ export function useEncryptorState() {
    * script in layout.tsx reads the mark and does not reload this tab when a
    * different tab accepts an update.
    */
-  const holdsUnsaved =
-    issuedShares !== null ||
-    isLoading ||
-    (workflow.phase === "created" && receipt?.onScreen === true && Object.keys(exportsStarted).length === 0);
+  const holdsUnsaved = issuedShares !== null || isLoading || unexportedBackup;
   useEffect(() => {
     const root = document.documentElement;
     if (holdsUnsaved) root.setAttribute("data-keymaker-holding", "");
@@ -4469,6 +4567,7 @@ export function useEncryptorState() {
     keepOpen,
     handleModeChange,
     handleInputTypeChange,
+    requestInputTypeChange, inputSwitchAsk, confirmInputSwitch, cancelInputSwitch,
     handleQrImageFiles,
     isImageFile,
     handleSeedWordsChange,

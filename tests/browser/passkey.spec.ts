@@ -368,23 +368,56 @@ test.describe("§4.7 passkey slots", () => {
    * reintroduced. A fresh context, routed before its first navigation, is what
    * makes the second leg real — and `page.on("worker")` is what proves it,
    * rather than leaving it to be assumed.
+   *
+   * ## Why both legs also block the service worker
+   *
+   * A fresh context is not enough on its own, because it still installs a
+   * service worker during that first load, and that worker claims the page
+   * within about a second. `page.route` does not see requests a service worker
+   * answers, so from then on a `new Worker()` is served crypto-worker.js from
+   * the precache and the block never applies.
+   *
+   * Whether the page ever makes such a request is a race. The app spawns a
+   * worker on load, the aborted script fires an `error` event, and that event
+   * is what marks the worker unavailable for the session. The page's first
+   * interaction (`useTextMode`) runs `cancelAllCryptoWork()`, which terminates
+   * the worker. A terminated worker delivers no events, so when the cancel
+   * lands before the error the verdict is never recorded, the next operation
+   * spawns a fresh worker, and by then the service worker controls the page.
+   * That spawn succeeds and the leg measures the worker path. Measured with
+   * `serviceWorkers` unblocked on a loaded machine, whole file, `--workers=2`:
+   * 7 of 11 runs failed this way. The encryption itself is behaving as designed
+   * (a cancelled probe is retried, and a reachable script is supposed to be
+   * used), so this is the test's race to close and not the app's.
+   *
+   * With the service worker blocked, every `new Worker()` the page makes goes
+   * through the route, so the retry is aborted as well and ends in the
+   * fallback whichever event wins. The two legs differ only in that route, and
+   * `aborted` below proves the page did try and was refused.
    */
   test("the no-worker fallback writes the same slot order the worker does", async ({ browser }) => {
-    async function slotOrder(blockWorker: boolean): Promise<{ types: number[]; workers: number }> {
-      const context = await browser.newContext();
+    async function slotOrder(
+      blockWorker: boolean
+    ): Promise<{ types: number[]; workers: number; aborted: number }> {
+      const context = await browser.newContext({ serviceWorkers: "block" });
       const page = await context.newPage();
       let workers = 0;
+      let aborted = 0;
       page.on("worker", (w) => {
         if (w.url().includes("crypto-worker")) workers++;
       });
-      if (blockWorker) await page.route("**/crypto-worker.js", (route) => route.abort());
+      if (blockWorker) {
+        await page.route("**/crypto-worker.js", (route) => {
+          aborted++;
+          return route.abort();
+        });
+      }
       const { cdp } = await addVirtualAuthenticator(page);
       try {
         await prepareEncrypt(page, true);
-        if (blockWorker) await page.waitForTimeout(2_000); // let the readiness probe fail
         await enableShares(page, 2, 3);
         const types = await slotTypes(page, await encryptAndRead(page, "both paths, one layout"));
-        return { types, workers };
+        return { types, workers, aborted };
       } finally {
         await cdp.send("WebAuthn.disable").catch(() => {});
         await context.close();
@@ -399,6 +432,11 @@ test.describe("§4.7 passkey slots", () => {
     expect(
       viaWorker.workers,
       "the worker leg never started a crypto worker, so it is not the worker path"
+    ).toBeGreaterThan(0);
+    expect(
+      viaFallback.aborted,
+      "the page never asked for crypto-worker.js, so the block was never exercised " +
+        "and a worker-less run proves nothing about the fallback"
     ).toBeGreaterThan(0);
     expect(
       viaFallback.workers,

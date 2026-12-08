@@ -200,8 +200,10 @@ test("a sealed secret is not resurrected by leaving seed mode", async ({ page })
     { timeout: 90_000 }
   );
   // processData cleared the plaintext after sealing. Going back to Text must
-  // not bring the pre-seed copy of it back.
+  // not bring the pre-seed copy of it back. The backup is on screen and not
+  // yet exported, so the switch asks first (S-06) and is answered here.
   await useTextMode(page);
+  await page.getByRole("alertdialog").getByTestId("input-switch-confirm").click();
   await expect(textarea(page)).toHaveValue("");
 });
 

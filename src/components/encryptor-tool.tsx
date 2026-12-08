@@ -35,6 +35,7 @@ import { SecretForm } from "./encryptor/secret-form";
 import { WorkspaceTab } from "./encryptor/workspace-tab";
 import { RecoveryTab } from "./encryptor/recovery-tab";
 import { SharesDialog } from "./encryptor/shares-dialog";
+import { InputSwitchDialog } from "./encryptor/input-switch-dialog";
 import { RecoveryKitDialog } from "./encryptor/recovery-kit-dialog";
 import { OfflineDownload } from "./encryptor/offline-download";
 import { WorkflowSteps } from "./encryptor/workflow-steps";
@@ -190,7 +191,7 @@ export function EncryptorTool() {
             {(mode === "encrypt" || mode === "decrypt") && (
               <div className="km-intents" role="group" aria-label="Start with" data-testid="intent-doors">
                 {DOORS.map(({ id, icon: Icon, title }) => (
-                  <button key={id} type="button" onClick={() => openDoor(id)} aria-pressed={currentDoor === id} data-testid={`door-${id}`}>
+                  <button key={id} type="button" onClick={(e) => openDoor(id, e.currentTarget)} aria-pressed={currentDoor === id} data-testid={`door-${id}`}>
                     <Icon className="h-4 w-4" aria-hidden="true" />{title}
                   </button>
                 ))}
@@ -336,6 +337,7 @@ export function EncryptorTool() {
         commands={commandBarCommands}
       />
       <SharesDialog />
+      <InputSwitchDialog />
       {/*
         4.2. The paper vault sheet. Hidden on screen by `.paper-vault` in
         globals.css and made the only visible element inside `@media print`, so

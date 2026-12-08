@@ -32,7 +32,7 @@ export function WorkspaceTab() {
       </div>
       <div className="km-task-list">
         {DOORS.map(({ id, icon: Icon, title, blurb }) => (
-          <button key={id} type="button" onClick={() => openDoor(id)} className="km-task">
+          <button key={id} type="button" onClick={(e) => openDoor(id, e.currentTarget)} className="km-task">
             <Icon className="h-4 w-4" aria-hidden="true" />
             <span><strong>{title}</strong><span>{blurb}</span></span>
             <span className="km-task-arrow" aria-hidden="true">→</span>
