@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- **A "Download for offline use" control in the top bar.** It opens a short
+  dialog with links to the latest release on GitHub, to the steps that check it
+  and to the README's steps for serving it locally. The release is a tarball
+  that has to be checked and then served from a local web server, and the
+  dialog says so; it does not open from a `file://` address. The links are
+  plain links and the page makes no request of its own.
 - **A guide.** On a first visit the app walks through its pages. Encrypt and
   Decrypt show their form one step at a time, with a heading that says what
   to do now and Back and Next. Recovery, Audio, Tools and the workspace show
@@ -40,6 +46,14 @@
   it back. A word you changed keeps the grid's words, and what Seed phrase mode
   seals is still what the grid shows. The kept text is wiped by Wipe now, the
   lock and a seal like the grid's cells.
+- **A click on a seed phrase cell no longer picks a suggestion.** The list of
+  suggested words was drawn over the cells below the one being typed in, so a
+  click or tap meant for one of them chose a suggestion instead. The word you
+  had typed was replaced by another word on the list, and the cell you aimed at
+  was not selected. The list now sits under the grid, in a row of its own that
+  is always there and scrolls sideways, so it covers no cell and opening or
+  closing it moves nothing on the page. A word that is already complete, such
+  as "cat", is offered no list.
 - **An update accepted in one tab no longer reloads a tab holding unsaved
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
