@@ -36,6 +36,18 @@
   dialog.
 
 ### Fixed
+- **The file limit shown now follows whether the background worker works.** On
+  a browser that cannot start the worker, a first click that switched input
+  type or mode before the worker's failure had been reported left the file box
+  saying "1 GB max, saved where you choose" for the rest of the visit. The real
+  limit there is 100 MB. The picker accepted a larger file, Encrypt opened the
+  save dialog, and the backup was then refused because there was no worker to
+  write it; a stopped or failed save may leave the file you chose empty. The same
+  stale answer was shown after a worker that had been working failed, and the
+  opposite one, "100 MB", after a worker that was slow to start answered its
+  next check. The page now asks again after Stop or a switch cancels the first
+  check, and takes each later answer as it arrives. The limits themselves, the
+  backups and the container format are unchanged.
 - **"Check this printout" no longer calls the strips of a backup whose strips
   need the password too a different backup.** A backup made with "The strips
   need the password too" has recovery strips like any other, but the check

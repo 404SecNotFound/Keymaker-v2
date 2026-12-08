@@ -99,7 +99,7 @@ import {
   cancelAllCryptoWork,
   warmCryptoWorker,
   workerKnownUnavailable,
-  workerWillBeUsed,
+  watchWorkerAvailability,
 } from "@/lib/crypto-client";
 import {
   canSaveToDisk,
@@ -417,21 +417,11 @@ export function useEncryptorState() {
   const [workerAvailable, setWorkerAvailable] = useState(true);
   useEffect(() => {
     setSaveToDisk(canSaveToDisk());
-    if (workerKnownUnavailable()) {
-      setWorkerAvailable(false);
-      return;
-    }
-    let live = true;
-    workerWillBeUsed()
-      .then((ok) => {
-        if (live) setWorkerAvailable(ok);
-      })
-      .catch(() => {
-        // A Stop during the probe. Not a verdict on the worker.
-      });
-    return () => {
-      live = false;
-    };
+    // Followed rather than asked once: the verdict can arrive late (a probe
+    // that Stop cancelled is asked again), change (a worker that dies, or one
+    // that answers after a probe timed out), and until it does the label and
+    // the pickers would be describing a browser this page has stopped being.
+    return watchWorkerAvailability(setWorkerAvailable);
   }, []);
   /** How large a file each action takes in this browser. See `fileLimits`. */
   const limits = useMemo(() => fileLimits({ toDisk: saveToDisk, worker: workerAvailable }), [saveToDisk, workerAvailable]);

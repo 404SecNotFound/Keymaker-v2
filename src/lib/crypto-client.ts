@@ -147,6 +147,57 @@ export function workerKnownUnavailable(): boolean {
   return workerUnavailable || typeof Worker === "undefined";
 }
 
+/**
+ * Who wants to hear that the worker's availability changed, and the last
+ * answer they were given.
+ *
+ * `workerWillBeUsed()` answers one question once. The page needs the answer to
+ * stay true: it prints the file limit and gates the pickers on it for as long
+ * as it is open, and the verdict moves after that first answer in three ways.
+ * A worker that was fine can die (the `error` handler below). A first probe can
+ * time out and a later one answer. And a probe can be cancelled before it has
+ * a verdict at all, in which case nothing is ever reported unless somebody asks
+ * again — see `watchWorkerAvailability`.
+ */
+const availabilityListeners = new Set<(ok: boolean) => void>();
+function publishAvailability(ok: boolean) {
+  for (const listener of [...availabilityListeners]) listener(ok);
+}
+
+/**
+ * Follow whether a worker is usable, from now until the returned function is
+ * called. `report` receives every verdict as it is reached, starting with the
+ * answer to a probe this call starts if none has settled.
+ *
+ * **A probe that Stop cancels is asked again.** Stop and every input or mode
+ * switch end in `cancelAllCryptoWork`, which terminates the worker, and a
+ * terminated worker delivers neither an answer nor the `error` event for a
+ * script that was about to fail to load. The first probe is exactly the one a
+ * click can overtake, so without the retry a page whose worker could not load
+ * kept saying "1 GB max, saved where you choose" for the whole session, and
+ * accepted a file the in-memory limit would refuse. The retry spawns a fresh
+ * worker, which has to prove itself like any other, and ends when the watcher
+ * does: unmounting cancels the probe too, and must not start another worker.
+ */
+export function watchWorkerAvailability(report: (ok: boolean) => void): () => void {
+  let live = true;
+  const listener = (ok: boolean) => {
+    if (live) report(ok);
+  };
+  availabilityListeners.add(listener);
+  const ask = () => {
+    ready().then(listener, () => {
+      // Only a cancellation rejects `ready()`, and it is not a verdict.
+      if (live) ask();
+    });
+  };
+  ask();
+  return () => {
+    live = false;
+    availabilityListeners.delete(listener);
+  };
+}
+
 function spawn(): Worker | null {
   if (workerUnavailable) return null;
   if (worker) return worker;
@@ -199,6 +250,7 @@ function spawn(): Worker | null {
     worker.addEventListener("error", () => {
       workerUnavailable = true;
       readiness = Promise.resolve(false);
+      publishAvailability(false);
       // Typed, so it survives the UI's "is this message safe to show"
       // filter. As a plain Error it fell through to the generic decrypt
       // string, "the password or key file may be incorrect", for a
@@ -291,6 +343,7 @@ function ready(): Promise<boolean> {
   readiness = new Promise<boolean>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
+      publishAvailability(false);
       if (probes.onTimeout() === "give-up") {
         // Twice is a pattern. Stop paying the probe on every call.
         workerUnavailable = true;
@@ -310,6 +363,7 @@ function ready(): Promise<boolean> {
         // A late answer clears the slate: the earlier timeout was the slow link
         // it was assumed to be, and should not count against a later hiccup.
         probes.onAnswer();
+        publishAvailability(true);
         resolve(true);
       }) as unknown as (v: never) => void,
       reject: (reason) => {
