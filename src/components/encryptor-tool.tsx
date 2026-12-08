@@ -36,6 +36,7 @@ import { WorkspaceTab } from "./encryptor/workspace-tab";
 import { RecoveryTab } from "./encryptor/recovery-tab";
 import { SharesDialog } from "./encryptor/shares-dialog";
 import { RecoveryKitDialog } from "./encryptor/recovery-kit-dialog";
+import { OfflineDownload } from "./encryptor/offline-download";
 import { WorkflowSteps } from "./encryptor/workflow-steps";
 import { GuidePageIntro } from "./encryptor/guide";
 import { cn } from "@/lib/utils";
@@ -126,6 +127,7 @@ export function EncryptorTool() {
           <span>Search commands</span>
           <kbd>{isApplePlatform ? "⌘" : "Ctrl"} K</kbd>
         </button>
+        <OfflineDownload />
       </header>
       {/* The one sentence a user should read before trusting this with
           anything. On every view and at every width, above the fold, in the
