@@ -95,16 +95,17 @@ async function expectEmptyGrid(page: Page) {
 // ---------------------------------------------------------------------------
 
 test.describe("the Text box, then the Seed phrase pill", () => {
-  test("a numbered list in clipboard order is placed in the order its numbers say, and the text becomes that phrase", async ({ page }) => {
+  test("a numbered list in clipboard order is placed in the order its numbers say", async ({ page }) => {
     await useTextMode(page);
     await textBox(page).fill(NUMBERED_ROW_BY_ROW);
     await seedPill(page).click();
     await waitForList(page);
     expect(await cellValues(page)).toEqual(phrase);
     await expect(status(page)).toHaveText("Checksum matches — a valid 12-word phrase.");
-    // What is sealed is the text, and the text is what the cells hold.
+    // Leaving the grid unedited gives back what was typed (S-05), and what was
+    // typed was the numbered list. What the grid seals is the cells' words.
     await textPill(page).click();
-    await expect(textBox(page)).toHaveValue(phrase.join(" "));
+    await expect(textBox(page)).toHaveValue(NUMBERED_ROW_BY_ROW);
   });
 
   test("a list in a style the grid does not read is refused: the grid does not open, the text is untouched, and it says why", async ({ page }) => {
@@ -147,6 +148,46 @@ test.describe("the Text box, then the Seed phrase pill", () => {
     await expect(textBox(page)).toHaveValue(UNREAD_LINES);
     await expect(textNotice(page)).toContainText("The Seed phrase grid was not opened");
   });
+
+  test("a text whose only numbers name the positions their words already stand in is placed in that order", async ({ page }) => {
+    const twelve = phrase.map((w, k) => (k === 0 || k === 4 ? `${k + 1}. ${w}` : w)).join(" ");
+    await useTextMode(page);
+    await textBox(page).fill(twelve);
+    await seedPill(page).click();
+    await waitForList(page);
+    expect(await cellValues(page)).toEqual(phrase);
+  });
+
+  test("the same numbers on other words than the ones at those positions are refused", async ({ page }) => {
+    const twelve = phrase.map((w, k) => (k === 0 || k === 5 ? `${k === 5 ? 5 : 1}. ${w}` : w)).join(" ");
+    await useTextMode(page);
+    await textBox(page).fill(twelve);
+    await seedPill(page).click();
+    await expect(textNotice(page)).toContainText("The Seed phrase grid was not opened");
+    await expect(page.getByTestId("seed-grid")).toHaveCount(0);
+  });
+
+  // The size at which a refused text is not placed. The text-restore spec
+  // holds that a note which is not a phrase goes into the grid and comes back
+  // as typed; this is where that stops. 12 to 24 words is the size a grid can
+  // be a phrase at, so a list the reader cannot order is refused there.
+  for (const [count, opens] of [[11, true], [12, false], [24, false], [25, true]] as const) {
+    test(`an unreadable list of ${count} words ${opens ? "goes into the grid cleaned, as a note does" : "is refused"}`, async ({ page }) => {
+      const list = Array.from({ length: count }, (_, k) => `${k + 1}- ${["abandon", "ability", "able"][k % 3]}`).join(" ");
+      await useTextMode(page);
+      await textBox(page).fill(list);
+      await seedPill(page).click();
+      if (opens) {
+        await waitForList(page);
+        await expect(cell(page, 1)).toHaveValue("abandon");
+        await textPill(page).click();
+        await expect(textBox(page)).toHaveValue(list);
+      } else {
+        await expect(textNotice(page)).toContainText("The Seed phrase grid was not opened");
+        await expect(page.getByTestId("seed-grid")).toHaveCount(0);
+      }
+    });
+  }
 
   test("the Seed phrase door takes the same road: a refused text keeps the Text box, and the door's defaults are not applied", async ({ page }) => {
     await useTextMode(page);

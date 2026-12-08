@@ -303,6 +303,35 @@ function scanSeedText(raw: string): {
 }
 
 /**
+ * True when the text's order and its labels cannot disagree: nothing between
+ * the words varies, no word is broken, and every number stands before the word
+ * that sits at that position in the text ("1. a b c 4. d"). Then the words in
+ * the order they stand are the words in the order the labels state, and reading
+ * them off in that order cannot put them in the wrong cells. A number that
+ * names any other position, or has no word after it, is a label that may say a
+ * different order, and this is false.
+ *
+ * Used by `seedWordsFromText` only, for a text the paste reader refused for
+ * having some of its words numbered and not others.
+ */
+function labelsAgreeWithOrder(text: string): boolean {
+  const { items, slips, broken, varies } = scanSeedText(text);
+  if (slips > 0 || broken > 0 || varies > 0) return false;
+  let words = 0;
+  let waiting = false;
+  for (const it of items) {
+    if (it.kind === "number") {
+      if (waiting || it.value !== words + 1) return false;
+      waiting = true;
+    } else {
+      waiting = false;
+      words++;
+    }
+  }
+  return !waiting;
+}
+
+/**
  * What a paste says to do.
  *
  * `plain`: no numbering, so the words go in clipboard order from the cell
@@ -457,28 +486,45 @@ export type SeedText =
  * at 13 leaves cells 1 to 12 empty). Unnumbered, the words go in the order they
  * stand and only the first 24 are kept, as they always were. A text with one
  * word or none is cleaned a word at a time, as a cell cleans what it is given,
- * because there is no order in it to get wrong. Numbering the paste reader
- * cannot read, or a label that differs from word to word, is refused: reading
- * the letters alone would put a two-column list copied row by row in the wrong
- * cells, and for some phrases the wrong order passes the checksum.
+ * because there is no order in it to get wrong.
+ *
+ * One case is not decided by the reader. Text the reader refuses, because
+ * numbering it cannot read or a label that differs from word to word could be
+ * carrying an order, is refused here only when it holds 12 to 24 words once
+ * cleaned, the size at which a grid can be a phrase. Reading its letters alone
+ * would put a two-column list copied row by row in the wrong cells, and for
+ * some phrases the wrong order passes the checksum. Below 12 words, or above
+ * 24, it is not a phrase, and it is cleaned into the grid as it always was,
+ * with the original text kept and given back when the mode is left unedited
+ * (S-05: a note such as "Vault PIN 4471, Safe combo 12-34-56 Upper" is a
+ * secret the grid cannot hold and must not rewrite). The limit of that rule:
+ * a list of 11 words, or 13, that states an order the reader cannot read is
+ * placed in clipboard order, and the grid cannot say its checksum matches until
+ * the person has typed the rest.
+ *
+ * Nor is it refused when its labels can only agree with the order it stands in
+ * (`labelsAgreeWithOrder`): "1. abandon abandon ... about", a phrase typed with
+ * a stray "1." on its first word. The paste reader refuses that for its mixed
+ * numbering, which is right for a paste, but a number that names the position
+ * its word is already in states no order to get wrong.
  */
 export function seedWordsFromText(text: string): SeedText {
   const paste = parseSeedPaste(text);
-  if (paste.kind === "refused") {
-    // A text with no letter in it has no words to put in an order, so there is
-    // nothing to protect, and it empties the cells as it always did.
-    if (!/[A-Za-z]/.test(text)) return { kind: "words", words: emptySeedWords(12) };
-    return { kind: "refused", message: paste.message };
-  }
   if (paste.kind === "numbered") {
     const offset = paste.start - 1;
     const placed = [...Array.from({ length: offset }, () => ""), ...paste.words];
     return { kind: "words", words: resizeSeedWords(placed, seedCountFor(Math.max(placed.length, 12))) };
   }
-  const parts =
-    paste.words.length >= 2
-      ? paste.words
-      : text.split(/\s+/).map(cleanSeedWord).filter(Boolean);
+  const cleaned = text.split(/\s+/).map(cleanSeedWord).filter(Boolean);
+  if (
+    paste.kind === "refused" &&
+    cleaned.length >= 12 &&
+    cleaned.length <= 24 &&
+    !labelsAgreeWithOrder(text)
+  ) {
+    return { kind: "refused", message: paste.message };
+  }
+  const parts = paste.kind === "plain" && paste.words.length >= 2 ? paste.words : cleaned;
   const kept = parts.slice(0, 24);
   return { kind: "words", words: resizeSeedWords(kept, seedCountFor(Math.max(kept.length, 12))) };
 }

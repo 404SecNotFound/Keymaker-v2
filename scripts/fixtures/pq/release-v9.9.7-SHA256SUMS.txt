@@ -1,0 +1,5 @@
+9d256e9397e52f2ff41ac48da630ac78a7aca8063c6d97f63580a665724a28bb  _next/static/chunks/app/some-very-long-route-segment-name/another-long-segment-name-here/page-0123456789abcdef0123456789abcdef.js
+d6371db350b758caed3809e8d28450932b22f034d69f9383fb75cdbdd6bcabeb  _next/static/chunks/main-0123456789abcdef.js
+5d1d9fd5394d7bf3cbe55d591170007d79f0fea6b126587d7de08aab91777302  docs/café.txt
+ae6ce5bc6e302baad22b99cbd5e40045ebb67dac3c6024fb5c46cfc5115c398e  index.html
+cb58c31adbefea47f8c55d053b5e77302f4e8cd838db5715cea24e6a93f34c12  licenses/NOTICE.txt

@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- **A "Download for offline use" control in the top bar.** It opens a short
+  dialog with links to the latest release on GitHub, to the steps that check it
+  and to the README's steps for serving it locally. The release is a tarball
+  that has to be checked and then served from a local web server, and the
+  dialog says so; it does not open from a `file://` address. The links are
+  plain links and the page makes no request of its own.
 - **A guide.** On a first visit the app walks through its pages. Encrypt and
   Decrypt show their form one step at a time, with a heading that says what
   to do now and Back and Next. Recovery, Audio, Tools and the workspace show
@@ -44,7 +50,49 @@
   refused with nothing placed: pressing Seed phrase stays on Text, leaves the
   text as it was and says why under the box, and in a cell the grid is left as
   it was and the status line gives the same reason. Words with no numbering go
-  in as before.
+  in as before. From the Text box, text that is not the size of a phrase (fewer
+  than 12 words or more than 24, such as a note with digits and punctuation)
+  still goes into the grid cleaned and comes back as typed, as the fix above
+  describes.
+- **"Check this printout" no longer calls the strips of a backup whose strips
+  need the password too a different backup.** A backup made with "The strips
+  need the password too" has recovery strips like any other, but the check
+  looked for them only in backups whose strips open them alone, so every
+  correct strip was reported as belonging to another backup, and the paper
+  vault sheet printed no set code to match them by. The check now recognises
+  those strips, matches them against the backup in full as before, and says
+  that any of the threshold with the password open it. Strips of another
+  backup are still reported as another backup's, and for a strip that matches
+  no backup on screen, or none at all, the check no longer says whether the
+  password is needed, since it cannot know: it says that any of the threshold
+  open it, with the password if the backup was made that way. The container
+  format is unchanged.
+- **Switching to Seed phrase and back no longer changes what you typed.**
+  Entering Seed phrase from Text cleans the text into the grid (letters only,
+  lower case, 24 words at most) and used to leave the cleaned words in the
+  Text box when you clicked Text again, so Encrypt sealed "vault pin safe
+  combo upper" for "Vault PIN 4471, Safe combo 12-34-56 Upper". Text now
+  comes back exactly as typed when you leave Seed phrase with the grid's words
+  as they were entered, including after pressing a phrase length and pressing
+  it back. A word you changed keeps the grid's words, and what Seed phrase mode
+  seals is still what the grid shows. The kept text is wiped by Wipe now, the
+  lock and a seal like the grid's cells.
+- **Clicking the input choice that is already selected no longer erases
+  anything.** Pressing Text while Text was highlighted, or File while File
+  was, was handled as a switch. It emptied the output box and, on Encrypt,
+  cleared the receipt and the backup just made, which after a Text seal is
+  the only copy once the text and password have been cleared. On Decrypt it
+  cleared the decrypted text. Pressed while a seal or an unlock was running,
+  it also stopped that job. These presses now do nothing. Switching to a
+  different choice behaves as before.
+- **Setting up an inheritance no longer erases a backup you have just made.**
+  Opened from the Tools tab (the Recovery page or the command bar) or from
+  Decrypt's "Planning for someone to inherit this?" link, with the form
+  already on Encrypt and Text, the plan still treated that as a switch to
+  Text. It emptied the output box and dropped the receipt, which after a Text
+  or Seed phrase seal is the only copy of the backup, and from the Tools tab
+  it also stopped a seal that was still running. It now changes the input only
+  when the form is not landing on Text.
 - **A click on a seed phrase cell no longer picks a suggestion.** The list of
   suggested words was drawn over the cells below the one being typed in, so a
   click or tap meant for one of them chose a suggestion instead. The word you
@@ -57,6 +105,67 @@
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
+- **A device that cannot supply the memory a backup needs no longer says the
+  password is wrong.** A backup may ask for up to 256 MiB to check a password.
+  On a phone or in a tab that cannot allocate that much, Keymaker used to give
+  the same answer as for a wrong password. It now says the device could not
+  provide the memory and that what you entered could not be fully checked
+  there, and a backup with another way in still opens through it. Making a
+  backup with a setting the device cannot run says that nothing was made and to
+  lower the memory setting (the Audio tab, which has none, says to try another
+  device). `keym2.py` and `keym.py` say the same, asking for a lower memory or
+  parallelism setting, and exit with status 3, also when the failure is that
+  threads could not be started.
+- **`keym2.py` and `keym.py` no longer overwrite a file they are reading, and
+  an interrupted write no longer damages the output.** Refused before anything
+  is read, written or printed: an `--out` that is the same file as `--in`,
+  `--key-file`, `--shares-from` or a standard input redirected from a file that
+  the command reads (the same path, a relative or absolute spelling, a symlink
+  or a hard link); a standard output or standard error redirected to one of
+  those same files (`>>`, `<>`, `>`); and an `--out` that is the same file as a
+  standard output or standard error redirected to a file. So `decrypt --in X
+  --out X`, `decrypt --in X >> X`, `--out X 2>> X` and `cmd < X > X` are
+  refused, and before this `decrypt --in X --out X` replaced the container with
+  its plaintext and exited 0. For `>` the shell had already emptied the file,
+  so the refusal can only stop the command writing more. Not refused: a
+  standard input redirected from a file is compared only with `--out`, standard
+  output and standard error, so `--key-file K --out Y < K` runs, since nothing
+  is written to K. **A pipe from the same file
+  is not detected** (`cat X | keym2.py decrypt --out X`): the script is given no
+  file name to compare. When standard error is itself one of the files being
+  protected, the refusal is not written into it: it is printed on standard
+  output instead, and if that is protected too nothing is printed and the exit
+  status 1 is all there is.
+  The output is now written to a private temporary file beside `--out`
+  (`.keym-<random>.tmp`, mode 0600, a short name that does not repeat the
+  target's) and renamed into place, so an existing file at `--out` is never
+  left half-written. A full disk, an error or a single Ctrl-C leaves it as it
+  was and removes the temporary file. If the run is killed (SIGTERM, SIGHUP,
+  SIGKILL, power loss) or is interrupted twice, a file named
+  `.keym-<random>.tmp`, mode 0600, may remain beside the output and may hold
+  plaintext; delete it. The existing `--out` is unchanged in those cases too.
+  The scripts install no signal handlers: SIGTERM and SIGHUP end the command
+  at once, as before, and Ctrl-C ends it as before. If a temporary file that
+  was created cannot be removed, a warning names it.
+  Behaviour that changes with this: the directory of `--out` must be writable
+  and searchable even when the file is, and need not be readable; a nearly full
+  disk needs room for the old file and the new one together; the result is a new
+  file, so other hard links to the old one keep the old bytes and its group,
+  ACLs and extended attributes are the defaults for a new file; a file that
+  cannot be renamed over (a single file that is bind-mounted) is refused with
+  its reason, never written in place. A device such as `/dev/null` is no longer
+  given mode 0600 when the script is run as root, and a write error in
+  `keym.py` prints `error:` instead of a traceback.
+  Some messages for an `--out` that cannot be written say more than the
+  `cannot write <path>: <reason>` both scripts printed before. A new file in a
+  directory that is not writable, or on a read-only filesystem, says that the
+  directory is not writable, that the new file could not be created and that
+  nothing was written. An existing file in a directory that is not writable,
+  which used to be written in place, is now refused with a message saying the
+  output goes through a temporary file there, so the directory must be writable
+  even when the file is. A file that cannot be opened for writing names the
+  write permission it needs on the file and the search permission it needs on
+  the directory.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB

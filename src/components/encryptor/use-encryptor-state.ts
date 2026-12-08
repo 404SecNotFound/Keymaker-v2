@@ -46,6 +46,7 @@ import { sha256Hex, verifyChanges, type VerifiedInput } from "@/lib/verify-evide
 import { looksLikePaperPart, describePaperPart, decodePaperPartsAny, splitPaperParts } from "@/lib/keym-v2-paper";
 import { decodeAllQrImage, decodeQrImages, QrDecodeError } from "@/lib/qr-decode";
 import { meetsPasswordPolicy } from "@/lib/password-policy";
+import { rehearsalFailureMessage } from "./rehearsal-message";
 import {
   BookOpen,
   KeyRound,
@@ -213,6 +214,19 @@ export function useEncryptorState() {
    */
   const [seedMode, setSeedMode] = useState(false);
   const [seedWords, setSeedWords] = useState<string[]>(() => emptySeedWords(12));
+  /**
+   * What the textarea held when Seed phrase mode was entered, and what entry
+   * wrote in its place, kept only when entering rewrote it (the grid keeps
+   * letters a-z, lowercased, 24 words at most). Leaving the mode puts the
+   * original back if the secret is still exactly `cleaned`, so a
+   * Text -> Seed -> Text round trip, or a mis-click on the pill, never changes
+   * what a plain Encrypt seals. A grid edit that leaves the words as they were
+   * (a length button pressed and pressed back, a word changed and changed
+   * back) does not count as an edit; one that changes them does, and the
+   * cells' words are kept. Leaving always clears it, so it cannot overwrite a
+   * later secret. It is a secret like the cells and is wiped with them.
+   */
+  const [preSeedText, setPreSeedText] = useState<{ original: string; cleaned: string } | null>(null);
   /** The lazily loaded wordlist, held as state so the grid re-renders when it lands. */
   const [bip39, setBip39] = useState<Bip39Module | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -1415,6 +1429,7 @@ export function useEncryptorState() {
     // The grid's cells are the same secret in another shape. The count is a
     // layout choice and stays.
     setSeedWords((w) => w.map(() => ""));
+    setPreSeedText(null);
     setTextInputRejected(null);
     setShowTextSecret(false);
     setTextSecretSeedStatus("none");
@@ -1543,6 +1558,9 @@ export function useEncryptorState() {
     // one that fires — it is here so the list stays the same list as the one
     // in `clearSensitiveState`, by construction rather than by remembering.
     seedWords.some(Boolean) ||
+    // The pre-cleaning text can be the only holder: a secret of digits and
+    // punctuation cleans to no words at all.
+    preSeedText !== null ||
     // The container this page created is ciphertext, and the lock keeps it.
     // Counting it here re-armed the timer forever after a lock, with nothing
     // left to clear. Anything else in the box, decrypted output included, is
@@ -1804,8 +1822,23 @@ export function useEncryptorState() {
       const seed = target === 'seed';
       setSeedMode(seed);
       if (seed && seedWordsRead) {
+        const cleaned = seedWordsRead.filter(Boolean).join(' ');
         setSeedWords(seedWordsRead);
-        setTextSecret(seedWordsRead.filter(Boolean).join(' '));
+        setTextSecret(cleaned);
+        // The cleaning is lossy for anything that is not a seed phrase (digits,
+        // punctuation, case, words past 24). Keep what was typed so that
+        // leaving the mode can give it back. A second entry while already
+        // holding one must not replace the original with its own cleaned copy.
+        setPreSeedText((held) =>
+          held ?? (cleaned === textSecret ? null : { original: textSecret, cleaned })
+        );
+      } else if (preSeedText !== null) {
+        // Leaving seed mode: if the secret is still exactly what entry wrote,
+        // the grid was not changed in substance and the textarea gets back
+        // what was typed. If it differs the cells' words are the secret now.
+        // Either way the held copy ends here.
+        if (textSecret === preSeedText.cleaned) setTextSecret(preSeedText.original);
+        setPreSeedText(null);
       }
       // Clear any previous result when the input type changes. The blur and
       // reveal controls on the decrypted output are scoped to text mode, so
@@ -1835,7 +1868,7 @@ export function useEncryptorState() {
       // mode it is there when the box appears.
       if (seedRefused !== null) setTextInputRejected(seedRefused);
       return seedRefused === null;
-  }, [textSecret, setPending]);
+  }, [textSecret, preSeedText, setPending]);
 
   /**
    * Loading another backup ends one opened and waiting to be saved: the save
@@ -2041,12 +2074,25 @@ export function useEncryptorState() {
   const openInheritance = useCallback(() => {
     if (committingRef.current) return;
     setWorkspacePage("workbench");
+    // The input the Encrypt form will be on once the mode change below has
+    // landed. The closure's `inputType` is the one being left, and is the answer
+    // only when the form stays where it is: already on Encrypt, or coming back
+    // from the Tools peek to an Encrypt form that was never reset (the same
+    // `returning` test as `handleModeChange`). From Decrypt, or from Tools over
+    // a Decrypt form, the mode change resets the form to File and then puts back
+    // the input of a kept backup, if there is one.
+    const returning = mode === "tools" && formModeRef.current === "encrypt";
+    const landing: InputType =
+      mode === "encrypt" || returning ? inputType : (createdRef.current?.inputType ?? "file");
     if (mode !== "encrypt") handleModeChange("encrypt");
     // Text, because step 4 is the paper vault, and the paper vault prints a
     // container that is on screen: a sealed *file* is downloaded instead, so
     // the plan used to open on the one input where its own step 4 could not be
-    // followed. Only switched when needed, since the switch clears a result.
-    if (mode !== "encrypt" || inputType !== "text") handleInputTypeChange("text");
+    // followed. Only switched when the form is not landing on Text, since the
+    // switch ends a running job and clears a result, the backup just made
+    // included. Testing `mode` for this instead erased that backup, and
+    // cancelled a seal, whenever the plan was opened from Tools or Decrypt.
+    if (landing !== "text") handleInputTypeChange("text");
     setShamirEnabled(true);
     setIsAdvancedOpen(true);
     setInheritanceOpen(true);
@@ -2898,6 +2944,7 @@ export function useEncryptorState() {
             setTextSecret('');
             // The grid's cells hold the same plaintext; sealed means gone.
             setSeedWords((w) => w.map(() => ""));
+            setPreSeedText(null);
         }
 
       } else { // Decrypt — the KEYM container is self-describing, and legacy
@@ -4042,15 +4089,18 @@ export function useEncryptorState() {
       // The pasted strips have done their job; the ones above are still there.
       setRehearsalInput("");
       setRehearsalPassword("");
-    } catch {
+    } catch (error) {
       if (isStale()) return;
       setRehearsal({
         kind: "failed",
-        message:
-          `These strips did not open the backup. Check each one against the sheet ` +
-          `— a single wrong character is enough — and that at least ` +
-          `${issuedShares.threshold} of the ${issuedShares.shares.length} are here` +
-          (issuedShares.withPassword ? `, and that the password is the one you set.` : `.`),
+        // The one failure that is about the device and not the strips is let
+        // through as it is; see rehearsalFailureMessage.
+        message: rehearsalFailureMessage(
+          error,
+          issuedShares.threshold,
+          issuedShares.shares.length,
+          issuedShares.withPassword
+        ),
       });
     }
   }, [issuedShares, createdArmor, rehearsalInput, rehearsalPassword]);
