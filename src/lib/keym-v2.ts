@@ -2674,29 +2674,50 @@ export function passkeySlotSaltsKeym2(container: Uint8Array): Uint8Array[] {
   return salts;
 }
 
+/** One slot that carries a share set: its salt, and whether the strips also need the password. */
+export interface Keym2ShareSlot {
+  salt: Uint8Array;
+  /** §4.8: a 0x03 slot opens only for the passphrase and the strips together. */
+  needsPassword: boolean;
+}
+
 /**
- * §4.6. The salt of each Shamir slot, in table order, for §4.6's set code and
- * set id: the paper vault prints the code beside the container, and the
- * printout check compares a scanned strip's set id against these.
+ * §4.6 and §4.8. Every slot that carries a share set, in table order: a Shamir
+ * slot (0x02) and a passphrase-and-shares slot (0x03). §4.8 has the strips of
+ * the second written exactly as the first's, set id `share_set_id_v2(slot_salt)`
+ * and a set code "like any other", so both are share sets to anything that
+ * matches a strip to a container.
  *
  * Reads the header and slot table only, never the payload, so the header copy
  * the workbench keeps of a container written straight to a file
  * (`KEYM2_HEADER_PEEK_BYTES`) is enough. Structural errors in what it does read
  * propagate, as above.
  */
-export function shamirSlotSaltsKeym2(data: Uint8Array): Uint8Array[] {
+export function shareSlotsKeym2(data: Uint8Array): Keym2ShareSlot[] {
   const core = parseKeym2CoreHeader(data);
   const slotCount = data[keym2SlotCountOffset(core.version)] as number;
   if (slotCount < SLOT_COUNT_MIN || slotCount > KEYM2_MAX_SLOTS) reject();
   const width = keym2SlotLen(core.cipher);
   const table = keym2SlotTableOffset(core.version);
   if (data.length < table + slotCount * width) reject();
-  const salts: Uint8Array[] = [];
+  const slots: Keym2ShareSlot[] = [];
   for (let i = 0; i < slotCount; i++) {
     const slot = parseKeym2Slot(data.subarray(table + i * width, table + (i + 1) * width));
-    if (slot !== null && slot.slotType === KEYM2_SLOT_TYPE_SHAMIR) salts.push(slot.salt);
+    if (slot === null) continue;
+    if (slot.slotType === KEYM2_SLOT_TYPE_SHAMIR) slots.push({ salt: slot.salt, needsPassword: false });
+    else if (slot.slotType === KEYM2_SLOT_TYPE_BOTH) slots.push({ salt: slot.salt, needsPassword: true });
   }
-  return salts;
+  return slots;
+}
+
+/**
+ * §4.6 and §4.8. The salt of each share-carrying slot, in table order, for the
+ * set code and set id: the paper vault prints the code beside the container,
+ * and the printout check compares a scanned strip's set id against these. The
+ * same slots as `shareSlotsKeym2`, without the password flag.
+ */
+export function shamirSlotSaltsKeym2(data: Uint8Array): Uint8Array[] {
+  return shareSlotsKeym2(data).map((slot) => slot.salt);
 }
 
 /**

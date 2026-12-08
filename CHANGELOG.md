@@ -36,6 +36,19 @@
   dialog.
 
 ### Fixed
+- **"Check this printout" no longer calls the strips of a backup whose strips
+  need the password too a different backup.** A backup made with "The strips
+  need the password too" has recovery strips like any other, but the check
+  looked for them only in backups whose strips open them alone, so every
+  correct strip was reported as belonging to another backup, and the paper
+  vault sheet printed no set code to match them by. The check now recognises
+  those strips, matches them against the backup in full as before, and says
+  that any of the threshold with the password open it. Strips of another
+  backup are still reported as another backup's, and for a strip that matches
+  no backup on screen, or none at all, the check no longer says whether the
+  password is needed, since it cannot know: it says that any of the threshold
+  open it, with the password if the backup was made that way. The container
+  format is unchanged.
 - **Switching to Seed phrase and back no longer changes what you typed.**
   Entering Seed phrase from Text cleans the text into the grid (letters only,
   lower case, 24 words at most) and used to leave the cleaned words in the
