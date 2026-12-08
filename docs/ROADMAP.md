@@ -1389,7 +1389,9 @@ input pill, or on the seed phrase or file door, on the Encrypt tab now opens a
 question when a backup is on screen and no export has been started from it.
 Keep the backup is where focus starts, and Escape, a click outside and Close
 keep it: nothing moves, and focus returns to the control that was pressed. Switch
-and lose it runs the same switch as before, with the same discards.
+and lose it runs the same switch as before, with the same discards, and focus
+goes to the pill for the input switched to when the control that was pressed is
+gone (a door on the Workspace page is unmounted by the switch).
 
 - What counts as exported is the workflow's own ledger of exports started: a
   download, a paper vault sent to print (from the receipt, the Recovery tab or

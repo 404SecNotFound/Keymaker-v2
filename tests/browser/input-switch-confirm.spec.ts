@@ -704,3 +704,81 @@ test("the question closes if the backup is wiped while it is open, and answers n
   await expect(receipt(page)).toHaveCount(0);
   await expect(pill(page, "Text"), "a wipe is not a switch").toHaveAttribute("aria-pressed", "true");
 });
+
+// ---------------------------------------------------------------- review follow-ups
+
+test("Switch and lose it from a Workspace page door puts focus on the pill switched to, not on the page", async ({ page }) => {
+  await sealText(page);
+  await nav(page, "Workspace").click();
+  await visible(page.getByRole("button", { name: /Encrypt a file/ })).click();
+  await expect(ask(page)).toBeVisible();
+  await switchButton(page).click();
+  await expect(ask(page)).toHaveCount(0);
+  await expect(pill(page, "File")).toHaveAttribute("aria-pressed", "true");
+  await expect(pill(page, "File"), "focus fell to the page after the door was unmounted").toBeFocused();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+});
+
+for (const answer of ["Keep", "Switch"] as const) {
+  test(`the question keeps naming where the switch was going while it closes (${answer})`, async ({ page }) => {
+    await sealText(page);
+    // Every text the description takes, from now until the question is gone.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __descriptions: string[] }).__descriptions = seen;
+      const sample = () => {
+        const dialog = document.querySelector('[role="alertdialog"]');
+        const id = dialog?.getAttribute("aria-describedby");
+        const text = id ? document.getElementById(id)?.textContent : null;
+        if (text && seen[seen.length - 1] !== text) seen.push(text);
+      };
+      new MutationObserver(sample).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      const tick = () => { sample(); requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+    await pill(page, "Seed phrase").click();
+    await expect(ask(page)).toBeVisible();
+    await (answer === "Keep" ? keepButton(page) : switchButton(page)).click();
+    await expect(ask(page)).toHaveCount(0);
+    const seen = await page.evaluate(() => (window as unknown as { __descriptions: string[] }).__descriptions);
+    expect(seen.length, "the observer saw no description, so it proves nothing").toBeGreaterThan(0);
+    for (const text of seen) {
+      expect(text, "the question stopped naming the input while it closed").toContain("Switching to Seed phrase clears it");
+    }
+  });
+}
+
+test("the idle lock does not close the question or touch the backup, and Switch still works", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/");
+  await useTextMode(page);
+  await selectCrypto(page, "pbkdf2", "aes");
+  const container = await encryptText(page, SECRET, STRONG_PASSWORD);
+  await expect(receipt(page)).toBeVisible();
+  // Sealing cleared the password, so with only the container on screen there is
+  // nothing for the lock to clear. A password typed for the next backup is a
+  // secret again, and arms it.
+  await visible(page.getByPlaceholder("Enter a strong password")).fill("a password for the next backup");
+  await pill(page, "File").click();
+  await expect(ask(page)).toBeVisible();
+
+  // Nothing touched for longer than the lock allows: the warning shows, then
+  // goes without a click, which is the lock firing.
+  // Read from the DOM, not by role: the open question hides the rest of the
+  // page, the warning included, from the accessibility tree.
+  const warning = page.locator("button", { hasText: /Keep open/i });
+  await page.clock.runFor("04:40");
+  await expect(warning.first()).toBeAttached();
+  await page.clock.runFor("00:50");
+  await expect(warning).toHaveCount(0);
+
+  expect(
+    await page.evaluate(() => [...document.querySelectorAll("input")].some((el) => el.value.includes("next backup"))),
+    "the lock did not fire, so the test proves nothing",
+  ).toBe(false);
+  await expect(ask(page), "the lock closed the question").toBeVisible();
+  expect(await outputValue(page), "the lock took the unsaved backup").toBe(container);
+  await switchButton(page).click();
+  await expect(pill(page, "File")).toHaveAttribute("aria-pressed", "true");
+  expect(await outputValue(page)).toBe("");
+});

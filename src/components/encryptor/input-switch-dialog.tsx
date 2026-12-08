@@ -31,8 +31,14 @@ export function InputSwitchDialog() {
   const keepRef = useRef<HTMLButtonElement>(null);
   // The ask is gone by the time focus is returned, so the opener is kept here.
   const openerRef = useRef<HTMLElement | null>(null);
+  // The same goes for the label: the description is still on screen while the
+  // dialog closes, and must keep saying where the switch was going.
+  const labelRef = useRef<string | null>(null);
   useEffect(() => {
-    if (inputSwitchAsk) openerRef.current = inputSwitchAsk.opener;
+    if (inputSwitchAsk) {
+      openerRef.current = inputSwitchAsk.opener;
+      labelRef.current = inputSwitchAsk.label;
+    }
   }, [inputSwitchAsk]);
 
   return (
@@ -51,14 +57,23 @@ export function InputSwitchDialog() {
           e.preventDefault();
           keepRef.current?.focus();
         }}
-        onCloseAutoFocus={withFocusReturn((e) => {
-          const opener = openerRef.current;
-          openerRef.current = null;
-          if (opener?.isConnected) {
-            e.preventDefault();
-            opener.focus({ preventScroll: true });
-          }
-        })}
+        onCloseAutoFocus={withFocusReturn(
+          (e) => {
+            const opener = openerRef.current;
+            openerRef.current = null;
+            if (opener?.isConnected) {
+              e.preventDefault();
+              opener.focus({ preventScroll: true });
+            }
+          },
+          // A door pressed on the Workspace page is unmounted once the page
+          // returns to the workbench, so the opener is gone after a switch.
+          // The pill now pressed is the input the switch went to.
+          () =>
+            Array.from(document.querySelectorAll<HTMLElement>('.km-input-choice[aria-pressed="true"]')).find(
+              (el) => el.getClientRects().length > 0,
+            ) ?? null,
+        )}
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -67,7 +82,7 @@ export function InputSwitchDialog() {
           </DialogTitle>
           <DialogDescription>
             This backup has not been downloaded or printed from this page. Switching to{" "}
-            {inputSwitchAsk?.label ?? "another input"} clears it from the page. The text and
+            {inputSwitchAsk?.label ?? labelRef.current ?? "another input"} clears it from the page. The text and
             the password were cleared when it was sealed, so it may be the only copy. It
             cannot be brought back.
           </DialogDescription>

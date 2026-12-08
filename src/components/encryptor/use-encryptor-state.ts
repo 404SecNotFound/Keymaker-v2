@@ -1884,9 +1884,10 @@ export function useEncryptorState() {
     opener: HTMLElement | null;
     resume: () => void;
   } | null>(null);
-  // The question has no meaning once the backup is gone (a wipe or the lock
-  // took it) or the tab has changed, and answering it then would switch a form
-  // nobody asked to switch.
+  // The question has no meaning once the backup is gone (a wipe clears it) or
+  // the tab has changed, and answering it then would switch a form nobody asked
+  // to switch. The idle lock does not close it: the lock keeps an unsaved Text
+  // backup, so the question stands and its answers still work.
   useEffect(() => {
     if (inputSwitchAsk && !unexportedBackupOnScreen) setInputSwitchAsk(null);
   }, [inputSwitchAsk, unexportedBackupOnScreen]);
