@@ -470,12 +470,15 @@ export function placeWords(
   return { next, focus: Math.min(needed, nextCount - 1) };
 }
 
+/** Said when a paste has whitespace in it and not one word in the letters a to z. */
+export const NO_PLAIN_LETTERS =
+  "None of the pasted text is made of the letters a to z, so no word could be read. Words written in bold, fullwidth, accented or other styled letters are not read; paste them again in plain letters.";
+
 /**
  * What a paste into cell `i` does to a grid holding `words`. `refuse`: nothing
  * is placed and `message` says why. `browser`: one word and nothing to split,
  * which is the browser's to paste into the cell, and the cell's change handler
- * cleans. `none`: the paste is stopped and nothing is placed. `place`: the grid
- * is now `words`, and `focus` is the cell to focus.
+ * cleans. `place`: the grid is now `words`, and `focus` is the cell to focus.
  *
  * A numbered paste is written to the cells its numbers name and to no others.
  * Whatever the other cells hold is left as it is, so the two halves of a
@@ -485,7 +488,6 @@ export function placeWords(
 export type PasteAction =
   | { kind: "refuse"; message: string }
   | { kind: "browser" }
-  | { kind: "none" }
   | { kind: "place"; words: string[]; focus: number };
 
 export function decidePaste(words: readonly string[], i: number, text: string): PasteAction {
@@ -502,9 +504,10 @@ export function decidePaste(words: readonly string[], i: number, text: string): 
   // is placed here. Gating on whitespace alone left commas and numbering to
   // the browser, which glued every word into the one cell.
   if (parts.length < 2 && !/\s/.test(text.trim())) return { kind: "browser" };
-  // Whitespace and no word is swallowed: the browser's paste is prevented and
-  // nothing is placed.
-  if (parts.length === 0) return { kind: "none" };
+  // Whitespace and no word: nothing in it is in the letters a to z, as with
+  // words written in bold or fullwidth letters. This used to be swallowed
+  // without a word.
+  if (parts.length === 0) return { kind: "refuse", message: `Nothing was placed. ${NO_PLAIN_LETTERS}` };
   const { next, focus } = placeWords(words, i, parts);
   return { kind: "place", words: next, focus };
 }
@@ -749,7 +752,6 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
     }
     if (action.kind === "browser") return;
     e.preventDefault();
-    if (action.kind === "none") return;
     onChange(action.words);
     pendingFocus.current = action.focus;
   };

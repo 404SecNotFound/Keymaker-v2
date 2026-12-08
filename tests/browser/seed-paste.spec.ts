@@ -586,6 +586,7 @@ const POSITIONS: [string, (label: string, w: string) => string][] = [
 ];
 
 const CANNOT_BE_TRUSTED = "so the order of its words cannot be trusted";
+const NO_PLAIN_LETTERS = "is made of the letters a to z, so no word could be read";
 
 test.describe("a label that differs from word to word is refused wherever it stands", () => {
   // One test per family, and in it every position, with and without row
@@ -674,6 +675,7 @@ test.describe("an astral character is one character, not two halves", () => {
     await pasteInto(page, 1, TWELVE.map(bold).join(" "));
     for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
     await expect(status(page)).not.toContainText("Checksum matches");
+    await expectRefused(page, NO_PLAIN_LETTERS);
   });
 });
 
@@ -1228,5 +1230,86 @@ test.describe("a numbered paste writes the cells its numbers name and leaves the
     await expect(status(page)).toContainText("the checksum does not match");
     await expect(status(page)).not.toContainText("Checksum matches");
     await expect(status(page)).toHaveAttribute("data-tone", "danger");
+  });
+});
+
+test.describe("a paste of words in no letters the grid reads says so, and takes nothing", () => {
+  const fullwidth = (w: string) => [...w].map((c) => String.fromCodePoint(0xff41 + c.charCodeAt(0) - 97)).join("");
+  const circled = (w: string) => [...w].map((c) => String.fromCodePoint(0x24d0 + c.charCodeAt(0) - 97)).join("");
+  const bold = (w: string) => [...w].map((c) => String.fromCodePoint(0x1d41a + c.charCodeAt(0) - 97)).join("");
+  for (const [name, text] of [
+    ["mathematical bold, with spaces", TWELVE.map(bold).join(" ")],
+    ["fullwidth letters, with spaces", TWELVE.map(fullwidth).join(" ")],
+    ["fullwidth letters, one per line", TWELVE.map(fullwidth).join("\n")],
+    ["circled letters, with spaces", TWELVE.map(circled).join(" ")],
+    ["two bold words", `${bold("abandon")} ${bold("ability")}`],
+    ["Cyrillic words", "\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440 \u0434\u043e\u043c"],
+    ["Chinese words separated by spaces", "\u52a9\u8bb0\u8bcd \u5907\u4efd \u5361\u7247"],
+  ] as const) {
+    test(`${name}: refused with a message, and the grid is as it was`, async ({ page }) => {
+      await pasteInto(page, 1, text);
+      await expectRefused(page, NO_PLAIN_LETTERS);
+      await expect(status(page)).toContainText("paste them again in plain letters");
+    });
+  }
+
+  test("the message stands beside the grid's verdict and does not hide it, and a refusal over filled cells leaves them", async ({ page }) => {
+    await pasteInto(page, 1, "abandon ability able");
+    await expect(status(page)).toHaveText("3 of 12 words entered.");
+    await pasteInto(page, 1, `${bold("abandon")} ${bold("ability")}`);
+    await expectWords(page, ["abandon", "ability", "able"]);
+    await expect(status(page)).toContainText("Nothing was placed.");
+    await expect(status(page)).toContainText(NO_PLAIN_LETTERS);
+    await expect(status(page)).toContainText("3 of 12 words entered.");
+    await expect(status(page)).toHaveAttribute("data-tone", "danger");
+  });
+
+  test("the message goes when a cell changes", async ({ page }) => {
+    await pasteInto(page, 1, `${bold("abandon")} ${bold("ability")}`);
+    await expect(status(page)).toContainText("Nothing was placed.");
+    await cell(page, 1).fill("abandon");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("the same paste twice changes the live region again, so it is announced again", async ({ page }) => {
+    const text = `${bold("abandon")} ${bold("ability")}`;
+    await pasteInto(page, 1, text);
+    await expect(status(page)).toContainText("Nothing was placed.");
+    await expect(status(page)).toHaveAttribute("role", "status");
+    await page.evaluate(() => {
+      const w = window as unknown as { __statusMutations: number };
+      w.__statusMutations = 0;
+      new MutationObserver((records) => {
+        w.__statusMutations += records.length;
+      }).observe(document.querySelector('[data-testid="seed-grid-status"]')!, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+      });
+    });
+    await pasteInto(page, 1, text);
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __statusMutations: number }).__statusMutations))
+      .toBeGreaterThan(0);
+  });
+
+  // What is accepted is not changed: these are the controls.
+  test("one styled word with no space is still taken, as it was", async ({ page }) => {
+    await pasteInto(page, 1, bold("abandon"));
+    await expect(cell(page, 1)).toHaveValue("abandon");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("plain words are still placed, with no message", async ({ page }) => {
+    await pasteInto(page, 1, "abandon ability able");
+    await expectWords(page, ["abandon", "ability", "able"]);
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("a heading in another script above plain words is still free", async ({ page }) => {
+    await pasteInto(page, 1, "\u0424\u0440\u0430\u0437\u0430:\nabandon ability able");
+    await expectWords(page, ["abandon", "ability", "able"]);
+    await expect(status(page)).not.toContainText("Nothing was placed.");
   });
 });
