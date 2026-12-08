@@ -41,6 +41,8 @@ const TWENTY_FOUR = LIST.slice(0, 24);
 const cell = (page: Page, n: number) =>
   visible(page.getByRole("combobox", { name: `Word ${n}`, exact: true }));
 const status = (page: Page) => page.getByTestId("seed-grid-status");
+/** The words of the refusal that no longer exists: no message may tell the user to empty the grid. */
+const CLEAR_GRID = "Clear the grid";
 
 test.skip(
   ({ browserName }) => browserName !== "chromium",
@@ -380,13 +382,14 @@ test.describe("a numbered list goes where its numbers say", () => {
     await expectWords(page, TWELVE);
   });
 
-  test("a numbered paste is refused while a cell outside its range holds a word", async ({ page }) => {
+  test("a numbered paste is written to its own cells while a cell outside its range holds a word", async ({ page }) => {
     await cell(page, 9).fill("absent");
     await pasteInto(page, 1, "3. able 1. abandon 2. ability");
-    for (const n of [1, 2, 3]) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+    await expectWords(page, ["abandon", "ability", "able"]);
     await expect(cell(page, 9)).toHaveValue("absent");
-    await expect(status(page)).toContainText("Nothing was placed.");
-    await expect(status(page)).toContainText("Clear the grid first");
+    await expect(status(page)).toHaveText("4 of 12 words entered.");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await expect(status(page)).not.toContainText(CLEAR_GRID);
   });
 
   test("a numbered list longer than twelve grows the grid, in number order", async ({ page }) => {
@@ -1036,42 +1039,22 @@ test.describe("a refusal is shown with the grid's usual verdict, not instead of 
   });
 });
 
-test.describe("a numbered paste does not leave stale words beside the new ones", () => {
-  test("1 to 12 pasted into a full 24-word grid is refused, and says to clear the grid first", async ({ page }) => {
-    await pasteInto(page, 1, TWENTY_FOUR.join(" "));
-    await expectWords(page, TWENTY_FOUR);
-    const swapped = SWAP[12].phrase;
-    await pasteInto(page, 1, swapped.map((w, k) => `${k + 1}. ${w}`).join("\n"));
-    await expectWords(page, TWENTY_FOUR);
-    await expect(page.getByRole("button", { name: "24", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(status(page)).toContainText("Nothing was placed.");
-    await expect(status(page)).toContainText("Clear the grid first");
-    await expect(status(page)).toContainText("Word 13");
-  });
-
-  test("a second half pasted after the first half is refused until the grid is cleared", async ({ page }) => {
-    const { phrase } = SWAP[24];
-    await pasteInto(page, 1, phrase.slice(0, 12).map((w, k) => `${k + 1}. ${w}`).join("\n"));
-    await expectWords(page, phrase.slice(0, 12));
-    await pasteInto(page, 1, phrase.slice(12).map((w, k) => `${k + 13}. ${w}`).join("\n"));
-    await expect(status(page)).toContainText("Nothing was placed.");
-    await expect(status(page)).toContainText("Clear the grid first");
-    await expect(page.getByRole("button", { name: "12", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(cell(page, 1)).toHaveValue(phrase[0]!);
-  });
-
-  for (const [name, text, other] of [
-    ["1. abandon", "1. abandon", 7],
-    ["5. absent", "5. absent", 7],
-    ["5. absent", "5. absent", 1],
+test.describe("a numbered paste writes the cells its numbers name, whatever the other cells hold", () => {
+  for (const [name, text, target, word, other] of [
+    ["1. abandon", "1. abandon", 1, "abandon", 7],
+    ["5. absent", "5. absent", 5, "absent", 7],
+    ["5. absent", "5. absent", 5, "absent", 1],
   ] as const) {
-    test(`"${name}" is refused when cell ${other} holds a word, wherever it was pasted`, async ({ page }) => {
+    test(`"${name}" is placed in cell ${target} when cell ${other} holds a word, wherever it was pasted`, async ({ page }) => {
       await cell(page, other).fill("zoo");
       await pasteInto(page, 3, text);
+      await expect(cell(page, target)).toHaveValue(word);
       await expect(cell(page, other)).toHaveValue("zoo");
-      for (const n of [1, 5]) if (n !== other) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
-      await expect(status(page)).toContainText("Nothing was placed.");
-      await expect(status(page)).toContainText("Clear the grid first");
+      for (let n = 1; n <= 12; n++) {
+        if (n !== target && n !== other) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+      }
+      await expect(status(page)).not.toContainText("Nothing was placed.");
+      await expect(status(page)).not.toContainText(CLEAR_GRID);
     });
   }
 });
@@ -1120,5 +1103,130 @@ test.describe("text over the NFKC size cap", () => {
     await pasteInto(page, 1, fullwidth + "\n".repeat(70_000));
     for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
     await expect(status(page)).toContainText("Nothing was placed.");
+  });
+});
+
+/**
+ * The numbers in a paste name the cells it writes, and it writes no others.
+ * Another cell holding a word is no reason to refuse: two halves of a backup
+ * card are pasted one after the other, and the grid says what it holds, in
+ * words, after each. A paste that is not placed is still said to be not placed.
+ */
+const numberedRun = (words: readonly string[], from: number) =>
+  words.map((w, k) => `${from + k}. ${w}`).join("\n");
+
+test.describe("a numbered paste writes the cells its numbers name and leaves the others", () => {
+  test("7 to 12 pasted into a grid holding 1 to 6 lands in cells 7 to 12 and leaves 1 to 6 alone", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    expect(checksumHolds(phrase), "premise: a valid phrase").toBe(true);
+    await pasteInto(page, 1, numberedRun(phrase.slice(0, 6), 1));
+    await expectWords(page, phrase.slice(0, 6));
+    await pasteInto(page, 1, numberedRun(phrase.slice(6), 7));
+    await expectPlacedPhrase(page, phrase);
+    await expect(status(page)).not.toContainText(CLEAR_GRID);
+  });
+
+  test("the second half first, then the first half, makes the same phrase", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, numberedRun(phrase.slice(6), 7));
+    await expectWords(page, phrase.slice(6), 7);
+    await pasteInto(page, 1, numberedRun(phrase.slice(0, 6), 1));
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("the run goes where its numbers say whichever cell it was pasted into", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, numberedRun(phrase.slice(0, 6), 1));
+    await pasteInto(page, 2, numberedRun(phrase.slice(6), 7));
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("4 to 9 pasted over a grid holding 1 to 6 replaces 4 to 6, fills 7 to 9, and leaves 1 to 3 and 10 to 12", async ({ page }) => {
+    await pasteInto(page, 1, numberedRun(LIST.slice(0, 6), 1));
+    await pasteInto(page, 1, numberedRun(LIST.slice(12, 18), 4));
+    await expectWords(page, [...LIST.slice(0, 3), ...LIST.slice(12, 18)]);
+    for (let n = 10; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+    await expect(status(page)).toContainText("9 of 12 words entered.");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("a whole numbered phrase pasted over a different full phrase replaces it", async ({ page }) => {
+    await pasteInto(page, 1, SWAP[12].phrase.join(" "));
+    await expect(status(page)).toContainText("Checksum matches");
+    await pasteInto(page, 1, numberedRun(TWELVE, 1).split("\n").reverse().join("\n"));
+    await expectWords(page, TWELVE);
+  });
+
+  test("1 to 12 pasted into a full 24-word grid replaces 1 to 12, keeps 13 to 24, and keeps the length", async ({ page }) => {
+    await pasteInto(page, 1, TWENTY_FOUR.join(" "));
+    await expectWords(page, TWENTY_FOUR);
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, numberedRun(phrase, 1));
+    await expectWords(page, [...phrase, ...TWENTY_FOUR.slice(12)]);
+    await expect(page.getByRole("button", { name: "24", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await expect(status(page)).not.toContainText(CLEAR_GRID);
+  });
+
+  test("13 to 24 pasted into a 12-word grid holding 1 to 12 grows it to 24 and keeps all twelve", async ({ page }) => {
+    const { phrase } = SWAP[24];
+    await pasteInto(page, 1, numberedRun(phrase.slice(0, 12), 1));
+    await expectWords(page, phrase.slice(0, 12));
+    await expect(page.getByRole("button", { name: "12", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await pasteInto(page, 1, numberedRun(phrase.slice(12), 13));
+    await expect(page.getByRole("button", { name: "24", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("13 and 14 pasted into a 12-word grid holding a valid phrase grow it to 15, keep all twelve, and do not say the phrase is valid", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, phrase.join(" "));
+    await expect(status(page)).toHaveText(`Checksum matches — a valid 12-word phrase.`);
+    await expect(status(page)).toHaveAttribute("data-tone", "success");
+    await pasteInto(page, 1, numberedRun(["zoo", "zone"], 13));
+    await expectWords(page, [...phrase, "zoo", "zone"]);
+    await expect(cell(page, 15)).toHaveValue("");
+    await expect(page.getByRole("button", { name: "15", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(status(page)).toHaveText("14 of 15 words entered.");
+    await expect(status(page)).toHaveAttribute("data-tone", "muted");
+  });
+
+  test("16 to 18 pasted into a 12-word grid holding 1 to 12 grow it to 18 with 13 to 15 empty", async ({ page }) => {
+    await pasteInto(page, 1, TWELVE.join(" "));
+    await pasteInto(page, 1, numberedRun(LIST.slice(15, 18), 16));
+    await expectWords(page, TWELVE);
+    for (const n of [13, 14, 15]) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+    await expectWords(page, LIST.slice(15, 18), 16);
+    await expect(page.getByRole("button", { name: "18", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(status(page)).toHaveText("15 of 18 words entered.");
+  });
+
+  test("7 to 12 into an empty grid lands in cells 7 to 12", async ({ page }) => {
+    await pasteInto(page, 1, numberedRun(LIST.slice(6, 12), 7).split("\n").reverse().join("\n"));
+    for (let n = 1; n <= 6; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+    await expectWords(page, LIST.slice(6, 12), 7);
+    await expect(status(page)).toHaveText("6 of 12 words entered.");
+  });
+
+  test("after a partial fill the status says how many words are in, in the muted tone, never a checksum", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, numberedRun(phrase.slice(0, 6), 1));
+    await expect(status(page)).toHaveText("6 of 12 words entered.");
+    await expect(status(page)).toHaveAttribute("data-tone", "muted");
+    await pasteInto(page, 1, numberedRun(phrase.slice(7), 8));
+    await expect(status(page)).toHaveText("11 of 12 words entered.");
+    await expect(status(page)).toHaveAttribute("data-tone", "muted");
+  });
+
+  test("two halves of different phrases make a full grid whose checksum is judged, not assumed", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    const mixed = [...phrase.slice(0, 6), ...LIST.slice(12, 18)];
+    expect(checksumHolds(mixed), "premise: this mixture is not a valid phrase").toBe(false);
+    await pasteInto(page, 1, numberedRun(phrase.slice(0, 6), 1));
+    await pasteInto(page, 1, numberedRun(LIST.slice(12, 18), 7));
+    await expectWords(page, mixed);
+    await expect(status(page)).toContainText("the checksum does not match");
+    await expect(status(page)).not.toContainText("Checksum matches");
+    await expect(status(page)).toHaveAttribute("data-tone", "danger");
   });
 });

@@ -335,8 +335,8 @@ function scanSeedText(raw: string): {
  *   word: each means the list was not copied whole, and placing what was left
  *   would be a guess.
  *
- * Whether the cells the numbers name are free to take the words is for the
- * grid to say; this knows only the text.
+ * Which cells the words go to is for the grid to say (see `decidePaste`); this
+ * knows only the text.
  *
  * What this does not see: a paste of two words has one gap and nothing to
  * compare it with, and the first word and the last may each carry a label that
@@ -447,6 +447,66 @@ export function parseSeedPaste(text: string): SeedPaste {
 export function seedWordsFromText(text: string): string[] {
   const parts = text.split(/\s+/).map(cleanSeedWord).filter(Boolean).slice(0, 24);
   return resizeSeedWords(parts, seedCountFor(Math.max(parts.length, 12)));
+}
+
+/**
+ * The grid after `parts` are written into it from cell `at` (0-based), and the
+ * cell to focus next. The grid grows to the next valid length when they do not
+ * fit, and never shrinks: whatever it held stays where it was, and only the
+ * cells the words are written to change. Words that would not fit in 24 are
+ * dropped.
+ */
+export function placeWords(
+  words: readonly string[],
+  at: number,
+  parts: readonly string[]
+): { next: string[]; focus: number } {
+  const needed = at + parts.length;
+  const nextCount = needed > words.length ? seedCountFor(Math.min(needed, 24)) : (words.length as SeedWordCount);
+  const next = resizeSeedWords(words, nextCount);
+  parts.slice(0, nextCount - at).forEach((p, k) => {
+    next[at + k] = p;
+  });
+  return { next, focus: Math.min(needed, nextCount - 1) };
+}
+
+/**
+ * What a paste into cell `i` does to a grid holding `words`. `refuse`: nothing
+ * is placed and `message` says why. `browser`: one word and nothing to split,
+ * which is the browser's to paste into the cell, and the cell's change handler
+ * cleans. `none`: the paste is stopped and nothing is placed. `place`: the grid
+ * is now `words`, and `focus` is the cell to focus.
+ *
+ * A numbered paste is written to the cells its numbers name and to no others.
+ * Whatever the other cells hold is left as it is, so the two halves of a
+ * phrase can be pasted one after the other. A run that reaches past the end of
+ * the grid grows it, as an unnumbered paste does, and the words it held stay.
+ */
+export type PasteAction =
+  | { kind: "refuse"; message: string }
+  | { kind: "browser" }
+  | { kind: "none" }
+  | { kind: "place"; words: string[]; focus: number };
+
+export function decidePaste(words: readonly string[], i: number, text: string): PasteAction {
+  const paste = parseSeedPaste(text);
+  if (paste.kind === "refused") return { kind: "refuse", message: paste.message };
+  if (paste.kind === "numbered") {
+    const { next, focus } = placeWords(words, paste.start - 1, paste.words);
+    return { kind: "place", words: next, focus };
+  }
+  const parts = paste.words;
+  // One word and no whitespace is the browser's to paste: it lands in this
+  // cell and the change handler cleans it, which is what a lone "absent,"
+  // wants. Anything with more than one word, or with whitespace to act on,
+  // is placed here. Gating on whitespace alone left commas and numbering to
+  // the browser, which glued every word into the one cell.
+  if (parts.length < 2 && !/\s/.test(text.trim())) return { kind: "browser" };
+  // Whitespace and no word is swallowed: the browser's paste is prevented and
+  // nothing is placed.
+  if (parts.length === 0) return { kind: "none" };
+  const { next, focus } = placeWords(words, i, parts);
+  return { kind: "place", words: next, focus };
 }
 
 type Tone = "muted" | "danger" | "success";
@@ -650,14 +710,9 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
    * fit in 24. Focus lands after the last word placed.
    */
   const distribute = (i: number, parts: string[]) => {
-    const needed = i + parts.length;
-    const nextCount = needed > count ? seedCountFor(Math.min(needed, 24)) : count;
-    const next = resizeSeedWords(words, nextCount);
-    parts.slice(0, nextCount - i).forEach((p, k) => {
-      next[i + k] = p;
-    });
+    const { next, focus } = placeWords(words, i, parts);
     onChange(next);
-    pendingFocus.current = Math.min(needed, nextCount - 1);
+    pendingFocus.current = focus;
   };
 
   const handleInput = (i: number, raw: string) => {
@@ -683,49 +738,20 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   };
 
   const handlePaste = (i: number, e: ClipboardEvent<HTMLInputElement>) => {
-    const text = e.clipboardData.getData("text");
-    const paste = parseSeedPaste(text);
-    const refuse = (message: string) => {
+    const action = decidePaste(words, i, e.clipboardData.getData("text"));
+    setRefusal(null);
+    if (action.kind === "refuse") {
       // The grid is left exactly as it was; the status line says why.
       e.preventDefault();
       refusals.current += 1;
-      setRefusal({ text: message, cells: cellsKey, seq: refusals.current });
-    };
-    setRefusal(null);
-    if (paste.kind === "refused") {
-      refuse(paste.message);
+      setRefusal({ text: action.message, cells: cellsKey, seq: refusals.current });
       return;
     }
-    if (paste.kind === "numbered") {
-      // The numbers name the cells, wherever the paste landed. They name only
-      // those cells: a word left in any other would sit beside the new ones
-      // as if it belonged to the same phrase, and at 24 words a mixture
-      // passes the checksum often enough to be called valid.
-      const first = paste.start - 1;
-      const last = first + paste.words.length - 1;
-      const held = words.flatMap((w, k) => (w && (k < first || k > last) ? [k + 1] : []));
-      if (held.length > 0) {
-        const where = first === last ? `Word ${first + 1}` : `Words ${first + 1} to ${last + 1}`;
-        const others =
-          held.length === 1 ? "another box already holds a word" : `${held.length} other boxes already hold words`;
-        refuse(
-          `Nothing was placed. The numbers in the paste place it in ${where}, but ${others}, starting at Word ${held[0]}. Clear the grid first, then paste again, so that no old word is left mixed in with the new ones.`
-        );
-        return;
-      }
-      e.preventDefault();
-      distribute(first, paste.words);
-      return;
-    }
-    const parts = paste.words;
-    // One word and no whitespace is the browser's to paste: it lands in this
-    // cell and the change handler cleans it, which is what a lone "absent,"
-    // wants. Anything with more than one word, or with whitespace to act on,
-    // is placed here. Gating on whitespace alone left commas and numbering to
-    // the browser, which glued every word into the one cell.
-    if (parts.length < 2 && !/\s/.test(text.trim())) return;
+    if (action.kind === "browser") return;
     e.preventDefault();
-    if (parts.length > 0) distribute(i, parts);
+    if (action.kind === "none") return;
+    onChange(action.words);
+    pendingFocus.current = action.focus;
   };
 
   const handleKeyDown = (i: number, e: KeyboardEvent<HTMLInputElement>) => {

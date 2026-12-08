@@ -42,6 +42,19 @@
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
+- **A numbered list pasted into the seed grid goes where its numbers say.**
+  A list copied row by row from two columns used to fill the cells in the wrong
+  order, and a scrambled phrase can still pass the checksum. A paste whose
+  words all carry numbers in one run is placed by those numbers, whatever order
+  it came in and whichever cell it was pasted into. A paste whose order cannot
+  be told (a number missing, repeated or out of range, a label that changes from
+  word to word, a mark or letter other than a to z inside a word) places nothing
+  and says why in the status line, beside the usual verdict. A numbered paste
+  writes only the cells its numbers name and leaves the others as they are, so
+  the two halves of a backup card can be pasted one after the other, and a run
+  past the end of the grid, such as 13 to 24, makes it longer. The status line
+  says "N of M words entered" until every cell is filled, and the checksum is
+  judged only then.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB
