@@ -85,11 +85,14 @@ type PasteItem =
   | { kind: "word"; word: string }
   | { kind: "number"; value: number; label: string };
 
-const SEPARATOR = /[\s​,;，、；]+/;
-const SEPARATOR_CHAR = /[\s​,;，、；]/;
+const SEPARATOR = /[\s\u200B,;，、；]+/;
+const SEPARATOR_CHAR = /[\s\u200B,;，、；]/;
+const LETTER = /[\p{L}\p{M}]/u;
+const ANY_NUMBER = /\p{N}/u;
 
 /**
- * Pasted text as words and list numbers, in clipboard order.
+ * Pasted text as words and list numbers, in clipboard order, and whether any
+ * digit was dropped without being read as a number.
  *
  * A word ends at whitespace of any kind, at a comma or semicolon, at a
  * zero-width space (which `\s` does not cover), and at list numbering.
@@ -97,24 +100,40 @@ const SEPARATOR_CHAR = /[\s​,;，、；]/;
  * A run of digits is a list number when it is closed by a full stop, bracket
  * or colon ("1." "7)" "3:" "[4]"), so "1.abandon2.ability" reads as two words
  * with a number before each; or when it stands alone as its own token
- * ("1 abandon", "#1 abandon") and does not follow a letter. Any other digits
- * are noise and are dropped with the other non-letters, and do not end a word:
- * a slip like "abi1ity" stays one flagged word in one cell rather than become
- * two and shift every word after it along. "abandon1" and "1abandon", digits
- * stuck to a word with nothing to close them, are that same noise.
+ * ("1 abandon", "#1 abandon") and does not follow a letter. Digits that are
+ * neither are dropped with the other non-letters, and do not end a word.
+ *
+ * Digits dropped that way are reported, because they are a warning: no word on
+ * the list has a digit in it, so a digit that is not a list number is
+ * numbering in a style this does not read ("1- w", "1/ w", "1w", "w1", "{1}",
+ * Arabic-Indic digits), and the words around it are in an order nobody knows.
+ * The one exception is a run of digits with a letter on both sides, "abi1ity":
+ * a slip inside a word, which stays one flagged word in one cell, so it shifts
+ * nothing along. The caller decides what a warning means.
  *
  * What it does not do is cut a run of letters. "abandonability" has no
  * separator to cut at, and a program choosing where to cut it could produce a
  * different phrase that is also valid; it comes back as one token, and the
  * grid shows it as the word it is not.
  *
+ * Text that holds a digit of any script is first put through NFKC, so that
+ * fullwidth and circled digits and fullwidth punctuation ("１．", "①", "２）")
+ * are the ASCII numbering they stand for. Text with no digit is not touched at
+ * all: NFKC also turns some punctuation into separators that were noise
+ * before, and a paste with no numbering must split exactly as it always did.
+ *
  * One pass over alternating digit and non-digit runs, so a long run of digits
  * that nothing closes costs what it weighs. Folding the numbering into the
  * split pattern as `\d+[.):\]]` made that case quadratic: the engine re-scanned
  * the run from every start position.
  */
-function scanSeedText(text: string): PasteItem[] {
+function scanSeedText(raw: string): { items: PasteItem[]; strayDigits: boolean } {
+  const folded = raw.normalize("NFKC");
+  const text = ANY_NUMBER.test(folded) ? folded : raw;
+  // Only a digit that is not ASCII needs looking for inside the non-digit runs.
+  const wide = /(?![0-9])\p{N}/u.test(text);
   const items: PasteItem[] = [];
+  let strayDigits = false;
   let token = "";
   const flush = () => {
     const word = cleanSeedWord(token);
@@ -129,7 +148,7 @@ function scanSeedText(text: string): PasteItem[] {
       const next = text[at + run.length];
       const closed = next !== undefined && ".):]".includes(next);
       const standalone = next === undefined || SEPARATOR_CHAR.test(next);
-      const afterLetter = at > 0 && /[\p{L}\p{M}]/u.test(text[at - 1]!);
+      const afterLetter = at > 0 && LETTER.test(text[at - 1]!);
       if (closed || (standalone && !afterLetter)) {
         flush();
         const digits = run.replace(/^0+/, "");
@@ -143,9 +162,11 @@ function scanSeedText(text: string): PasteItem[] {
         skipCloser = closed;
       } else {
         skipCloser = false;
+        if (!(afterLetter && next !== undefined && LETTER.test(next))) strayDigits = true;
       }
       continue;
     }
+    if (wide && ANY_NUMBER.test(run)) strayDigits = true;
     const rest = skipCloser ? run.slice(1) : run;
     skipCloser = false;
     rest.split(SEPARATOR).forEach((piece, k) => {
@@ -154,7 +175,7 @@ function scanSeedText(text: string): PasteItem[] {
     });
   }
   flush();
-  return items;
+  return { items, strayDigits };
 }
 
 /**
@@ -162,10 +183,13 @@ function scanSeedText(text: string): PasteItem[] {
  *
  * `plain`: no numbering, so the words go in clipboard order from the cell
  * pasted into. `numbered`: every word carried a number and the numbers were
- * exactly 1 to n, so `words` is already in cell order, whatever order they
- * arrived in. `refused`: there was numbering and it was not that, so nothing
- * is placed; `message` says why in words, and names positions only, never a
- * word, since the status line is not blurred.
+ * one run, k to k+n-1, each once, so `words` is already in cell order,
+ * whatever order they arrived in, and `start` is the cell k that the first of
+ * them belongs in (a whole phrase starts at 1; the second half of a 24-word
+ * phrase at 13; a lone "5. word" at 5). `refused`: there was numbering, or a
+ * digit that might be numbering, and it was not that, so nothing is placed;
+ * `message` says why in words, and names positions only, never a word, since
+ * the status line is not blurred.
  *
  * Numbers are never used to guess. A two-column list copied row by row reads
  * 1. a 7. g 2. b 8. h …; dropping the numbers puts the words in the wrong
@@ -173,26 +197,46 @@ function scanSeedText(text: string): PasteItem[] {
  * (one time in 16 at twelve words) for "Checksum matches" to be said of a
  * phrase that is not the one on the page. A gap, a duplicate, a word with no
  * number among numbered ones, a number with no word: each means the list
- * was not copied whole, and placing what was left would be a guess.
+ * was not copied whole, and placing what was left would be a guess. So is a
+ * digit in a style the scanner does not read. No word on the list has a digit
+ * in it, so with two words or more, a digit that is not a list number means
+ * numbering of some kind and an order nobody knows.
+ *
+ * Whether the cells the numbers name are free to take the words is for the
+ * grid to say; this knows only the text.
  */
 export type SeedPaste =
   | { kind: "plain"; words: string[] }
-  | { kind: "numbered"; words: string[] }
+  | { kind: "numbered"; words: string[]; start: number }
   | { kind: "refused"; message: string };
 
+/** What to do next, said after every refusal that is about the text itself. */
+const PASTE_AGAIN =
+  "Paste only the numbered words again (no headings, page numbers or dates), or paste them without numbers.";
+
 export function parseSeedPaste(text: string): SeedPaste {
-  const items = scanSeedText(text);
-  if (!items.some((it) => it.kind === "number")) {
-    return { kind: "plain", words: items.flatMap((it) => (it.kind === "word" ? [it.word] : [])) };
-  }
+  const { items, strayDigits } = scanSeedText(text);
+  const hasNumber = items.some((it) => it.kind === "number");
   const refuse = (reason: string): SeedPaste => ({
     kind: "refused",
-    message: `Nothing was placed. ${reason} Paste it again with the numbering fixed, or without numbers.`,
+    message: `Nothing was placed. ${reason} ${PASTE_AGAIN}`,
   });
+  if (strayDigits) {
+    let wordCount = 0;
+    for (const it of items) if (it.kind === "word") wordCount++;
+    if (wordCount >= 2 || hasNumber) {
+      return refuse(
+        "The pasted text has digits that are not in a numbering style this grid reads, so the order of its words cannot be trusted."
+      );
+    }
+  }
+  if (!hasNumber) {
+    return { kind: "plain", words: items.flatMap((it) => (it.kind === "word" ? [it.word] : [])) };
+  }
   const entries: { num: Extract<PasteItem, { kind: "number" }> | null; word: string }[] = [];
   let pending: Extract<PasteItem, { kind: "number" }> | null = null;
   const noWord = (n: { label: string }) =>
-    refuse(`${n.label.charAt(0).toUpperCase()}${n.label.slice(1)} in the pasted list has no word after it.`);
+    refuse(`${n.label.charAt(0).toUpperCase()}${n.label.slice(1)} has no word after it.`);
   for (const it of items) {
     if (it.kind === "number") {
       if (pending) return noWord(pending);
@@ -208,23 +252,31 @@ export function parseSeedPaste(text: string): SeedPaste {
   }
   const n = entries.length;
   if (n > 24) {
-    return refuse(`The pasted list has ${n} numbered words, and a seed phrase has at most 24.`);
+    return refuse(`The pasted text has ${n} numbered words, and a seed phrase has at most 24.`);
   }
   const seen = new Set<number>();
   for (const { num } of entries) {
-    if (seen.has(num!.value)) return refuse(`The pasted list uses ${num!.label} more than once.`);
+    if (seen.has(num!.value)) return refuse(`The pasted text uses ${num!.label} more than once.`);
     seen.add(num!.value);
   }
+  let lo = Infinity;
+  let hi = -Infinity;
   for (const { num } of entries) {
-    if (num!.value < 1 || num!.value > n) {
-      return refuse(
-        `The pasted list has ${n} ${n === 1 ? "word" : "words"}, so its numbers should be exactly 1${n > 1 ? ` to ${n}` : ""}, but it includes ${num!.label}.`
-      );
+    if (num!.value < 1) return refuse(`It includes ${num!.label}, and a seed phrase starts at word 1.`);
+    if (num!.value > 24) {
+      return refuse(`It includes ${num!.label}, and a seed phrase has at most 24 words.`);
     }
+    lo = Math.min(lo, num!.value);
+    hi = Math.max(hi, num!.value);
+  }
+  if (hi - lo !== n - 1) {
+    return refuse(
+      `It has ${n} ${n === 1 ? "word" : "words"}, so its numbers should run in a row, but they run from ${lo} to ${hi}, with gaps.`
+    );
   }
   const ordered: string[] = new Array<string>(n);
-  for (const { num, word } of entries) ordered[num!.value - 1] = word;
-  return { kind: "numbered", words: ordered };
+  for (const { num, word } of entries) ordered[num!.value - lo] = word;
+  return { kind: "numbered", words: ordered, start: lo };
 }
 
 /**
@@ -281,11 +333,15 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   const [dismissed, setDismissed] = useState(false);
   const [checksum, setChecksum] = useState<{ phrase: string; valid: boolean } | null>(null);
   /**
-   * Why the last paste was not placed. It stands in the status line until the
-   * cells change or another paste arrives, and is dropped at render, like the
-   * reset above, so a cell edited and put back does not bring it round again.
+   * Why the last paste was not placed. It stands in the status line, beside the
+   * grid's usual verdict, until the cells change or another paste arrives, and
+   * is dropped at render, like the reset above, so a cell edited and put back
+   * does not bring it round again. `seq` counts refusals: the status line keys
+   * on it, so the same refusal twice in a row is a new node and not an
+   * unchanged one that a screen reader has no reason to say again.
    */
-  const [refusal, setRefusal] = useState<{ text: string; cells: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ text: string; cells: string; seq: number } | null>(null);
+  const refusals = useRef(0);
   const cellsKey = words.join("\u0000");
   if (refusal && refusal.cells !== cellsKey) setRefusal(null);
 
@@ -369,8 +425,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
     };
   }, [phrase, bip39]);
 
-  const status: { text: string; tone: Tone } = (() => {
-    if (refusal) return { text: refusal.text, tone: "danger" };
+  const verdict: { text: string; tone: Tone } = (() => {
     if (!bip39) return { text: "Loading the word list…", tone: "muted" };
     if (flagged.length > 0) {
       const i = flagged[0]!;
@@ -405,6 +460,13 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
           tone: "danger",
         };
   })();
+
+  // A refused paste is said in addition to the verdict, never in place of it:
+  // a grid whose checksum does not match can still be sealed, and the line
+  // that says so must not be the one a refusal covers.
+  const status: { text: string; tone: Tone } = refusal
+    ? { text: `${refusal.text} ${verdict.text}`, tone: "danger" }
+    : verdict;
 
   const setWord = (i: number, value: string) => {
     const next = words.slice();
@@ -463,17 +525,36 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   const handlePaste = (i: number, e: ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text");
     const paste = parseSeedPaste(text);
-    setRefusal(null);
-    if (paste.kind === "refused") {
+    const refuse = (message: string) => {
       // The grid is left exactly as it was; the status line says why.
       e.preventDefault();
-      setRefusal({ text: paste.message, cells: cellsKey });
+      refusals.current += 1;
+      setRefusal({ text: message, cells: cellsKey, seq: refusals.current });
+    };
+    setRefusal(null);
+    if (paste.kind === "refused") {
+      refuse(paste.message);
       return;
     }
     if (paste.kind === "numbered") {
-      // The numbers name the cells, wherever the paste landed.
+      // The numbers name the cells, wherever the paste landed. They name only
+      // those cells: a word left in any other would sit beside the new ones
+      // as if it belonged to the same phrase, and at 24 words a mixture
+      // passes the checksum often enough to be called valid.
+      const first = paste.start - 1;
+      const last = first + paste.words.length - 1;
+      const held = words.flatMap((w, k) => (w && (k < first || k > last) ? [k + 1] : []));
+      if (held.length > 0) {
+        const where = first === last ? `Word ${first + 1}` : `Words ${first + 1} to ${last + 1}`;
+        const others =
+          held.length === 1 ? "another box already holds a word" : `${held.length} other boxes already hold words`;
+        refuse(
+          `Nothing was placed. The numbers in the paste place it in ${where}, but ${others}, starting at Word ${held[0]}. Clear the grid first, then paste again, so that no old word is left mixed in with the new ones.`
+        );
+        return;
+      }
       e.preventDefault();
-      distribute(0, paste.words);
+      distribute(first, paste.words);
       return;
     }
     const parts = paste.words;
@@ -730,7 +811,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
         {status.tone === "success" && (
           <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         )}
-        <span>{status.text}</span>
+        <span key={refusal?.seq ?? 0}>{status.text}</span>
       </p>
     </div>
   );
