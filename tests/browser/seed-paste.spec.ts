@@ -493,6 +493,23 @@ test.describe("numbering the grid does not read is refused, not placed in clipbo
     await expect(cell(page, 5)).toHaveValue("");
     await expect(status(page)).not.toContainText("Nothing was placed.");
   });
+
+  // The broken-word refusal holds from two words, not only from three. Two
+  // words have one gap and nothing to compare it with, but a mark or foreign
+  // letter inside a word is not about the gap: it can stand for an order, and
+  // reading only its a to z would place a different, shorter word in its cell.
+  for (const [name, text] of [
+    ["an accent on the second word", "abandon \u00e1bility"],
+    ["a letter of another script stuck to the second word", "abandon \u1e03rain"],
+    ["a hyphen inside the second word", "abandon abi-lity"],
+    ["a full stop inside the second word", "abandon abi.lity"],
+    ["an accent on the first word", "\u00e1bandon ability"],
+  ] as const) {
+    test(`two words with ${name}: refused, not placed with the mark dropped`, async ({ page }) => {
+      await pasteInto(page, 1, text);
+      await expectRefused(page, "has a mark, an invisible character or a letter that is not a to z");
+    });
+  }
 });
 
 /**
@@ -935,6 +952,23 @@ test.describe("numbering that is not one run of numbers places nothing", () => {
     await cell(page, 1).fill("abandon");
     await expect(status(page)).not.toContainText("Nothing was placed.");
     await expect(status(page)).toContainText("1 of 12 words entered.");
+  });
+
+  // The message is also dropped at render when the cells change, which is
+  // what the test above sees. A paste that places exactly what the cells
+  // already hold changes nothing, so only the handler clearing the message at
+  // the start of the paste can take it down.
+  test("a good paste that leaves the cells as they were still takes the message down", async ({ page }) => {
+    await pasteInto(page, 1, "1. abandon 2. ability");
+    await expectWords(page, ["abandon", "ability"]);
+    await pasteInto(page, 1, "1. abandon 1. ability");
+    await expect(status(page)).toContainText("Nothing was placed.");
+    await expectWords(page, ["abandon", "ability"]);
+    await pasteInto(page, 1, "1. abandon 2. ability");
+    await expectWords(page, ["abandon", "ability"]);
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await expect(status(page)).toContainText("2 of 12 words entered.");
+    await expect(status(page)).not.toHaveAttribute("data-tone", "danger");
   });
 
   test("a good paste after a refused one is placed, and the message goes", async ({ page }) => {
