@@ -34,6 +34,17 @@
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
+- **A device that cannot supply the memory a backup needs no longer says the
+  password is wrong.** A backup may ask for up to 256 MiB to check a password.
+  On a phone or in a tab that cannot allocate that much, Keymaker used to give
+  the same answer as for a wrong password. It now says the device could not
+  provide the memory and that what you entered could not be fully checked
+  there, and a backup with another way in still opens through it. Making a
+  backup with a setting the device cannot run says that nothing was made and to
+  lower the memory setting (the Audio tab, which has none, says to try another
+  device). `keym2.py` and `keym.py` say the same, asking for a lower memory or
+  parallelism setting, and exit with status 3, also when the failure is that
+  threads could not be started.
 - **`keym2.py` and `keym.py` no longer overwrite a file they are reading, and
   an interrupted write no longer damages the output.** Refused before anything
   is read, written or printed: an `--out` that is the same file as `--in`,

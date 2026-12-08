@@ -35,6 +35,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Optional
 
+from argon2.exceptions import HashingError
 from argon2.low_level import Type as Argon2Type, hash_secret_raw
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
@@ -91,6 +92,67 @@ MAX_ARGON2_PARALLELISM = 8
 
 class KeymError(Exception):
     """Any parse or authentication failure. Deliberately undifferentiated."""
+
+
+class KdfMemoryUnavailable(Exception):
+    """
+    The Argon2id derivation could not run because this machine would not supply
+    the memory the container declares, or the threads to use it
+    (FORMAT-V2-DESIGN.md §6.2, and the same rule for v1 in FORMAT.md §10).
+
+    Not a KeymError, on purpose: a KeymError is "the password, the key file or
+    the data is not right", and this says the password could not be checked
+    here. ``memory_kib`` is a header field, so naming it tells nobody anything
+    the file does not already say. Kept as its own class here rather than
+    imported from keym2.py, because the two references are deliberately
+    independent.
+
+    ``writing`` is set when the failure was in deriving the key for a container
+    being written, and the message then says nothing was written.
+    """
+
+    def __init__(self, memory_kib: int, writing: bool = False):
+        self.memory_kib = memory_kib
+        self.writing = writing
+        mib = -(-memory_kib // 1024)
+        if writing:
+            super().__init__(
+                f"this machine could not provide the resources (about {mib} MiB "
+                "of memory) that the chosen setting needs. Nothing was written. "
+                "Lower the memory or parallelism setting, or use another "
+                "machine.")
+        else:
+            super().__init__(
+                f"this machine could not provide the resources (about {mib} MiB "
+                "of memory) that this backup needs to check a password, so the "
+                "password could not be checked here. That does not mean it is "
+                "wrong or that the file is damaged. Try again on a machine "
+                "with more memory.")
+
+
+# Exit status for that case: 1 stays "that did not open", 3 means "try a bigger
+# machine".
+EXIT_MEMORY_UNAVAILABLE = 3
+
+# argon2-cffi carries the C library's error text as a HashingError string. Two
+# of libargon2's codes mean the machine could not give it what it needs:
+# "Memory allocation error" (the allocator refusing) and "Threading failure" (the
+# memory was had and a lane's thread could not be started, which a low process
+# limit does at parallelism above 1). Every other code is the library refusing
+# the parameters ("Memory cost is too small", "Not enough threads"), a
+# programming error or an encoding error, and none of those is a lack of
+# resources.
+_ARGON2_RESOURCE_FAILURES = ("memory allocation error", "threading failure")
+
+
+def _kdf_lacked_resources(kdf_id: int, exc: BaseException) -> bool:
+    """Positively an Argon2id lack of memory or threads, or not at all."""
+    if kdf_id != KDF_ARGON2ID:
+        return False
+    if isinstance(exc, MemoryError):
+        return True
+    return (isinstance(exc, HashingError)
+            and any(text in str(exc).lower() for text in _ARGON2_RESOURCE_FAILURES))
 
 
 def validate_params(kdf_id: int, params, writing: bool) -> None:
@@ -330,7 +392,14 @@ def encrypt(
     flags = FLAG_KEYFILE if key_file else 0x00
 
     settings = build_header(kdf_id, cipher_id, params, flags, salt, nonces)
-    master = _derive_master_key(_base_material(password, key_file), salt, kdf_id, params)
+    try:
+        master = _derive_master_key(_base_material(password, key_file), salt, kdf_id, params)
+    except Exception as exc:  # noqa: BLE001 - classified, then re-raised
+        # §6.2, Writing: the machine could not run the KDF this setting asks for.
+        # Say that, and that nothing was written, not an internal error.
+        if _kdf_lacked_resources(kdf_id, exc):
+            raise KdfMemoryUnavailable(params.memory_kib, writing=True) from None
+        raise
 
     if cipher_id == CIPHER_AES_256_GCM:
         body = AESGCM(master).encrypt(nonces[0], plaintext, settings)
@@ -350,12 +419,24 @@ def decrypt(container: bytes, password: str, key_file: Optional[bytes] = None) -
     h = parse(container)
 
     try:
-        # Inside the try: a KDF backend can fail on its own terms (allocation,
-        # unsupported parameters) and that must surface as the same generic
-        # failure as a bad tag, not as a distinguishable backend exception.
-        master = _derive_master_key(
-            _base_material(password, key_file), h.salt, h.kdf_id, h.params
-        )
+        # Inside the try: a KDF backend can fail on its own terms (unsupported
+        # parameters) and that must surface as the same generic failure as a bad
+        # tag, not as a distinguishable backend exception.
+        #
+        # One backend failure is not like that. If Argon2id could not get the
+        # memory the header declares, the password has not been tested, and
+        # "decryption failed" would be a verdict nobody reached. That alone is
+        # told apart, and only when it is positively an allocation refusal.
+        # It depends on the header and the machine, never on the password, so
+        # it is not an oracle.
+        try:
+            master = _derive_master_key(
+                _base_material(password, key_file), h.salt, h.kdf_id, h.params
+            )
+        except Exception as exc:  # noqa: BLE001 - classified, then re-raised
+            if _kdf_lacked_resources(h.kdf_id, exc):
+                raise KdfMemoryUnavailable(h.params.memory_kib) from None
+            raise
 
         if h.cipher_id == CIPHER_AES_256_GCM:
             return AESGCM(master).decrypt(h.nonces[0], h.ciphertext, h.settings_block)
@@ -368,6 +449,8 @@ def decrypt(container: bytes, password: str, key_file: Optional[bytes] = None) -
             h.nonces[1], h.ciphertext, h.settings_block
         )
         return AESGCM(aes_key).decrypt(h.nonces[0], inner, h.settings_block)
+    except KdfMemoryUnavailable:
+        raise
     except Exception as exc:  # noqa: BLE001 - generic by design
         # Section 10: errors are generic so they cannot act as an oracle.
         raise KeymError("decryption failed") from exc
@@ -409,6 +492,240 @@ def _selftest() -> int:
         print(f"  {'ok  ' if ok else 'FAIL'} kdf={kdf_id} every truncation is a KeymError"
               + ("" if ok else f" (escaped: {', '.join(escaped)})"))
         failures += 0 if ok else 1
+
+    # FORMAT.md section 10 / FORMAT-V2-DESIGN.md section 6.2: an Argon2id that
+    # could not get its memory is not a wrong password. The allocator cannot be
+    # made to fail on demand, so the one call that allocates is replaced, and
+    # replaced as the real library behaves: parameters are validated first, then
+    # memory is taken.
+    def memory_outcome(fn) -> str:
+        try:
+            fn()
+            return "opened"
+        except KdfMemoryUnavailable as short:
+            return f"memory:{short.memory_kib}"
+        except KeymError:
+            return "generic"
+
+    argon_ct = encrypt(b"x", "pw", None, KDF_ARGON2ID, fast_argon, CIPHER_AES_256_GCM)
+    real_kdf = globals()["hash_secret_raw"]
+    cases = (
+        ("MemoryError", MemoryError(), True),
+        ("argon2's 'Memory allocation error'", HashingError("Memory allocation error"), True),
+        ("argon2's 'Threading failure'", HashingError("Threading failure"), True),
+        ("a parameter refusal", HashingError("Memory cost is too small"), False),
+        ("a refusal of the thread count", HashingError("Not enough threads"), False),
+        ("a refusal of the memory (too large)", HashingError("Memory cost is too large"), False),
+        ("an unrelated exception", RuntimeError("boom"), False),
+    )
+    for name, fault, is_memory in cases:
+        def stub(_fault=fault, **kw):
+            if kw["memory_cost"] >= 8 * kw["parallelism"]:
+                raise _fault
+            return real_kdf(**kw)
+        globals()["hash_secret_raw"] = stub
+        try:
+            right = memory_outcome(lambda: decrypt(argon_ct, "pw"))
+            wrong = memory_outcome(lambda: decrypt(argon_ct, "not pw"))
+        finally:
+            globals()["hash_secret_raw"] = real_kdf
+        want = f"memory:{MIN_ARGON2_MEMORY_KIB_WRITE}" if is_memory else "generic"
+        ok = right == want and wrong == want
+        print(f"  {'ok  ' if ok else 'FAIL'} {name} from Argon2id is "
+              + ("reported as a lack of memory, for either password"
+                 if is_memory else "an ordinary failure"))
+        failures += 0 if ok else 1
+    ok = (memory_outcome(lambda: decrypt(argon_ct, "pw")) == "opened"
+          and memory_outcome(lambda: decrypt(argon_ct, "not pw")) == "generic")
+    print(f"  {'ok  ' if ok else 'FAIL'} with memory available the right password opens it "
+          "and a wrong one is the ordinary failure")
+    failures += 0 if ok else 1
+    pbkdf2_ct = encrypt(b"x", "pw", None, KDF_PBKDF2, fast_pbkdf2, CIPHER_AES_256_GCM)
+
+    def always_oom(**kw):
+        raise MemoryError()
+
+    globals()["hash_secret_raw"] = always_oom
+    try:
+        ok = memory_outcome(lambda: decrypt(pbkdf2_ct, "pw")) == "opened"
+    finally:
+        globals()["hash_secret_raw"] = real_kdf
+    print(f"  {'ok  ' if ok else 'FAIL'} a PBKDF2 container is unaffected")
+    failures += 0 if ok else 1
+
+    # ...and not even when PBKDF2 itself raises what an Argon2id allocation failure
+    # raises. The stub above is never called for PBKDF2, so it cannot show that
+    # the classification is kept to Argon2id; this can, and fails without the gate.
+    real_pbkdf2 = globals()["PBKDF2HMAC"]
+
+    class _FailingPBKDF2:
+        def __init__(self, **_kw):
+            pass
+
+        def derive(self, _material):
+            raise MemoryError()
+
+    globals()["PBKDF2HMAC"] = _FailingPBKDF2
+    try:
+        got = memory_outcome(lambda: decrypt(pbkdf2_ct, "pw"))
+    finally:
+        globals()["PBKDF2HMAC"] = real_pbkdf2
+    ok = got == "generic"
+    print(f"  {'ok  ' if ok else 'FAIL'} a PBKDF2 derivation that raises MemoryError is an "
+          "ordinary failure, never a lack of memory")
+    failures += 0 if ok else 1
+    # Held where the gate is made as well. The whole-container answer above is
+    # "generic" for a wrong reason without the gate (a PBKDF2 header has no
+    # memory_kib, so naming it raises, and decrypt's outer handler turns that into
+    # the ordinary failure), so it cannot see the gate alone.
+    for fault in (MemoryError(), HashingError("Memory allocation error"),
+                  HashingError("Threading failure")):
+        ok = _kdf_lacked_resources(KDF_PBKDF2, fault) is False
+        print(f"  {'ok  ' if ok else 'FAIL'} the classifier does not call {type(fault).__name__} "
+              f"({str(fault) or 'no text'}) from a PBKDF2 derivation a lack of resources")
+        failures += 0 if ok else 1
+    ok = (_kdf_lacked_resources(KDF_ARGON2ID, MemoryError())
+          and _kdf_lacked_resources(KDF_ARGON2ID, HashingError("Threading failure"))
+          and not _kdf_lacked_resources(KDF_ARGON2ID, HashingError("Not enough threads")))
+    print(f"  {'ok  ' if ok else 'FAIL'} ...and does call the same failures from Argon2id one, "
+          "and not argon2's refusal of the thread count")
+    failures += 0 if ok else 1
+
+    # Writing: the machine could not run the KDF the chosen setting asks for.
+    def write_outcome(fn) -> str:
+        try:
+            fn()
+            return "written"
+        except KdfMemoryUnavailable as short:
+            return f"memory:{short.memory_kib}:{'writing' if short.writing else 'reading'}"
+        except KeymError:
+            return "generic"
+        except Exception as exc:  # noqa: BLE001 - named, so a divergence is one line
+            return type(exc).__name__
+
+    for name, fault, is_memory in cases:
+        def stub(_fault=fault, **kw):
+            if kw["memory_cost"] >= 8 * kw["parallelism"]:
+                raise _fault
+            return real_kdf(**kw)
+        globals()["hash_secret_raw"] = stub
+        try:
+            got = write_outcome(lambda: encrypt(b"x", "pw", None, KDF_ARGON2ID, fast_argon,
+                                                CIPHER_AES_256_GCM))
+        finally:
+            globals()["hash_secret_raw"] = real_kdf
+        want = (f"memory:{MIN_ARGON2_MEMORY_KIB_WRITE}:writing" if is_memory
+                else type(fault).__name__)
+        ok = got == want
+        print(f"  {'ok  ' if ok else 'FAIL'} writing: {name} from Argon2id is "
+              + ("reported as a lack of memory, on the write side" if is_memory
+                 else "not claimed as one (it propagates as it did)"))
+        failures += 0 if ok else 1
+
+    def only_fails(fault):
+        def stub(**kw):
+            if kw["memory_cost"] >= 8 * kw["parallelism"]:
+                raise fault
+            return real_kdf(**kw)
+        return stub
+
+    globals()["hash_secret_raw"] = only_fails(MemoryError())
+    try:
+        try:
+            encrypt(b"x", "pw", None, KDF_ARGON2ID, fast_argon, CIPHER_AES_256_GCM)
+            wmsg = ""
+        except KdfMemoryUnavailable as short:
+            wmsg = str(short)
+        except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+            wmsg = f"raised {type(exc).__name__}"
+    finally:
+        globals()["hash_secret_raw"] = real_kdf
+    ok = ("Nothing was written" in wmsg
+          and "Lower the memory or parallelism setting" in wmsg
+          and "could not be checked" not in wmsg)
+    print(f"  {'ok  ' if ok else 'FAIL'} the writing message says nothing was written and to "
+          "lower the setting, and is not the reading message")
+    failures += 0 if ok else 1
+
+    # The command line: its own status, and the words.
+    import contextlib
+    import io
+    import tempfile
+    saved_argv = sys.argv
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = os.path.join(tmp, "in.bin"), os.path.join(tmp, "out.keym")
+        ct_path = os.path.join(tmp, "short.keym")
+        with open(src, "wb") as fh:
+            fh.write(b"x")
+        with open(ct_path, "wb") as fh:
+            fh.write(argon_ct)
+
+        def run_cli(argv, fault):
+            err = io.StringIO()
+            sys.argv = ["keym.py", *argv]
+            globals()["hash_secret_raw"] = only_fails(fault) if fault else real_kdf
+            try:
+                with contextlib.redirect_stderr(err):
+                    status = main()
+            except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+                status = f"raised {type(exc).__name__}"
+            finally:
+                sys.argv = saved_argv
+                globals()["hash_secret_raw"] = real_kdf
+            return status, err.getvalue()
+
+        status, msg = run_cli(["decrypt", "--in", ct_path, "--password", "pw"], MemoryError())
+        ok = (status == EXIT_MEMORY_UNAVAILABLE == 3 and "could not be checked" in msg
+              and "more memory" in msg and "not tested" not in msg and "hint:" not in msg)
+        print(f"  {'ok  ' if ok else 'FAIL'} the decrypt CLI exits 3 with the lack-of-memory message")
+        failures += 0 if ok else 1
+        status, msg = run_cli(["decrypt", "--in", ct_path, "--password", "not pw"], None)
+        ok = status == 1 and "decryption failed" in msg
+        print(f"  {'ok  ' if ok else 'FAIL'} the decrypt CLI still exits 1 for a wrong password")
+        failures += 0 if ok else 1
+        status, msg = run_cli(["encrypt", "--in", src, "--out", dst, "--password", "pw",
+                               "--kdf", "argon2id", "--time-cost", "2", "--memory-kib",
+                               "19456", "--parallelism", "1"], MemoryError())
+        ok = status == 3 and "Nothing was written" in msg and not os.path.exists(dst)
+        print(f"  {'ok  ' if ok else 'FAIL'} the encrypt CLI exits 3, says nothing was written, "
+              "and left no output file")
+        failures += 0 if ok else 1
+        ok = not [n for n in os.listdir(tmp) if n.startswith(".keym-")]
+        print(f"  {'ok  ' if ok else 'FAIL'} ...and, through the atomic writer, no temporary "
+              "file beside --out")
+        failures += 0 if ok else 1
+        # An --out that already exists is what the atomic write protects: a refused write
+        # leaves it byte for byte as it was, and no temporary beside it.
+        with open(dst, "wb") as fh:
+            fh.write(b"the previous output")
+        status, msg = run_cli(["encrypt", "--in", src, "--out", dst, "--password", "pw",
+                               "--kdf", "argon2id", "--time-cost", "2", "--memory-kib",
+                               "19456", "--parallelism", "1"], MemoryError())
+        with open(dst, "rb") as fh:
+            kept = fh.read()
+        ok = (status == 3 and kept == b"the previous output"
+              and not [n for n in os.listdir(tmp) if n.startswith(".keym-")])
+        print(f"  {'ok  ' if ok else 'FAIL'} an existing --out is left as it was by a refused "
+              "write: exit 3, same bytes, no temporary file")
+        failures += 0 if ok else 1
+        help_out = io.StringIO()
+        sys.argv = ["keym.py", "--help"]
+        try:
+            with contextlib.redirect_stdout(help_out):
+                main()
+        except SystemExit:
+            pass
+        except Exception as exc:  # noqa: BLE001 - a divergence is one line, not a traceback
+            help_out.write(f"raised {type(exc).__name__}")
+        finally:
+            sys.argv = saved_argv
+        help_text = " ".join(help_out.getvalue().split())
+        ok = ("Exit status:" in help_text
+              and "3 this machine could not provide the memory or threads" in help_text)
+        print(f"  {'ok  ' if ok else 'FAIL'} --help lists the exit statuses, 3 being a lack of "
+              "memory or threads")
+        failures += 0 if ok else 1
+
     failures += _output_safety_selftest()
     print("selftest passed" if not failures else f"{failures} failures")
     return 1 if failures else 0
@@ -1457,7 +1774,14 @@ def main() -> int:
             "KEYM v1 reference implementation and offline recovery tool. "
             "Decrypts any Keymaker container without a browser."
         ),
-        epilog="See docs/RECOVERY.md for the standalone recovery procedure.",
+        epilog=(
+            "Exit status: 0 worked; 1 refused (wrong password, damaged file, "
+            "missing input, or an --out that names a file being read; an "
+            "unexpected failure also ends in 1, with Python's traceback); 2 the "
+            "command line was wrong; 3 this machine could not provide the memory "
+            "or threads needed, reading or writing; 130 interrupted. "
+            "See docs/RECOVERY.md for the standalone recovery procedure."
+        ),
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -1528,12 +1852,18 @@ def main() -> int:
         cipher_id = {"aes": CIPHER_AES_256_GCM, "chacha": CIPHER_CHACHA20_POLY1305, "chained": CIPHER_CHAINED}[args.cipher]
         try:
             out = encrypt(data, password, key_file, kdf_id, params, cipher_id)
+        except KdfMemoryUnavailable as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_MEMORY_UNAVAILABLE
         except KeymError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
     else:
         try:
             out = decrypt(data, password, key_file)
+        except KdfMemoryUnavailable as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_MEMORY_UNAVAILABLE
         except KeymError as exc:
             # Deliberately undifferentiated (FORMAT.md section 10). The hint
             # below is about *inputs the user controls*, not about which check

@@ -347,6 +347,13 @@ jobs:
       - name: One derivation per new backup
         run: npm run test:slot-transaction
 
+      # S-08. An Argon2id derivation that cannot get its memory is reported as
+      # a lack of memory and not as a wrong password, in the v1 and v2 readers
+      # and across the worker boundary; a second slot still opens the
+      # container, and a slot the library refuses is still skipped.
+      - name: Argon2id memory failure is not a wrong password
+        run: npm run test:kdf-memory
+
       # Section 06. The page's creation workflow: a job the user has moved on
       # from cannot put the page back into a success state, and the page can
       # say what has changed since the backup on screen was made.
