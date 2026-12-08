@@ -1,9 +1,9 @@
 # Security and bug scan, 3 December 2026
 
 A findings register. It records what an automated scan found so the owner can
-decide what to fix and in what order. Two findings, S-01 and S-02, have since
-been fixed, and the fixes are merged into `main`. Every other finding is
-unfixed.
+decide what to fix and in what order. Five findings, S-01, S-02, S-03, S-07 and
+S-08, have since been fixed, and the fixes are merged into `main`. Every other
+finding is unfixed.
 
 **Read this first.** Every finding below was produced by automated review agents
 and then checked by one or two further agents told to refute it. No human has
@@ -56,12 +56,12 @@ Limits that affect how far to trust the result.
 
 | Fix status | Count |
 |---|---|
-| Fixed and merged into `main` (S-01, S-02) | 2 |
-| Not fixed | 71 |
+| Fixed and merged into `main` (S-01, S-02, S-03, S-07, S-08) | 5 |
+| Not fixed | 68 |
 | Total | 73 |
 
 The counts above describe the scan result and have not been changed. S-01 is
-fixed by pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331) and S-02 by pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), both merged into `main`.
+fixed by pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), S-02 by pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), S-03 by pull request [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) with a follow-up in pull request [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340), S-07 by pull request [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335) and S-08 by pull request [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337), all merged into `main`.
 
 What the scan did not find. No path was reported that lets someone holding only
 a container file read the secret, forge a container that authenticates, or
@@ -83,12 +83,12 @@ places.
 |---|---|---|---|---|---|
 | [S-01](#s-01) | high / medium | New. Fixed in [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), merged | yes | `docs/VERIFYING.md:47` | The documented verification recipe writes server-chosen paths to disk before any signature is checked |
 | [S-02](#s-02) | medium | New. Fixed in [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), merged | no | `src/components/encryptor/use-encryptor-state.ts:3548` | "Use key file" can be on with no file selected, so the backup is sealed with the password only while the summary says "key file" |
-| [S-03](#s-03) | medium | New | yes | `scripts/verify-pq-signature.mjs:555` | PQ release verifier does not tie the tarball to the Sigstore-signed manifest, so the SLH-DSA key alone can vouch for a swapped tarball |
+| [S-03](#s-03) | medium | New. Fixed in [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) and [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340), merged | yes | `scripts/verify-pq-signature.mjs:555` | PQ release verifier does not tie the tarball to the Sigstore-signed manifest, so the SLH-DSA key alone can vouch for a swapped tarball |
 | [S-04](#s-04) | medium | Partly recorded | yes | `src/lib/keym-v2.ts:2633` | Printout check reports genuine strips of a password-and-shares backup as belonging to a different backup |
 | [S-05](#s-05) | medium / low | Partly recorded | yes | `src/components/encryptor/use-encryptor-state.ts:1750` | Switching Text to Seed phrase rewrites the typed secret irreversibly and the rewritten text is what gets sealed |
 | [S-06](#s-06) | medium / low | Recorded before, still open | no | `src/components/encryptor/use-encryptor-state.ts:1719` | Clicking an input pill, including the one already selected, destroys an unsaved Text-mode backup or cancels a running job |
-| [S-07](#s-07) | medium / low | Recorded before, still open | yes | `reference/keym2.py:6610` | keym2.py with --out equal to --in can truncate the only container or replace it with plaintext |
-| [S-08](#s-08) | medium / low | Recorded before, still open | yes | `src/lib/keym-v2.ts:1473` | Argon2id memory-allocation failure is reported as a wrong password in the app, keym2.py and the v1 path |
+| [S-07](#s-07) | medium / low | Recorded before. Fixed in [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335), merged | yes | `reference/keym2.py:6610` | keym2.py with --out equal to --in can truncate the only container or replace it with plaintext |
+| [S-08](#s-08) | medium / low | Recorded before. Fixed in [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337), merged | yes | `src/lib/keym-v2.ts:1473` | Argon2id memory-allocation failure is reported as a wrong password in the app, keym2.py and the v1 path |
 | [S-09](#s-09) | low | New | yes | `public/sw.js:265` | Service worker does not fall back to the cached app when the host answers with an HTTP error |
 | [S-10](#s-10) | low | New | no | `src/lib/backup-workflow.ts:354` | Backup checklist marks the recovery test done after a passkey-only verify, leaving the password untested |
 | [S-11](#s-11) | low | New | no | `src/components/encryptor/secret-form.tsx:1279` | Editing "Shares to print" silently lowers the threshold to 2 |
@@ -225,7 +225,7 @@ Fixed in pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/
 
 - Kind. vulnerability
 - Severity. medium
-- Status. New
+- Status. New. Fixed in pull request [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) and pull request [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340), merged into `main`.
 - Location. `scripts/verify-pq-signature.mjs:555`
 - Demonstrated by running code. yes
 - Reported by 1 finder(s), checked by 2 verifier(s). All verdicts were "confirmed".
@@ -245,6 +245,10 @@ Make the tarball depend on the Sigstore half as well. Either (a) have the verifi
 **Prior record**
 
 Not recorded. docs/PQ-RELEASE-SIGNATURE.md 10.1 item 5 and 11.4 step 9 state the rule but not this gap; PQC-AUDIT-2026-12-03 P0-5 does not mention it.
+
+**Resolution**
+
+Fixed in pull request [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) (branch `claude/s-03-pq-tarball-binding`, head commit `22d382a`), with a follow-up in pull request [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340) (branch `claude/s-03-prune-empty-dirs`, head commit `e3c180b`). Both are merged into `main`, and all 15 CI checks passed on each head commit before merging. The verifier now reads the tarball and binds it to the Sigstore-verified manifest. A new strict gzip and tar reader, `scripts/release-tarball.mjs`, runs at step 8 of `scripts/verify-pq-signature.mjs`. The `SHA256SUMS` packed inside the tarball must be byte-identical to the given one. Every regular file must be listed in that manifest with the same SHA-256, and every listed file must be present. Only `SHA256SUMS.sigstore` and an empty `.nojekyll` may be packed without being listed. Unlisted directories, names that collide once case and Unicode form are ignored, Windows device names, a non-zero uid, gid or mtime, and group or other write bits are refused. The reader also refuses more than 20,000 members or more than 1 MiB of names, as each member is read. `docs/PQ-RELEASE-SIGNATURE.md` section 11.4 was written first and gained the binding rules and the limits. A new frozen fixture, v9.9.7, sits under `scripts/fixtures/pq/` and no existing fixture file or line changed. The Package step in `release.yml` gained `--mode=go-w --format=gnu`, so the tarball modes no longer depend on the runner's umask. Pull request [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340) made two further changes to `release.yml`. The Package step now deletes empty directories from its copy of `out/` before packing, because the reader refuses an empty directory and `next build` leaves one under `out/_next/`. A new step runs the same reader on the packed tarball, so a tarball the verifier would refuse fails the workflow. The pull request reports that three independent reviews tried to defeat the binding with hostile archives across GNU tar, bsdtar, busybox tar and Python tarfile and found no bypass. Each rule of the reader was removed in turn and at least one test failed for each, and removing the step 8 hash comparison fails four checks. `npm run test:pq-signature` passed with 772 checks. Not verified. The `release.yml` changes have not run on a GitHub runner, because they run only on a tag. Byte identity of the tarball was checked with local GNU tar 1.35 and gzip 1.12 only. Why the empty directory has not reached the tarballs of earlier releases is not established, and deleting empty directories makes the tarball independent of the answer. Execute bits and group or other read bits are not bound, as section 11.4 states.
 
 ### S-04
 
@@ -346,7 +350,7 @@ docs/ROADMAP.md:1366-1369 (section 9.6, part e) records "An input switch on the 
 
 - Kind. bug
 - Severity. medium / low
-- Status. Recorded before, still open
+- Status. Recorded before. Fixed in pull request [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335), merged into `main`.
 - Location. `reference/keym2.py:6610`
 - Demonstrated by running code. yes
 - Reported by 1 finder(s), checked by 2 verifier(s). All verdicts were "confirmed".
@@ -367,13 +371,17 @@ Refuse when --out resolves to the same file as --in (os.path.samefile, or compar
 
 docs/reports/REVIEW-2026-11-10.md:65 ("`--out` equal to `--in` can destroy the only container. Reviewer-confirmed. `add-shares` left a 3169-byte container at 1024 bytes.") Still unfixed in the current tree; the decrypt-replaces-container-with-plaintext variant is the same root cause and is not called out separately there.
 
+**Resolution**
+
+Fixed in pull request [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335) (branch `claude/s-07-keym2-out-equals-in`, head commit `efd0412`). The pull request is merged into `main`, and all 15 CI checks passed on its head commit before merging. The fix covers `reference/keym2.py` and the v1 tool `reference/keym.py`. An `--out` that is the same file as any input is refused before anything is written. The comparison is by device and inode, so relative and absolute paths, symlinks, hard links, `/proc/self/fd/N`, `/dev/fd/N` and bind mounts are all caught. The key file and the shares file count as inputs, and standard input, standard output and standard error are protected in the same way. So `decrypt --in X --out X` no longer replaces the container with its plaintext. Output is now written to a private temporary file named `.keym-<12 hex>.tmp` in the target's directory (mode 0600, created with `O_EXCL` and `O_NOFOLLOW`, then fsynced) and renamed into place, so an existing file at `--out` is never left half-written. The scripts install no signal handlers, and signal behaviour is the same as before. `README.md`, `docs/RECOVERY.md` and `CHANGELOG.md` describe the refusal, the atomic write and the limits. The pull request reports five independent reviews. The last could not damage an input or leave a partial target across 320 `kill -9` runs, 300 race attempts and every same-file spelling tried, where `main` left a partial target 18 times in the same runs. Each part of the fix was shown to fail self-test checks in both tools when removed. Known limits that remain. A kill (SIGTERM, SIGHUP, SIGKILL, power loss) or a second Ctrl-C during cleanup can leave one `.keym-*.tmp` file, mode 0600, that may hold plaintext, and the documents say to delete it. A pipe from the same file (`cat X | keym2.py decrypt --out X`) is not detected, because a pipe carries no file name to compare. A hard-linked or symlinked `--out` is replaced by a new 0600 file and is not written through. Not verified. No local run of the full browser suite exited 0. Four runs each ended with one or two failures out of about 450, a different test every time, and each of those tests passed when its spec was rerun. The pull request changes no file under `src`, `tests`, `public` or `scripts`, and says CI is the browser gate.
+
 ### S-08
 
 **Argon2id memory-allocation failure is reported as a wrong password in the app, keym2.py and the v1 path**
 
 - Kind. bug
 - Severity. medium / low
-- Status. Recorded before, still open
+- Status. Recorded before. Fixed in pull request [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337), merged into `main`.
 - Location. `src/lib/keym-v2.ts:1473`
 - Demonstrated by running code. yes
 - Reported by 4 finder(s), checked by 7 verifier(s). All verdicts were "confirmed".
@@ -393,6 +401,10 @@ In the catch, tell hash-wasm's parameter refusal (message begins 'Memory size sh
 **Prior record**
 
 docs/reports/REVIEW-2026-10-22.md:65 (item 2.4, with proposed fix: typed KeymakerError "kdf-memory-unavailable") and docs/reports/REVIEW-2026-11-10.md:63 ("An Argon2id allocation failure is reported as a wrong password in both languages (October 2.4). Reviewer-confirmed."). Note REVIEW-2026-10-22.md:530 lists it as a planned outcome ("no longer reported as a wrong password"), but the current code still has no such typed code, so it remains open.
+
+**Resolution**
+
+Fixed in pull request [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337) (branch `claude/s-08-kdf-memory-unavailable`, head commit `b7d7072`). The pull request is merged into `main`, and all 15 CI checks passed on its head commit before merging. Pull request [#336](https://github.com/404SecNotFound/Keymaker-v2/pull/336) carried the same commits but was merged into the S-07 branch and not into `main`, so [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337) is the one that landed the change. The head commit is the same in both, and its checks ran twice with every run passing. `docs/FORMAT-V2-DESIGN.md` gains section 6.2, which defines the resource failure class. A slot that cannot be derived is skipped and the walk continues. The resource report is given only if no slot unwrapped, so a container with another way in still opens. In TypeScript, `src/lib/keymaker-crypto.ts` raises a typed `kdf-memory-unavailable` error from the one place Argon2id runs, and `src/lib/keym-v2.ts` applies the slot walk and the precedence. The wording differs for reading, for writing, for a writer with no memory setting (the Audio tab) and for a v1 container with a single password. In Python, `keym2.py` and `keym.py` exit with status 3 and a message that names the memory needed, and `--help` lists the status. A failure for lack of threads is in the same class. New tests are `npm run test:kdf-memory` (112 checks), 32 parity checks in `reference/crosstest2.py` and `tests/browser/kdf-memory.spec.ts`. The pull request reports about 7,000 process runs under real limits in both languages, with a right password never reported as wrong, a wrong password never opening anything, and PBKDF2 never producing the memory message. Negative controls were shown to bite for the classifier, the reader's gate, the precedence, the stop rule and each wording. Known limits that remain. Anyone who can edit a container can raise `memory_kib` so that the resource message shows for any password, which section 6.2 allows and which stays literally true. On a streamed encrypt a save dialog may already have created an empty file before the failure. Not verified. Firefox and WebKit were not available locally, and the new browser spec skips at describe level for them. The Audio tab's message is tested in its pure helper and by a source check of the tab's catch, and was not exercised in a browser. Real phones and 32-bit browsers were not verified.
 
 ### S-09
 
