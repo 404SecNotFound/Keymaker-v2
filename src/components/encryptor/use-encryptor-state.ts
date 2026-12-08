@@ -820,7 +820,27 @@ export function useEncryptorState() {
    */
   const [wipeAck, setWipeAck] = useState(false);
   /** Decrypt-side twin: read live off the loaded input, before any unlock. */
-  const [decryptPeek, setDecryptPeek] = useState<Uint8Array | null>(null);
+  const [decryptPeek, setDecryptPeekState] = useState<Uint8Array | null>(null);
+  /**
+   * What `decryptPeek` will hold once the writes made so far have rendered.
+   *
+   * The peek is read again on every keystroke in the Decrypt tab's text box,
+   * and for text that is not a container the answer is null every time. A
+   * write of null over null is not free: React cannot always tell it changed
+   * nothing, so it queues a re-render of the whole form behind the keystroke.
+   * Enough of those without a gap and React throws "Maximum update depth
+   * exceeded" from inside the keystroke's own handler, which drops the
+   * character. A functional updater would not help, it is queued all the same,
+   * so the comparison is made here, against the ref, before anything is
+   * queued. The value stored is the one most recently written, in the order
+   * the writes were made, which is also the order React applies them in.
+   */
+  const decryptPeekRef = useRef<Uint8Array | null>(null);
+  const setDecryptPeek = useCallback((next: Uint8Array | null) => {
+    if (next === null && decryptPeekRef.current === null) return;
+    decryptPeekRef.current = next;
+    setDecryptPeekState(next);
+  }, []);
   /**
    * Read by the auto-lock interval, which closes over state from the render
    * that armed it. The effect depends on `hasSecretsToLock` only, so by the
@@ -1087,12 +1107,22 @@ export function useEncryptorState() {
   // seed phrase is caught BEFORE it gets encrypted into a long-term backup.
   // Deliberately color-only (border tint) — no text badge that would tell a
   // shoulder-surfer the blurred field holds a seed phrase.
+  //
+  // The reset to "none" is its own effect, keyed on whether the check applies
+  // at all, and not a branch of the one that depends on `textSecret`. In seed
+  // mode that effect ran after every keystroke and wrote "none" over "none";
+  // React cannot always tell that changed nothing, so each keystroke queued a
+  // re-render of the whole form behind its own. Enough of those without a gap
+  // between them and React throws "Maximum update depth exceeded" from inside
+  // a keystroke, which drops the letter. See tests/browser/seed-burst.spec.ts.
+  // The grid reports per word and never needs this whole-phrase verdict.
+  const seedCheckIdle =
+    mode !== "encrypt" || inputType !== "text" || seedMode || !textSecret.trim();
   useEffect(() => {
-    // The grid reports per word and never needs this whole-phrase verdict.
-    if (mode !== "encrypt" || inputType !== "text" || seedMode || !textSecret.trim()) {
-      setTextSecretSeedStatus("none");
-      return;
-    }
+    if (seedCheckIdle) setTextSecretSeedStatus("none");
+  }, [seedCheckIdle]);
+  useEffect(() => {
+    if (seedCheckIdle) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
@@ -1110,7 +1140,7 @@ export function useEncryptorState() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [textSecret, mode, inputType, seedMode]);
+  }, [textSecret, seedCheckIdle]);
 
   /**
    * Gate the text field before its contents reach React state or the DOM.
@@ -3693,11 +3723,29 @@ export function useEncryptorState() {
    * pathological paste costs the same as a healthy one (§ the paste gate
    * bounds the full decode separately).
    */
+  //
+  // Two places clear the peek, and each avoids a no-op re-render its own way.
+  //
+  // Off the Decrypt tab, it is its own effect keyed on `mode`. Written inside
+  // the effect below, which follows `textSecret`, it ran on every keystroke in
+  // the Encrypt tab's seed grid and queued a re-render of the whole form each
+  // time. (With the guard described next also in place, this split no longer
+  // changes what the tests see; it stays because it says what it means.)
+  //
+  // On the Decrypt tab the effect below has to run on every keystroke, and for
+  // text that is not a container it ends by clearing a peek that is already
+  // clear. Rather than re-key this effect, the write is made harmless
+  // instead: `setDecryptPeek` does nothing when the peek is already null (see
+  // `decryptPeekRef`), and still clears it when a container is replaced by
+  // text that is not one. Left as it was, the write queued a re-render per
+  // keystroke, and a burst of them threw "Maximum update depth exceeded" from
+  // inside the handler and dropped characters. Both are covered by
+  // tests/browser/seed-burst.spec.ts.
   useEffect(() => {
-    if (mode !== "decrypt") {
-      setDecryptPeek(null);
-      return;
-    }
+    if (mode !== "decrypt") setDecryptPeek(null);
+  }, [mode]);
+  useEffect(() => {
+    if (mode !== "decrypt") return;
     let cancelled = false;
     (async () => {
       try {
