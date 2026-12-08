@@ -36,18 +36,28 @@
   dialog.
 
 ### Fixed
-- **The file limit shown now follows whether the background worker works.** On
-  a browser that cannot start the worker, a first click that switched input
+- **The file limit shown now follows whether the background worker works, and
+  a large file no longer opens the save dialog before the worker has answered.**
+  On a browser that cannot start the worker, a first click that switched input
   type or mode before the worker's failure had been reported left the file box
-  saying "1 GB max, saved where you choose" for the rest of the visit. The real
-  limit there is 100 MB. The picker accepted a larger file, Encrypt opened the
-  save dialog, and the backup was then refused because there was no worker to
-  write it; a stopped or failed save may leave the file you chose empty. The same
-  stale answer was shown after a worker that had been working failed, and the
-  opposite one, "100 MB", after a worker that was slow to start answered its
-  next check. The page now asks again after Stop or a switch cancels the first
-  check, and takes each later answer as it arrives. The limits themselves, the
-  backups and the container format are unchanged.
+  saying "1 GB max, saved where you choose" for the rest of the visit, when
+  the real limit is 100 MB. The picker then took a larger file and Encrypt
+  opened the save dialog, and only then was the backup refused because there
+  was no worker to write it. A file you had chosen to overwrite may be
+  emptied by that, and a stopped or failed save may leave an empty file where
+  you chose to save. The page now asks again whenever it has thrown a worker
+  away (Stop, a switch of input or mode, or a check that timed out once) and
+  tells the file box and the pickers only when it has given up on workers:
+  after the script failed to load, a worker died, the browser would not build
+  another, or two checks timed out. A single slow check is no longer taken for
+  a missing worker, which had refused large files in a browser that could
+  have taken them. Encrypt for a file above 100 MB opens the save dialog only
+  once a worker has answered. If it has not yet, for instance in the moment
+  after Stop, nothing is chosen or read and the page says: "This page is still
+  starting the background worker that large files need, so nothing was chosen
+  and nothing was read. Press Encrypt File again in a moment. Your password
+  and file are still here." The limits, the backups and the container format are
+  unchanged.
 - **"Check this printout" no longer calls the strips of a backup whose strips
   need the password too a different backup.** A backup made with "The strips
   need the password too" has recovery strips like any other, but the check

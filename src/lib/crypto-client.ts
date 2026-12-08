@@ -66,6 +66,28 @@ let workerUnavailable = false;
  * The probe costs one round-trip at warm-up, off the critical path.
  */
 let readiness: Promise<boolean> | null = null;
+/**
+ * True while the current worker has answered a probe and has not been
+ * terminated since. Synchronous, for the one decision that cannot await: see
+ * `workerProvenNow`. Cleared by `terminate`, so it is never true of a worker
+ * that is gone or that has not yet proved itself.
+ */
+let workerProven = false;
+/**
+ * Derivations running on this page's own thread, because there was no worker
+ * to give them to. Stop cannot end one, and must not say it did: a replacement
+ * worker the page has just spawned to find out whether workers work is not the
+ * thing that is deriving.
+ */
+let inThreadRuns = 0;
+async function inThread<T>(run: () => Promise<T>): Promise<T> {
+  inThreadRuns++;
+  try {
+    return await run();
+  } finally {
+    inThreadRuns--;
+  }
+}
 let nextId = 1;
 const pending = new Map<number, Pending>();
 
@@ -148,53 +170,81 @@ export function workerKnownUnavailable(): boolean {
 }
 
 /**
- * Who wants to hear that the worker's availability changed, and the last
- * answer they were given.
+ * Has the current worker answered a probe? Synchronous.
  *
- * `workerWillBeUsed()` answers one question once. The page needs the answer to
- * stay true: it prints the file limit and gates the pickers on it for as long
- * as it is open, and the verdict moves after that first answer in three ways.
- * A worker that was fine can die (the `error` handler below). A first probe can
- * time out and a later one answer. And a probe can be cancelled before it has
- * a verdict at all, in which case nothing is ever reported unless somebody asks
- * again — see `watchWorkerAvailability`.
+ * `workerKnownUnavailable` answers "has it failed", and a probe still in
+ * flight is neither. For a streamed encrypt that gap is the dangerous one: the
+ * save dialog is opened before anything else, on the click's activation, and a
+ * dialog opened for a worker that then fails to load may leave the file the
+ * person chose emptied. That decision therefore asks this, and only a worker that has
+ * answered counts. False for a worker that was just thrown away (Stop, a
+ * switch of input or mode), until the replacement has answered, which the page
+ * asks for as soon as the old one is gone.
  */
-const availabilityListeners = new Set<(ok: boolean) => void>();
-function publishAvailability(ok: boolean) {
-  for (const listener of [...availabilityListeners]) listener(ok);
+export function workerProvenNow(): boolean {
+  return worker !== null && workerProven;
+}
+
+/**
+ * The followers of the worker's availability (`watchWorkerAvailability`).
+ * `report` is told when the worker is given up for good; `ask` starts a probe
+ * (or joins the one in flight) after a worker has been thrown away.
+ *
+ * `workerWillBeUsed()` answers one question once, and the page needs the
+ * answer to stay true: it prints the file limit and gates the pickers on it for
+ * as long as it is open. The state starts optimistic and only ever moves one
+ * way, to unavailable, when the client gives up: a script that failed to load,
+ * a worker that died, a constructor that threw, or two probes that timed out.
+ * A probe that merely timed out once is not that, because the next probe
+ * usually answers; it is asked again and nothing is reported meanwhile.
+ */
+interface AvailabilityWatcher {
+  report: (ok: boolean) => void;
+  ask: () => void;
+}
+const watchers = new Set<AvailabilityWatcher>();
+function publishUnavailable() {
+  for (const w of [...watchers]) w.report(false);
+}
+function reaskWatchers() {
+  for (const w of [...watchers]) w.ask();
 }
 
 /**
  * Follow whether a worker is usable, from now until the returned function is
- * called. `report` receives every verdict as it is reached, starting with the
- * answer to a probe this call starts if none has settled.
+ * called. `report(false)` is called once the worker has been given up for
+ * good, and never afterwards with true: there is no way back from that.
  *
- * **A probe that Stop cancels is asked again.** Stop and every input or mode
- * switch end in `cancelAllCryptoWork`, which terminates the worker, and a
- * terminated worker delivers neither an answer nor the `error` event for a
- * script that was about to fail to load. The first probe is exactly the one a
- * click can overtake, so without the retry a page whose worker could not load
- * kept saying "1 GB max, saved where you choose" for the whole session, and
- * accepted a file the in-memory limit would refuse. The retry spawns a fresh
- * worker, which has to prove itself like any other, and ends when the watcher
- * does: unmounting cancels the probe too, and must not start another worker.
+ * **Every worker that is thrown away is replaced, and the replacement is
+ * probed.** Stop and every input or mode switch end in `cancelAllCryptoWork`,
+ * which terminates the worker, and a terminated worker delivers neither an
+ * answer nor the `error` event for a script that was about to fail to load.
+ * The first probe is exactly the one a click can overtake, so without the
+ * re-ask a page whose worker could not load kept saying "1 GB max, saved where
+ * you choose" for the whole session, and accepted a file the in-memory limit
+ * would refuse. A probe that times out once is replaced the same way. Each
+ * replacement is a fresh worker, which has to prove itself like any other; the
+ * number of probes is bounded by the clicks that cause them and, for a script
+ * that never answers, by the policy's two timeouts. A watcher that has been
+ * stopped (unmounting cancels work too) asks for nothing.
  */
 export function watchWorkerAvailability(report: (ok: boolean) => void): () => void {
   let live = true;
-  const listener = (ok: boolean) => {
-    if (live) report(ok);
+  const watcher: AvailabilityWatcher = {
+    report: (ok) => {
+      if (live) report(ok);
+    },
+    ask: () => {
+      // A cancellation rejects the probe and is not a verdict.
+      if (live) ready().catch(() => {});
+    },
   };
-  availabilityListeners.add(listener);
-  const ask = () => {
-    ready().then(listener, () => {
-      // Only a cancellation rejects `ready()`, and it is not a verdict.
-      if (live) ask();
-    });
-  };
-  ask();
+  watchers.add(watcher);
+  if (workerKnownUnavailable()) watcher.report(false);
+  else watcher.ask();
   return () => {
     live = false;
-    availabilityListeners.delete(listener);
+    watchers.delete(watcher);
   };
 }
 
@@ -250,7 +300,7 @@ function spawn(): Worker | null {
     worker.addEventListener("error", () => {
       workerUnavailable = true;
       readiness = Promise.resolve(false);
-      publishAvailability(false);
+      publishUnavailable();
       // Typed, so it survives the UI's "is this message safe to show"
       // filter. As a plain Error it fell through to the generic decrypt
       // string, "the password or key file may be incorrect", for a
@@ -272,6 +322,7 @@ function spawn(): Worker | null {
   } catch {
     workerUnavailable = true;
     worker = null;
+    publishUnavailable();
     return null;
   }
 }
@@ -309,22 +360,17 @@ const probes = new ProbePolicy();
  * re-probed because the likeliest cause is a script fetch that has not landed:
  * pinging the same half-loaded worker a second time waits for the same thing.
  *
- * ## Not covered by a browser test, and why
+ * ## Testing a timeout
  *
- * Driving a probe *timeout* from Playwright did not work, and the attempts are
- * recorded so nobody repeats them. Delaying `crypto-worker.js` with
- * `page.route` intercepts the warm-up request and then never sees the one the
- * next `new Worker()` makes — a worker starts executing while the intercepted
- * request is still held. That is not the service worker: deleting
- * `navigator.serviceWorker` before load changes nothing. Counting worker events
- * or script fetches does not distinguish the two builds either, because the fix
- * terminates the stalled worker before its script lands and the later
- * construction is served from cache.
- *
- * A test was written against main-thread responsiveness and **passed with this
- * fix reverted** — the probe never timed out, so the scenario never happened.
- * It was deleted rather than kept: a check that cannot fail is worse than none,
- * and this file has been bitten by exactly that before.
+ * Delaying `crypto-worker.js` with `page.route` did not work for this and the
+ * attempts are recorded so nobody repeats them: the route intercepts the
+ * warm-up request and then never sees the one the next `new Worker()` makes,
+ * because a worker starts executing while the intercepted request is still
+ * held, and the later construction is served from cache. A test written
+ * against main-thread responsiveness on that basis passed with this fix
+ * reverted. A timeout is driven instead by swallowing the `ping` the page
+ * posts (`tests/browser/worker-availability.spec.ts`), which leaves a real
+ * worker that never answers and makes the scenario certain to happen.
  *
  * What is established: the old behaviour was confirmed by instrumenting this
  * function in a real page — `readiness` is the cache, `if (readiness) return
@@ -343,17 +389,20 @@ function ready(): Promise<boolean> {
   readiness = new Promise<boolean>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
-      publishAvailability(false);
       if (probes.onTimeout() === "give-up") {
         // Twice is a pattern. Stop paying the probe on every call.
         workerUnavailable = true;
         terminate();
+        publishUnavailable();
       } else {
-        // Throw away the worker that did not answer and let the next call try
-        // a fresh one. Assigning null here is safe: this runs on a later task,
-        // by which time `readiness` holds the promise being resolved.
-        terminate();
-        readiness = null;
+        // Throw away the worker that did not answer and try a fresh one. The
+        // operation waiting on this promise still gets `false` and runs
+        // in-thread, as it always did; the page is not told the worker is
+        // gone, because the likeliest cause is a script fetch that had not
+        // landed and the replacement usually answers. Assigning null here is
+        // safe: this runs on a later task, by which time `readiness` holds
+        // the promise being resolved.
+        discardWorker();
       }
       resolve(false);
     }, PROBE_TIMEOUT_MS);
@@ -363,7 +412,7 @@ function ready(): Promise<boolean> {
         // A late answer clears the slate: the earlier timeout was the slow link
         // it was assumed to be, and should not count against a later hiccup.
         probes.onAnswer();
-        publishAvailability(true);
+        workerProven = true;
         resolve(true);
       }) as unknown as (v: never) => void,
       reject: (reason) => {
@@ -396,10 +445,22 @@ function failAllPending(reason: unknown) {
 function terminate() {
   // A terminated worker's heap is gone, and an opened backup with it.
   openedIn = null;
+  workerProven = false;
   if (worker) {
     worker.terminate();
     worker = null;
   }
+}
+
+/**
+ * Throw the worker away so the next call spawns and probes a fresh one, and
+ * have the page do that now rather than at the next job: otherwise nothing
+ * would say whether the replacement works until somebody pressed something.
+ */
+function discardWorker() {
+  terminate();
+  readiness = null;
+  reaskWatchers();
 }
 
 /**
@@ -422,10 +483,11 @@ function terminate() {
 export function cancelAllCryptoWork(): boolean {
   if (!worker) return false;
   failAllPending(new CryptoCancelled());
-  terminate();
   // The next call spawns a fresh worker, which has to prove itself again.
-  readiness = null;
-  return true;
+  discardWorker();
+  // A worker is gone, but a derivation that was already running on this
+  // thread (the probe that preceded it timed out) is still running.
+  return inThreadRuns === 0;
 }
 
 function post<T extends CryptoResponse>(
@@ -487,6 +549,7 @@ async function encryptViaWorkerInner(
   const w = (await ready()) ? spawn() : null;
   if (!w) {
     lastRunUsedWorker = false;
+    inThreadRuns++;
     try {
       // The same three branches the worker takes, through the same calls, so a
       // browser without a Worker writes the same backup, slot for slot.
@@ -513,6 +576,7 @@ async function encryptViaWorkerInner(
       }
       return { data: await encryptContainer(data, password, keyFile, options) };
     } finally {
+      inThreadRuns--;
       // The worker path transfers `data`, which detaches it here and leaves
       // the worker holding the only copy; the worker erases that copy in its
       // own `finally`. The no-worker fallback never transfers it, and neither encryptContainer nor encryptKeym2 erases its
@@ -592,7 +656,7 @@ export async function decryptViaWorker(
     const w = (await ready()) ? spawn() : null;
     if (!w) {
       lastRunUsedWorker = false;
-      return await decryptData(data, password, keyFile, shares, prfOutput);
+      return await inThread(() => decryptData(data, password, keyFile, shares, prfOutput));
     }
     lastRunUsedWorker = true;
 
@@ -662,7 +726,7 @@ export async function verifyViaWorker(
     const w = (await ready()) ? spawn() : null;
     if (!w) {
       lastRunUsedWorker = false;
-      const result = await decryptData(data, password, keyFile, shares, prfOutput);
+      const result = await inThread(() => decryptData(data, password, keyFile, shares, prfOutput));
       const bytes = result.data.byteLength;
       secureErase(result.data);
       return {
@@ -725,8 +789,7 @@ function abortStream(id: number, reason: unknown): void {
   pending.delete(id);
   streams.delete(id);
   failAllPending(new CryptoCancelled());
-  terminate();
-  readiness = null;
+  discardWorker();
   entry?.reject(reason);
 }
 

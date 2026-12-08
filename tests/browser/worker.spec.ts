@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { visible, useTextMode, encryptText, selectCrypto, STRONG_PASSWORD } from "./helpers";
+import { instrument, workerOps } from "./stream-helpers";
 import { PROBE_TIMEOUT_MS, WORST_CASE_PROBE_MS } from "../../src/lib/worker-probe-policy";
 
 /**
@@ -571,11 +572,11 @@ test("Stop during a slow file read starts no derivation afterwards", async ({ pa
       return original.call(this);
     };
   });
-  const workersAfterStop: string[] = [];
-  let stopped = false;
-  page.on("worker", (w) => {
-    if (stopped) workersAfterStop.push(w.url());
-  });
+  // Stop discards the worker and the page asks for a replacement to find out
+  // whether workers work, so a worker appearing afterwards is expected. What
+  // must not appear is work for the stopped operation: the only thing the page
+  // may post to a worker after Stop is that question.
+  await instrument(page);
 
   await page.goto("/");
   await selectCrypto(page, "pbkdf2", "aes");
@@ -594,12 +595,16 @@ test("Stop during a slow file read starts no derivation afterwards", async ({ pa
 
   const stop = visible(page.getByRole("button", { name: /^Stop$/i }));
   await expect(stop).toBeVisible({ timeout: 10_000 });
-  stopped = true;
+  const opsBeforeStop = (await workerOps(page)).length;
   await stop.click();
 
   // Past the slowed read and well past a PBKDF2 derivation of this size.
   await page.waitForTimeout(6_000);
-  expect(workersAfterStop, "a worker was started for an operation already stopped").toEqual([]);
+  const afterStop = (await workerOps(page)).slice(opsBeforeStop);
+  expect(
+    afterStop.filter((op) => op !== "ping"),
+    "work was posted to a worker for an operation already stopped"
+  ).toEqual([]);
   expect(downloaded, "the stopped operation went on to produce a container").toBe(false);
   await expect(page.getByText(/could not start the background worker/i)).toHaveCount(0);
 });

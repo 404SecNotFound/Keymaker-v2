@@ -99,6 +99,7 @@ import {
   cancelAllCryptoWork,
   warmCryptoWorker,
   workerKnownUnavailable,
+  workerProvenNow,
   watchWorkerAvailability,
 } from "@/lib/crypto-client";
 import {
@@ -417,10 +418,11 @@ export function useEncryptorState() {
   const [workerAvailable, setWorkerAvailable] = useState(true);
   useEffect(() => {
     setSaveToDisk(canSaveToDisk());
-    // Followed rather than asked once: the verdict can arrive late (a probe
-    // that Stop cancelled is asked again), change (a worker that dies, or one
-    // that answers after a probe timed out), and until it does the label and
-    // the pickers would be describing a browser this page has stopped being.
+    // Followed rather than asked once. The state starts optimistic and moves
+    // to false when the client gives up on workers, which can be well after
+    // the first probe: a worker that dies, a constructor that throws on a
+    // later spawn, two probes that time out. A probe that is cancelled or
+    // times out once is asked again by the client, not reported.
     return watchWorkerAvailability(setWorkerAvailable);
   }, []);
   /** How large a file each action takes in this browser. See `fileLimits`. */
@@ -2607,6 +2609,26 @@ export function useEncryptorState() {
     const streamEncrypt = mode === 'encrypt' && fileSize > MAX_PLAINTEXT_SIZE;
     if (mode === 'encrypt' && fileSize > actionLimits.encrypt) {
       toast({ ...encryptTooLarge(caps), variant: "destructive" });
+      return;
+    }
+    // The save dialog opens next, on this click's activation, and a file the
+    // person picks in it may be emptied by the browser before anything is
+    // written, if they chose one that already existed. A worker that has not
+    // answered yet may be about to fail to load, and then the job is refused
+    // after that. So a streamed encrypt waits for a worker that has answered,
+    // which is a matter of moments after load or after Stop. This click opens
+    // nothing, and the page is already asking (every worker it throws away is
+    // replaced and probed), so the next press finds the answer. It does not
+    // wait for the probe instead: the dialog needs this click's activation,
+    // which does not outlast a slow one.
+    if (streamEncrypt && !workerProvenNow()) {
+      toast({
+        title: "Nothing was saved",
+        description:
+          "This page is still starting the background worker that large files need, " +
+          "so nothing was chosen and nothing was read. Press Encrypt File again in a moment. " +
+          "Your password and file are still here.",
+      });
       return;
     }
     if (mode === 'decrypt' && fileSize > actionLimits.decryptOpen) {
