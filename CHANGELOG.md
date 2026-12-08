@@ -46,6 +46,22 @@
   it back. A word you changed keeps the grid's words, and what Seed phrase mode
   seals is still what the grid shows. The kept text is wiped by Wipe now, the
   lock and a seal like the grid's cells.
+- **Clicking the input choice that is already selected no longer erases
+  anything.** Pressing Text while Text was highlighted, or File while File
+  was, was handled as a switch. It emptied the output box and, on Encrypt,
+  cleared the receipt and the backup just made, which after a Text seal is
+  the only copy once the text and password have been cleared. On Decrypt it
+  cleared the decrypted text. Pressed while a seal or an unlock was running,
+  it also stopped that job. These presses now do nothing. Switching to a
+  different choice behaves as before.
+- **Setting up an inheritance no longer erases a backup you have just made.**
+  Opened from the Tools tab (the Recovery page or the command bar) or from
+  Decrypt's "Planning for someone to inherit this?" link, with the form
+  already on Encrypt and Text, the plan still treated that as a switch to
+  Text. It emptied the output box and dropped the receipt, which after a Text
+  or Seed phrase seal is the only copy of the backup, and from the Tools tab
+  it also stopped a seal that was still running. It now changes the input only
+  when the form is not landing on Text.
 - **A click on a seed phrase cell no longer picks a suggestion.** The list of
   suggested words was drawn over the cells below the one being typed in, so a
   click or tap meant for one of them chose a suggestion instead. The word you
