@@ -386,8 +386,9 @@ test.describe("§4.7 passkey slots", () => {
    * spawns a fresh worker, and by then the service worker controls the page.
    * That spawn succeeds and the leg measures the worker path. Measured with
    * `serviceWorkers` unblocked on a loaded machine, whole file, `--workers=2`:
-   * 7 of 11 runs failed this way. The app is behaving as designed (a cancelled
-   * probe is retried), and a reachable script is supposed to be used.
+   * 7 of 11 runs failed this way. The encryption itself is behaving as designed
+   * (a cancelled probe is retried, and a reachable script is supposed to be
+   * used), so this is the test's race to close and not the app's.
    *
    * With the service worker blocked, every `new Worker()` the page makes goes
    * through the route, so the retry is aborted as well and ends in the
@@ -414,7 +415,6 @@ test.describe("§4.7 passkey slots", () => {
       const { cdp } = await addVirtualAuthenticator(page);
       try {
         await prepareEncrypt(page, true);
-        if (blockWorker) await page.waitForTimeout(2_000); // let the readiness probe fail
         await enableShares(page, 2, 3);
         const types = await slotTypes(page, await encryptAndRead(page, "both paths, one layout"));
         return { types, workers, aborted };
