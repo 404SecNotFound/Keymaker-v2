@@ -253,6 +253,32 @@ const UNREAD_STYLES: [string, (n: number, w: string) => string][] = [
   ["curly braces", (n, w) => `{${n}} ${w}`],
   ["angle brackets", (n, w) => `<${n}> ${w}`],
   ["Arabic-Indic digits", (n, w) => `${mapDigits(n, 0x660)}. ${w}`],
+  // The digit sits between letters, but not letters the cleaner keeps: it
+  // deletes the whole label, so a digit-in-a-word rule that looked only for
+  // "a letter on each side" let these through, in clipboard order.
+  ["a CJK ordinal, 第N个", (n, w) => `第${n}个 ${w}`],
+  ["a CJK ordinal and a fullwidth colon", (n, w) => `第${n}个\uff1a${w}`],
+  ["a CJK ordinal glued to the word", (n, w) => `第${n}词${w}`],
+  ["Greek letters around the digits", (n, w) => `\u03b1${n}\u03b2 ${w}`],
+  ["slashed o around the digits", (n, w) => `\u00f8${n}\u00f8 ${w}`],
+  ["combining marks around the digits", (n, w) => `\u0301${n}\u0301 ${w}`],
+  ["variation selectors around the digits", (n, w) => `\ufe0f${n}\ufe0f ${w}`],
+  ["keycap marks around the digits", (n, w) => `\u20e3${n}\u20e3 ${w}`],
+  ["a keycap sequence after the digits", (n, w) => `${n}\ufe0f\u20e3 ${w}`],
+  ["ASCII letters around the digits in every entry", (n, w) => `No${n}w ${w}`],
+  ["a letter and a combining mark around the digits", (n, w) => `x\u0301${n}\u0301 ${w}`],
+];
+
+const CJK_NUMERALS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
+const GREEK_LABELS = ["α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "ι", "κ", "λ", "μ"];
+
+/** Numbering written in letters, no digit anywhere: a label, not a word, and the order is unknown. */
+const LETTER_LABEL_STYLES: [string, (n: number, w: string) => string][] = [
+  ["CJK numerals and an ideographic comma", (n, w) => `${CJK_NUMERALS[n - 1]}、${w}`],
+  ["CJK 第N个 with the numeral spelled out", (n, w) => `第${CJK_NUMERALS[n - 1]}个 ${w}`],
+  ["a CJK numeral glued to the word", (n, w) => `第${CJK_NUMERALS[n - 1]}个${w}`],
+  ["Greek letters and a full stop", (n, w) => `${GREEK_LABELS[n - 1]}. ${w}`],
+  ["a Greek letter glued to the word", (n, w) => `${GREEK_LABELS[n - 1]}${w}`],
 ];
 
 /** Numbering that becomes ASCII numbering under NFKC, so it is read, and placed by number. */
@@ -408,11 +434,83 @@ test.describe("numbering the grid does not read is refused, not placed in clipbo
     await expect(status(page)).toContainText("Nothing was placed.");
   });
 
+  for (const [name, between] of [
+    ["combining marks", ["\u0301", "\u0301"]],
+    ["a combining mark after a letter and one after the digit", ["e\u0301", "\u0301"]],
+    ["variation selectors", ["\ufe0f", "\ufe0f"]],
+    ["keycap marks", ["\u20e3", "\u20e3"]],
+  ] as const) {
+    test(`a lone digit between ${name} is a stray digit, not a slip inside a word`, async ({ page }) => {
+      // Only ASCII letters the cleaner keeps make a digit "inside a word". One
+      // digit is enough here: with several, the rule that several in-word
+      // digits are a label would refuse the paste whatever this one did.
+      await pasteInto(page, 1, `abandon ${between[0]}7${between[1]} ability`);
+      for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+      await expect(status(page)).toContainText("Nothing was placed.");
+      await expect(status(page)).toContainText("digits that are not in a numbering style");
+    });
+  }
+
+  test("two slips inside words in one paste are a label, not two slips", async ({ page }) => {
+    await pasteInto(page, 1, "abandon,abi1ity,ab1e");
+    for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+    await expect(status(page)).toContainText("Nothing was placed.");
+  });
+
   test("one word with a stray digit is still left to the browser, as before", async ({ page }) => {
     await pasteInto(page, 4, "abandon1");
     await expect(cell(page, 4)).toHaveValue("abandon");
     await expect(cell(page, 5)).toHaveValue("");
     await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+});
+
+test.describe("numbering made of letters is refused too", () => {
+  for (const [name, entry] of LETTER_LABEL_STYLES) {
+    test(`twelve words labelled with ${name}: nothing is placed and the grid does not say the phrase is valid`, async ({ page }) => {
+      const { phrase, scrambled } = SWAP[12];
+      expect(checksumHolds(scrambled), "premise: row by row is also a valid phrase").toBe(true);
+      await pasteInto(page, 1, twoColumnsWith(phrase, entry));
+      for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+      await expect(status(page)).toContainText("Nothing was placed.");
+      await expect(status(page)).toContainText("letters this grid does not read");
+      await expect(status(page)).not.toContainText("Checksum matches");
+    });
+  }
+
+  test("the message counts the pieces and names none of them", async ({ page }) => {
+    await pasteInto(page, 1, "一、abandon 二、ability 三、able");
+    await expect(status(page)).toContainText("The pasted text has 3 pieces written in letters this grid does not read");
+    expect(await status(page).innerText()).not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  test("punctuation-only pieces and ordinary separators are not refused", async ({ page }) => {
+    await pasteInto(page, 1, "abandon | ability \u2014 able \u2022 about \u2026 above \u{1F600} absent");
+    await expectWords(page, ["abandon", "ability", "able", "about", "above", "absent"]);
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("accented letters are still read as the letters they are built on", async ({ page }) => {
+    await pasteInto(page, 1, "\u00e1bandon \u00e1bility");
+    await expectWords(page, ["abandon", "ability"]);
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("a single piece in letters the grid does not read is left to the browser, as before", async ({ page }) => {
+    await pasteInto(page, 2, "\u7b2c\u4e00\u4e2a");
+    await expect(cell(page, 2)).toHaveValue("");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+});
+
+test.describe("text with no digit in it is split exactly as it always was", () => {
+  test("a character NFKC would turn into a comma is not a separator", async ({ page }) => {
+    // U+FE50 SMALL COMMA is a plain comma after NFKC and noise before it. A
+    // paste with no digit never goes through NFKC, so the words stay run
+    // together in one cell, visibly wrong, as they always did.
+    await pasteInto(page, 1, "abandon\ufe50ability\ufe50able");
+    await expect(cell(page, 1)).toHaveValue("abandonabilityable");
+    await expect(cell(page, 2)).toHaveValue("");
   });
 });
 
@@ -594,5 +692,50 @@ test.describe("the same refused paste again still changes the status line", () =
       .poll(() => page.evaluate(() => (window as unknown as { __statusMutations: number }).__statusMutations))
       .toBeGreaterThan(0);
     expect(await status(page).innerText()).toBe(first);
+  });
+});
+
+test.describe("a paste whose characters expand under NFKC", () => {
+  // U+FDFA becomes eighteen characters under NFKC. A paste that holds a digit
+  // is normalised first; at 1 MiB that made the page block about 3x longer
+  // than the same paste without the digit. Both are timed in the page, from the
+  // paste event's capture phase to the first task after it, back to back and
+  // each twice, and compared with each other: an absolute bound would measure
+  // the machine. Normalising stops at NFKC_MAX characters, so the two take
+  // about the same time; before, the one with a digit took two to three times
+  // as long.
+  async function timePaste(page: Page, text: string): Promise<number> {
+    await page.evaluate(() => {
+      const w = window as unknown as { __pasteMs?: number };
+      delete w.__pasteMs;
+      document.addEventListener(
+        "paste",
+        () => {
+          const t0 = performance.now();
+          setTimeout(() => {
+            w.__pasteMs = performance.now() - t0;
+          }, 0);
+        },
+        { capture: true, once: true }
+      );
+    });
+    await pasteInto(page, 1, text);
+    await page.waitForFunction(() => (window as unknown as { __pasteMs?: number }).__pasteMs !== undefined);
+    return page.evaluate(() => (window as unknown as { __pasteMs: number }).__pasteMs);
+  }
+
+  test("a digit in it does not make it much slower than the same paste without one", async ({ page }) => {
+    const base = "\uFDFA ".repeat(700_000);
+    const withDigit = base + "1";
+    const withoutDigit = base + "a";
+    const a: number[] = [];
+    const b: number[] = [];
+    for (let k = 0; k < 2; k++) {
+      b.push(await timePaste(page, withoutDigit));
+      a.push(await timePaste(page, withDigit));
+    }
+    const [tDigit, tPlain] = [Math.min(...a), Math.min(...b)];
+    console.log(`NFKC-expanding paste, 1.4M characters: with a digit ${tDigit.toFixed(0)} ms, without ${tPlain.toFixed(0)} ms`);
+    expect(tDigit).toBeLessThan(tPlain * 1.3 + 100);
   });
 });

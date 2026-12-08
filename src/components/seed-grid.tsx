@@ -88,7 +88,20 @@ type PasteItem =
 const SEPARATOR = /[\s\u200B,;，、；]+/;
 const SEPARATOR_CHAR = /[\s\u200B,;，、；]/;
 const LETTER = /[\p{L}\p{M}]/u;
+const ASCII_LETTER = /[A-Za-z]/;
 const ANY_NUMBER = /\p{N}/u;
+const NON_ASCII = /[^\x00-\x7F]/;
+/** A letter that is still not a-z once accents are split off: the cleaner will delete it. */
+const FOREIGN_LETTER = /(?![A-Za-z])\p{L}/u;
+/**
+ * Text longer than this is not put through NFKC. No seed list is anywhere near
+ * as long, and NFKC is where the time goes when characters expand under it
+ * (U+FDFA becomes eighteen): a 1 MiB paste of them cost about 3x what the
+ * same paste cost before the grid normalised at all. Left as it came, the
+ * fullwidth and circled digits in such a paste are still digits the scanner
+ * does not read, so the paste is refused, never mis-read.
+ */
+const NFKC_MAX = 65_536;
 
 /**
  * Pasted text as words and list numbers, in clipboard order, and whether any
@@ -107,9 +120,20 @@ const ANY_NUMBER = /\p{N}/u;
  * the list has a digit in it, so a digit that is not a list number is
  * numbering in a style this does not read ("1- w", "1/ w", "1w", "w1", "{1}",
  * Arabic-Indic digits), and the words around it are in an order nobody knows.
- * The one exception is a run of digits with a letter on both sides, "abi1ity":
- * a slip inside a word, which stays one flagged word in one cell, so it shifts
- * nothing along. The caller decides what a warning means.
+ * The one exception is a run of digits with an ASCII letter on both sides,
+ * "abi1ity": a slip inside a word, which stays one flagged word in one cell,
+ * so it shifts nothing along. One is a slip; two or more in a paste are a
+ * label that happens to have letters around its digit ("No2w"), and count as
+ * stray. It has to be an ASCII letter, one the cleaner
+ * keeps. "第1个" and "α2β" have letters on both sides too, but the cleaner
+ * deletes the whole label, and a rule that let them through placed a
+ * two-column list in clipboard order and called it valid.
+ *
+ * Numbering written in letters is the same hazard with no digit to see:
+ * "一、" "二、", "第一个", "α." "β.". A piece with a letter in it that the cleaner
+ * deletes (not a-z, and not an accented a-z, which it keeps) is counted as
+ * `foreign`, and the caller refuses a paste of two words or more that has one.
+ * Pieces with no letters at all, "|" or "—" or an emoji, are only dropped.
  *
  * What it does not do is cut a run of letters. "abandonability" has no
  * separator to cut at, and a program choosing where to cut it could produce a
@@ -121,23 +145,40 @@ const ANY_NUMBER = /\p{N}/u;
  * are the ASCII numbering they stand for. Text with no digit is not touched at
  * all: NFKC also turns some punctuation into separators that were noise
  * before, and a paste with no numbering must split exactly as it always did.
+ * Text over NFKC_MAX is not normalised either.
  *
  * One pass over alternating digit and non-digit runs, so a long run of digits
  * that nothing closes costs what it weighs. Folding the numbering into the
  * split pattern as `\d+[.):\]]` made that case quadratic: the engine re-scanned
  * the run from every start position.
  */
-function scanSeedText(raw: string): { items: PasteItem[]; strayDigits: boolean } {
-  const folded = raw.normalize("NFKC");
+function scanSeedText(raw: string): {
+  items: PasteItem[];
+  strayDigits: boolean;
+  /** Runs of digits with an ASCII letter on both sides: one is a slip, several are a label. */
+  slips: number;
+  /** Pieces with a letter the cleaner deletes, and how many of those came to no word at all. */
+  foreign: { pieces: number; bare: number };
+} {
+  const folded = raw.length <= NFKC_MAX ? raw.normalize("NFKC") : raw;
   const text = ANY_NUMBER.test(folded) ? folded : raw;
   // Only a digit that is not ASCII needs looking for inside the non-digit runs.
   const wide = /(?![0-9])\p{N}/u.test(text);
   const items: PasteItem[] = [];
+  const foreign = { pieces: 0, bare: 0 };
   let strayDigits = false;
+  let slips = 0;
   let token = "";
   const flush = () => {
-    const word = cleanSeedWord(token);
+    const decomposed = token.normalize("NFKD");
+    const nonAscii = NON_ASCII.test(token);
     token = "";
+    // What cleanSeedWord makes of it, with the decomposition done once.
+    const word = decomposed.toLowerCase().replace(/[^a-z]/g, "");
+    if (nonAscii && FOREIGN_LETTER.test(decomposed)) {
+      foreign.pieces++;
+      if (!word) foreign.bare++;
+    }
     if (word) items.push({ kind: "word", word });
   };
   let skipCloser = false;
@@ -162,7 +203,9 @@ function scanSeedText(raw: string): { items: PasteItem[]; strayDigits: boolean }
         skipCloser = closed;
       } else {
         skipCloser = false;
-        if (!(afterLetter && next !== undefined && LETTER.test(next))) strayDigits = true;
+        const before = at > 0 ? text[at - 1]! : "";
+        if (ASCII_LETTER.test(before) && next !== undefined && ASCII_LETTER.test(next)) slips++;
+        else strayDigits = true;
       }
       continue;
     }
@@ -175,7 +218,7 @@ function scanSeedText(raw: string): { items: PasteItem[]; strayDigits: boolean }
     });
   }
   flush();
-  return { items, strayDigits };
+  return { items, strayDigits, slips, foreign };
 }
 
 /**
@@ -215,20 +258,27 @@ const PASTE_AGAIN =
   "Paste only the numbered words again (no headings, page numbers or dates), or paste them without numbers.";
 
 export function parseSeedPaste(text: string): SeedPaste {
-  const { items, strayDigits } = scanSeedText(text);
+  const { items, strayDigits, slips, foreign } = scanSeedText(text);
   const hasNumber = items.some((it) => it.kind === "number");
-  const refuse = (reason: string): SeedPaste => ({
+  const refuse = (reason: string, advice = PASTE_AGAIN): SeedPaste => ({
     kind: "refused",
-    message: `Nothing was placed. ${reason} ${PASTE_AGAIN}`,
+    message: `Nothing was placed. ${reason} ${advice}`,
   });
-  if (strayDigits) {
-    let wordCount = 0;
-    for (const it of items) if (it.kind === "word") wordCount++;
-    if (wordCount >= 2 || hasNumber) {
-      return refuse(
-        "The pasted text has digits that are not in a numbering style this grid reads, so the order of its words cannot be trusted."
-      );
-    }
+  let pieces = foreign.bare;
+  for (const it of items) if (it.kind === "word") pieces++;
+  if ((strayDigits || slips >= 2) && (pieces >= 2 || hasNumber)) {
+    return refuse(
+      "The pasted text has digits that are not in a numbering style this grid reads, so the order of its words cannot be trusted."
+    );
+  }
+  // With numbers, the numbers say where each word goes and a stray label
+  // changes nothing; without, a label is the only thing that could have said.
+  if (foreign.pieces > 0 && !hasNumber && pieces >= 2) {
+    const n = foreign.pieces;
+    return refuse(
+      `The pasted text has ${n} ${n === 1 ? "piece" : "pieces"} written in letters this grid does not read (anything but a to z), so the order of its words cannot be trusted.`,
+      "Paste the words again with nothing but the words themselves, or with plain 1, 2, 3 numbering."
+    );
   }
   if (!hasNumber) {
     return { kind: "plain", words: items.flatMap((it) => (it.kind === "word" ? [it.word] : [])) };
