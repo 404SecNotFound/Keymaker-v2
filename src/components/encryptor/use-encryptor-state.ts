@@ -1794,7 +1794,19 @@ export function useEncryptorState() {
         if (read.kind === 'words') seedWordsRead = read.words;
         else seedRefused = `The Seed phrase grid was not opened, and the text is unchanged. ${read.message}`;
       }
-      // Refused, the switch goes to Text, where the text and the notice are.
+      // Refused where the form already is, the switch is not made at all: the
+      // notice goes up and nothing else moves. The rest of this function is
+      // the reset an input switch does (it ends a running operation, empties
+      // the output and, on Encrypt, drops the receipt and the backup), and none
+      // of that belongs to a switch that did not happen: a refusal from Text
+      // used to throw away the backup the user was looking at, and a seal in
+      // flight, and left them on the Text box they were already on.
+      if (seedRefused !== null && inputType === 'text' && !seedMode) {
+        setTextInputRejected(seedRefused);
+        return false;
+      }
+      // Refused from the File input, the switch goes to Text, where the text
+      // and the notice are. That one is a real switch, and resets as one.
       const target: InputChoice = seedRefused !== null ? 'text' : newType;
       // Same reasoning as resetState: an operation started against File mode
       // must not deliver its result into Text mode. This was the reproducible
@@ -1868,7 +1880,7 @@ export function useEncryptorState() {
       // mode it is there when the box appears.
       if (seedRefused !== null) setTextInputRejected(seedRefused);
       return seedRefused === null;
-  }, [textSecret, preSeedText, setPending]);
+  }, [textSecret, preSeedText, inputType, seedMode, setPending]);
 
   /**
    * A backup is on screen and no export (download, print, save) has been started
@@ -1927,15 +1939,34 @@ export function useEncryptorState() {
   }, [inputSwitchAsk]);
 
   /**
+   * Would a switch to the Seed phrase grid be refused with the form staying
+   * where it is, because the Text box holds a list the grid cannot place? Such
+   * a switch is not a switch: `handleInputTypeChange` shows the notice and
+   * changes nothing else. So it must not ask the question below either, whose
+   * answer would change nothing, and it must be answered before a backup is
+   * lost to it, not after. The same read `handleInputTypeChange` makes, and
+   * only where that one refuses in place (a refusal from File is a real switch
+   * to Text, and there is no backup on screen to ask about there).
+   */
+  const seedSwitchRefused = useCallback(
+    (newType: InputChoice) =>
+      newType === 'seed' && inputType === 'text' && !seedMode && seedWordsFromText(textSecret).kind === 'refused',
+    [inputType, seedMode, textSecret]
+  );
+
+  /**
    * What the input pills call. A press that is a real switch and would discard
-   * an unexported backup asks first; every other press goes straight through.
-   * `handleInputTypeChange` itself stays unguarded: openInheritance, the doors
-   * and the Decrypt side call it straight after a mode change, when its closure
-   * still holds the previous mode's input type, and none of them can reach it
-   * with an unexported backup on screen (see the callers).
+   * an unexported backup asks first; every other press goes straight through,
+   * a press the Seed phrase grid will refuse included (above). The question is
+   * asked before the read, and the read is the one `handleInputTypeChange`
+   * makes when the answer is "switch", over the same text, since the question
+   * is modal. `handleInputTypeChange` itself stays unguarded: openInheritance,
+   * the doors and the Decrypt side call it straight after a mode change, when
+   * its closure still holds the previous mode's input type, and none of them
+   * can reach it with an unexported backup on screen (see the callers).
    */
   const requestInputTypeChange = useCallback((newType: InputChoice, opener: HTMLElement | null = null) => {
-    if (unexportedBackupOnScreen) {
+    if (unexportedBackupOnScreen && !seedSwitchRefused(newType)) {
       setInputSwitchAsk({
         label: newType === 'seed' ? 'Seed phrase' : newType === 'file' ? 'File' : 'Text',
         opener,
@@ -1944,7 +1975,7 @@ export function useEncryptorState() {
       return;
     }
     handleInputTypeChange(newType);
-  }, [unexportedBackupOnScreen, handleInputTypeChange]);
+  }, [unexportedBackupOnScreen, seedSwitchRefused, handleInputTypeChange]);
 
   /**
    * Loading another backup ends one opened and waiting to be saved: the save
@@ -2153,7 +2184,10 @@ export function useEncryptorState() {
     if (committingRef.current) return;
     if (
       unexportedBackupOnScreen && door !== currentDoor &&
-      mode === "encrypt" && (door === "seed" || door === "file")
+      mode === "encrypt" && (door === "seed" || door === "file") &&
+      // A seed door the grid will refuse stops in `runDoor` with the notice up
+      // and the backup where it was: nothing to ask about (see `seedSwitchRefused`).
+      !(door === "seed" && seedSwitchRefused("seed"))
     ) {
       setInputSwitchAsk({
         label: door === "seed" ? "Seed phrase" : "File",
@@ -2163,7 +2197,7 @@ export function useEncryptorState() {
       return;
     }
     runDoor(door);
-  }, [unexportedBackupOnScreen, currentDoor, mode, runDoor]);
+  }, [unexportedBackupOnScreen, currentDoor, mode, seedSwitchRefused, runDoor]);
 
   /**
    * 4.5. Open the inheritance plan. Like a door, it configures the existing

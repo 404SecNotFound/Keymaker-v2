@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { visible, useTextMode, selectCrypto, encryptText, decryptText, ARMOR_PREFIXES, STRONG_PASSWORD } from "./helpers";
+import { findSwappable } from "./seed-synthetic";
 
 /**
  * Switching the input on Encrypt asks first when it would discard a backup
@@ -781,4 +782,168 @@ test("the idle lock does not close the question or touch the backup, and Switch 
   await switchButton(page).click();
   await expect(pill(page, "File")).toHaveAttribute("aria-pressed", "true");
   expect(await outputValue(page)).toBe("");
+});
+
+// ---------------------------------------------------------------- a switch the grid refuses
+
+/**
+ * The Seed phrase grid refuses a text it cannot put in order (see
+ * seed-bypass-paths.spec.ts): a two-column list copied row by row, numbered in
+ * a style the reader does not know, 12 to 24 words. A refused switch is not a
+ * switch. It must not ask the question above, because the answer would change
+ * nothing, and it must not discard what that question guards.
+ *
+ * Reachable: a seal clears the text box but not the backup, and typing new
+ * text into the box afterwards does not end the backup either. The first helper
+ * asserts that before anything relies on it. The phrase is synthetic.
+ */
+const { phrase: SWAP_PHRASE } = findSwappable(12);
+const HALF = SWAP_PHRASE.length / 2;
+/** "1- w1<TAB>7- w7" per line: a numbering style the grid does not read. */
+const REFUSABLE = SWAP_PHRASE.slice(0, HALF)
+  .map((w, r) => `${r + 1}- ${w}\t${r + 1 + HALF}- ${SWAP_PHRASE[r + HALF]}`)
+  .join("\n");
+const textBox = (page: Page) => visible(page.getByPlaceholder("Enter text to encrypt"));
+const textNotice = (page: Page) => page.locator("#text-secret-size-error");
+const NOT_OPENED = "The Seed phrase grid was not opened, and the text is unchanged.";
+
+/** Seal SECRET, then put a refusable list in the Text box. The backup is still on screen. */
+async function sealThenTypeRefusable(page: Page): Promise<string> {
+  const container = await sealText(page);
+  await textBox(page).fill(REFUSABLE);
+  await expect(receipt(page), "typing in the box ended the backup, so the state under test is unreachable").toBeVisible();
+  expect(await outputValue(page)).toBe(container);
+  return container;
+}
+
+/** Seal SECRET and start an export from it, then put a refusable list in the Text box. */
+async function sealExportThenTypeRefusable(page: Page): Promise<string> {
+  const container = await sealText(page);
+  await Promise.all([
+    page.waitForEvent("download"),
+    visible(page.getByRole("button", { name: "Download .keym" })).click(),
+  ]);
+  await expectExportRecorded(page);
+  await textBox(page).fill(REFUSABLE);
+  await expect(receipt(page)).toBeVisible();
+  return container;
+}
+
+/** The refusal happened and nothing else did. */
+async function expectRefusedAndKept(page: Page, container: string, before: Snapshot): Promise<void> {
+  await expect(ask(page), "a switch that was refused asked a question").toHaveCount(0);
+  await expect(textNotice(page)).toContainText(NOT_OPENED);
+  await expect(textBox(page)).toHaveValue(REFUSABLE);
+  await expect(page.getByTestId("seed-grid")).toHaveCount(0);
+  await expect(receipt(page), "a refused switch discarded the backup").toBeVisible();
+  expect(await outputValue(page), "a refused switch changed the only copy").toBe(container);
+  expect(await snapshot(page)).toEqual(before);
+  await expect(pill(page, "Text")).toHaveAttribute("aria-pressed", "true");
+  await expect(pill(page, "Seed phrase")).toHaveAttribute("aria-pressed", "false");
+}
+
+async function expectSharesOff(page: Page): Promise<void> {
+  const advanced = visible(page.getByRole("button", { name: /^Advanced/ }));
+  if ((await advanced.getAttribute("aria-expanded")) !== "true") await advanced.click();
+  await expect(page.locator("#shamir-enabled")).toHaveAttribute("aria-checked", "false");
+}
+
+test("an unexported backup, a refusable text, the Seed phrase pill: no question, the backup stays, the notice says why", async ({ page }) => {
+  const container = await sealThenTypeRefusable(page);
+  const before = await snapshot(page);
+  await pill(page, "Seed phrase").click();
+  await expectRefusedAndKept(page, container, before);
+});
+
+test("an exported backup, a refusable text, the Seed phrase pill: the backup stays too", async ({ page }) => {
+  const container = await sealExportThenTypeRefusable(page);
+  const before = await snapshot(page);
+  await pill(page, "Seed phrase").click();
+  await expectRefusedAndKept(page, container, before);
+});
+
+test("the refused press can be repeated, and a corrected text then meets the question as any switch does", async ({ page }) => {
+  const container = await sealThenTypeRefusable(page);
+  const before = await snapshot(page);
+  await pill(page, "Seed phrase").click();
+  await pill(page, "Seed phrase").click();
+  await expectRefusedAndKept(page, container, before);
+  // The words, plainly, in the order they stand: the grid can read that, so
+  // this is a real switch that would discard the backup, and it asks.
+  await textBox(page).fill(SWAP_PHRASE.join(" "));
+  await expect(textNotice(page)).toHaveCount(0);
+  await pill(page, "Seed phrase").click();
+  await expect(ask(page)).toBeVisible();
+  await expect(ask(page)).toContainText("Switching to Seed phrase");
+  await keepButton(page).click();
+  await expect(receipt(page)).toBeVisible();
+  expect(await outputValue(page)).toBe(container);
+  await pill(page, "Seed phrase").click();
+  await switchButton(page).click();
+  await expect(page.getByTestId("seed-grid")).toBeVisible();
+  await expect(receipt(page)).toHaveCount(0);
+  for (const [i, w] of SWAP_PHRASE.entries()) {
+    await expect(visible(page.getByRole("combobox", { name: `Word ${i + 1}`, exact: true }))).toHaveValue(w);
+  }
+});
+
+test("the seed phrase door, a refusable text and an unexported backup: no question, no shares, the backup stays", async ({ page }) => {
+  const container = await sealThenTypeRefusable(page);
+  const before = await snapshot(page);
+  await visible(page.getByTestId("door-seed")).click();
+  await expectRefusedAndKept(page, container, before);
+  await expect(visible(page.getByTestId("door-seed"))).toHaveAttribute("aria-pressed", "false");
+  await expectSharesOff(page);
+});
+
+test("the seed phrase door on the Workspace page: refused, the Text box and notice are shown and focus is not lost", async ({ page }) => {
+  const container = await sealThenTypeRefusable(page);
+  const before = await snapshot(page);
+  await nav(page, "Workspace").click();
+  await visible(page.getByRole("button", { name: /Back up a seed phrase/ })).click();
+  await expect(nav(page, "Encrypt")).toHaveAttribute("aria-selected", "true");
+  await expectRefusedAndKept(page, container, before);
+  await expectSharesOff(page);
+  expect(
+    await page.evaluate(() => document.activeElement?.tagName),
+    "focus fell to the page when the door that was pressed went away",
+  ).not.toBe("BODY");
+});
+
+test("the command bar's seed phrase door, a refusable text and an unexported backup: refused, nothing lost", async ({ page }) => {
+  const container = await sealThenTypeRefusable(page);
+  const before = await snapshot(page);
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Filter commands" }).fill("seed phrase");
+  await page.getByRole("option", { name: /Back up a seed phrase/ }).click();
+  await expectRefusedAndKept(page, container, before);
+  await expectSharesOff(page);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+});
+
+test("an exported backup, a refusable text, the seed phrase door: the backup stays and no shares are turned on", async ({ page }) => {
+  const container = await sealExportThenTypeRefusable(page);
+  const before = await snapshot(page);
+  await visible(page.getByTestId("door-seed")).click();
+  await expectRefusedAndKept(page, container, before);
+  await expectSharesOff(page);
+});
+
+test("a refused switch does not end a seal that is running", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "window timings measured on Chromium only");
+  test.setTimeout(240_000);
+  await useTextMode(page);
+  await slowKdf(page);
+  await textBox(page).fill(REFUSABLE);
+  await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+  void visible(page.getByRole("button", { name: /^Encrypt Text$/i })).click().catch(() => {});
+  await expect(
+    page.locator(".animate-spin").first(),
+    "the seal was not in flight, so the press below proves nothing",
+  ).toBeVisible({ timeout: 20_000 });
+  await pill(page, "Seed phrase").click();
+  await expect(textNotice(page)).toContainText(NOT_OPENED);
+  await expect(page.locator(".animate-spin").first(), "a switch that was refused ended the seal under way").toBeVisible();
+  // It finishes, and the backup it makes is the one on screen.
+  await expect(receipt(page)).toBeVisible({ timeout: 120_000 });
 });

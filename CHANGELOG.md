@@ -54,6 +54,15 @@
   than 12 words or more than 24, such as a note with digits and punctuation)
   still goes into the grid cleaned and comes back as typed, as the fix above
   describes.
+- **A seed phrase the grid refuses no longer costs the backup on screen.** The
+  refusal above was handled as a switch that had happened: pressing Seed phrase,
+  or the Seed phrase door, over a list the grid would not place still ended a
+  seal in progress and cleared the receipt and the backup just made, then left
+  you on the Text box you were already on. And when that backup had not been
+  downloaded or printed, you were first asked whether to lose it, and "Switch and
+  lose it" lost it for a switch that never happened. A refused switch now changes nothing but the notice under the
+  box: no question, no backup or seal touched, and no recovery shares turned on
+  by the door.
 - **"Check this printout" no longer calls the strips of a backup whose strips
   need the password too a different backup.** A backup made with "The strips
   need the password too" has recovery strips like any other, but the check
