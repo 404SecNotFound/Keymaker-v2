@@ -135,11 +135,22 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   const [checksum, setChecksum] = useState<{ phrase: string; valid: boolean } | null>(null);
 
   const focusedWord = focused === null ? "" : (words[focused] ?? "");
-  useEffect(() => {
+  // Reset while rendering, not in an effect. As an effect these three writes
+  // ran after every keystroke, and React could not tell they changed nothing,
+  // so each keystroke left a low-priority re-render queued behind its own.
+  // React counts commits that leave work queued and throws at 50; typed fast
+  // enough the count climbed, and the throw landed inside the change handler,
+  // which dropped the letter the browser had already put in the box. Written
+  // here, React re-renders this component before committing and nothing is
+  // left queued.
+  const resetKey = `${focused ?? ""}:${focusedWord}`;
+  const [seenResetKey, setSeenResetKey] = useState(resetKey);
+  if (seenResetKey !== resetKey) {
+    setSeenResetKey(resetKey);
     setActive(0);
     setNavigated(false);
     setDismissed(false);
-  }, [focused, focusedWord]);
+  }
 
   const completions = useMemo(() => {
     if (focused === null || !bip39 || focusedWord.length < 2) return [];
