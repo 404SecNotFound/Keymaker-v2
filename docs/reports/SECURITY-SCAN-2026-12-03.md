@@ -1,10 +1,10 @@
 # Security and bug scan, 3 December 2026
 
 A findings register. It records what an automated scan found so the owner can
-decide what to fix and in what order. Eight findings, S-01, S-02, S-03, S-04,
-S-05, S-06, S-07 and S-08, have since been fixed, and the fixes are merged into
-`main`. S-06 is fixed in part, and its entry says which part is still open.
-Every other finding is unfixed.
+decide what to fix and in what order. Seven findings, S-01, S-02, S-03, S-04,
+S-05, S-07 and S-08, have since been fixed, and the fixes are merged into
+`main`. One more, S-06, is fixed in part, and its entry says which part is still
+open. Every other finding is unfixed.
 
 **Read this first.** Every finding below was produced by automated review agents
 and then checked by one or two further agents told to refute it. No human has
@@ -57,12 +57,13 @@ Limits that affect how far to trust the result.
 
 | Fix status | Count |
 |---|---|
-| Fixed and merged into `main` (S-01, S-02, S-03, S-04, S-05, S-06, S-07, S-08) | 8 |
+| Fixed and merged into `main` (S-01, S-02, S-03, S-04, S-05, S-07, S-08) | 7 |
+| Fixed in part, merged into `main` (S-06) | 1 |
 | Not fixed | 65 |
 | Total | 73 |
 
 The counts above describe the scan result and have not been changed. S-01 is
-fixed by pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), S-02 by pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), S-03 by pull request [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) with a follow-up in pull request [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340), S-04 by pull request [#345](https://github.com/404SecNotFound/Keymaker-v2/pull/345), S-05 by pull request [#346](https://github.com/404SecNotFound/Keymaker-v2/pull/346), S-06 in part by pull request [#347](https://github.com/404SecNotFound/Keymaker-v2/pull/347), S-07 by pull request [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335) and S-08 by pull request [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337), all merged into `main`. S-06 is counted as fixed because its same-pill and inheritance paths are closed. A switch to a different input pill is not fixed, and the S-06 entry says so.
+fixed by pull request [#331](https://github.com/404SecNotFound/Keymaker-v2/pull/331), S-02 by pull request [#332](https://github.com/404SecNotFound/Keymaker-v2/pull/332), S-03 by pull request [#334](https://github.com/404SecNotFound/Keymaker-v2/pull/334) with a follow-up in pull request [#340](https://github.com/404SecNotFound/Keymaker-v2/pull/340), S-04 by pull request [#345](https://github.com/404SecNotFound/Keymaker-v2/pull/345), S-05 by pull request [#346](https://github.com/404SecNotFound/Keymaker-v2/pull/346), S-06 in part by pull request [#347](https://github.com/404SecNotFound/Keymaker-v2/pull/347), S-07 by pull request [#335](https://github.com/404SecNotFound/Keymaker-v2/pull/335) and S-08 by pull request [#337](https://github.com/404SecNotFound/Keymaker-v2/pull/337), all merged into `main`. S-06 is fixed in part by pull request [#347](https://github.com/404SecNotFound/Keymaker-v2/pull/347), and a switch to a different input pill is still open.
 
 What the scan did not find. No path was reported that lets someone holding only
 a container file read the secret, forge a container that authenticates, or
