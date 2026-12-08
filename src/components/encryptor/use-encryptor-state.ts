@@ -1750,9 +1750,34 @@ export function useEncryptorState() {
     setResealNotice(kind);
   }, [inputType, outputText, handleModeChange]);
 
-  const handleInputTypeChange = useCallback((newType: InputChoice) => {
+  /**
+   * @returns false when the switch was not made as asked: a streamed encrypt
+   *   was committing, or the text could not be read into the Seed Phrase grid
+   *   (see below), in which case the form is left in Text mode, text intact.
+   */
+  const handleInputTypeChange = useCallback((newType: InputChoice): boolean => {
       // As in handleModeChange: not while a streamed encrypt commits its file.
-      if (committingRef.current) return;
+      if (committingRef.current) return false;
+      // Seed Phrase mode reads the text before anything else changes. The text
+      // is a phrase the cells will show and the status line will vouch for, so
+      // it is read the way a paste into the grid is read, by its numbers or
+      // not at all. A text whose order cannot be told (a two-column list
+      // copied row by row, with a label this cannot read) used to lose its
+      // numbers here and land in the cells in clipboard order, and for some
+      // phrases that order passes the checksum, so "Checksum matches" was said
+      // of a phrase that was not the one on the page, and the text was
+      // rewritten to it. Refused, the grid does not open and nothing is
+      // rewritten: the form stays in Text mode with the text untouched, the
+      // notice under the box says why, and nothing the text held is lost.
+      let seedWordsRead: string[] | null = null;
+      let seedRefused: string | null = null;
+      if (newType === 'seed') {
+        const read = seedWordsFromText(textSecret);
+        if (read.kind === 'words') seedWordsRead = read.words;
+        else seedRefused = `The Seed phrase grid was not opened, and the text is unchanged. ${read.message}`;
+      }
+      // Refused, the switch goes to Text, where the text and the notice are.
+      const target: InputChoice = seedRefused !== null ? 'text' : newType;
       // Same reasoning as resetState: an operation started against File mode
       // must not deliver its result into Text mode. This was the reproducible
       // half of the bug — switch input type mid-derivation and the finished
@@ -1764,7 +1789,7 @@ export function useEncryptorState() {
       // terminate above ended the worker's half of it.
       setPending(null);
       setSavedDecrypt(null);
-      setInputType(newType === 'file' ? 'file' : 'text');
+      setInputType(target === 'file' ? 'file' : 'text');
       // Seed Phrase mode is the text input in another editor. Entering it
       // takes whatever the textarea held into the cells, and writes the
       // cleaned words back to `textSecret` at once, the same write the grid
@@ -1776,12 +1801,11 @@ export function useEncryptorState() {
       // textarea yields empty cells and an empty secret, so nothing is
       // invented. Leaving seed mode needs nothing: the cells wrote the joined
       // words back on every change.
-      const seed = newType === 'seed';
+      const seed = target === 'seed';
       setSeedMode(seed);
-      if (seed) {
-        const words = seedWordsFromText(textSecret);
-        setSeedWords(words);
-        setTextSecret(words.filter(Boolean).join(' '));
+      if (seed && seedWordsRead) {
+        setSeedWords(seedWordsRead);
+        setTextSecret(seedWordsRead.filter(Boolean).join(' '));
       }
       // Clear any previous result when the input type changes. The blur and
       // reveal controls on the decrypted output are scoped to text mode, so
@@ -1807,6 +1831,10 @@ export function useEncryptorState() {
       // good: its completion path is now stale and writes nothing.
       setRehearsal((r) => (r.kind === "running" ? { kind: "idle" } : r));
       setWipeAck(false);
+      // The notice under the Text box, set with the switch so that from File
+      // mode it is there when the box appears.
+      if (seedRefused !== null) setTextInputRejected(seedRefused);
+      return seedRefused === null;
   }, [textSecret, setPending]);
 
   /**
@@ -1991,8 +2019,10 @@ export function useEncryptorState() {
         setInputType("text");
         setSeedMode(true);
         setSeedWords(emptySeedWords(12));
-      } else {
-        handleInputTypeChange("seed");
+      } else if (!handleInputTypeChange("seed")) {
+        // The text could not be read into the grid, so the door did not open:
+        // the form is in Text mode saying why, and its defaults are not applied.
+        return;
       }
       setShamirEnabled(true);
     } else {

@@ -440,13 +440,47 @@ export function parseSeedPaste(text: string): SeedPaste {
 }
 
 /**
- * Free text as grid words: split on whitespace, cleaned, sized to a valid
- * length. Numbering ("1." / "7)") falls away with the other non-letters, so a
- * phrase copied from a numbered list lands in the right cells.
+ * What entering Seed Phrase mode from text makes of the text: the words for
+ * the cells, or a refusal that places nothing.
  */
-export function seedWordsFromText(text: string): string[] {
-  const parts = text.split(/\s+/).map(cleanSeedWord).filter(Boolean).slice(0, 24);
-  return resizeSeedWords(parts, seedCountFor(Math.max(parts.length, 12)));
+export type SeedText =
+  | { kind: "words"; words: string[] }
+  | { kind: "refused"; message: string };
+
+/**
+ * Free text as grid words, sized to a valid length. This asks `parseSeedPaste`,
+ * the one reader of text for this grid, so a list is placed in the order its
+ * numbers state, or refused with nothing placed, exactly as the same text
+ * pasted into a cell would be.
+ *
+ * Numbered, each word is put in the cell its number names (a list that starts
+ * at 13 leaves cells 1 to 12 empty). Unnumbered, the words go in the order they
+ * stand and only the first 24 are kept, as they always were. A text with one
+ * word or none is cleaned a word at a time, as a cell cleans what it is given,
+ * because there is no order in it to get wrong. Numbering the paste reader
+ * cannot read, or a label that differs from word to word, is refused: reading
+ * the letters alone would put a two-column list copied row by row in the wrong
+ * cells, and for some phrases the wrong order passes the checksum.
+ */
+export function seedWordsFromText(text: string): SeedText {
+  const paste = parseSeedPaste(text);
+  if (paste.kind === "refused") {
+    // A text with no letter in it has no words to put in an order, so there is
+    // nothing to protect, and it empties the cells as it always did.
+    if (!/[A-Za-z]/.test(text)) return { kind: "words", words: emptySeedWords(12) };
+    return { kind: "refused", message: paste.message };
+  }
+  if (paste.kind === "numbered") {
+    const offset = paste.start - 1;
+    const placed = [...Array.from({ length: offset }, () => ""), ...paste.words];
+    return { kind: "words", words: resizeSeedWords(placed, seedCountFor(Math.max(placed.length, 12))) };
+  }
+  const parts =
+    paste.words.length >= 2
+      ? paste.words
+      : text.split(/\s+/).map(cleanSeedWord).filter(Boolean);
+  const kept = parts.slice(0, 24);
+  return { kind: "words", words: resizeSeedWords(kept, seedCountFor(Math.max(kept.length, 12))) };
 }
 
 type Tone = "muted" | "danger" | "success";
@@ -660,12 +694,70 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
     pendingFocus.current = Math.min(needed, nextCount - 1);
   };
 
+  /**
+   * Say why text was not placed. The grid is left exactly as it was; the
+   * status line carries the message beside the grid's usual verdict.
+   */
+  const refuse = (message: string) => {
+    refusals.current += 1;
+    setRefusal({ text: message, cells: cellsKey, seq: refusals.current });
+  };
+
+  /**
+   * A numbered paste's refusal when a cell the numbers do not name already
+   * holds a word, else null. The numbers name those cells and only those: a
+   * word left in any other would sit beside the new ones as if it belonged to
+   * the same phrase, and at 24 words a mixture passes the checksum often
+   * enough to be called valid.
+   */
+  const numberedConflict = (paste: Extract<SeedPaste, { kind: "numbered" }>): string | null => {
+    const first = paste.start - 1;
+    const last = first + paste.words.length - 1;
+    const held = words.flatMap((w, k) => (w && (k < first || k > last) ? [k + 1] : []));
+    if (held.length === 0) return null;
+    const where = first === last ? `Word ${first + 1}` : `Words ${first + 1} to ${last + 1}`;
+    const others =
+      held.length === 1 ? "another box already holds a word" : `${held.length} other boxes already hold words`;
+    return `Nothing was placed. The numbers in the paste place it in ${where}, but ${others}, starting at Word ${held[0]}. Clear the grid first, then paste again, so that no old word is left mixed in with the new ones.`;
+  };
+
+  /**
+   * What a cell is given when it is changed. A value with whitespace in it and
+   * letters among it is read by `parseSeedPaste`, the same reader a paste gets,
+   * because it can be more than one word: a list dragged and dropped into the
+   * cell, filled by a password manager, inserted from a clipboard with no
+   * plain text. No paste event comes with those, and the value used to be split
+   * on whitespace with its digits stripped, which put a numbered list in
+   * clipboard order. So here too a list is placed by its numbers or refused,
+   * and a refusal leaves the cell and the grid as they were: the value is not
+   * written back, and the controlled input shows the old one again.
+   *
+   * One word, however it is spaced, is the keyboard's: typing, a completion, a
+   * mobile keyboard's trailing space.
+   */
   const handleInput = (i: number, raw: string) => {
+    if (/\s/.test(raw) && /[A-Za-z]/.test(raw)) {
+      setRefusal(null);
+      const paste = parseSeedPaste(raw);
+      if (paste.kind === "refused") {
+        refuse(paste.message);
+        return;
+      }
+      if (paste.kind === "numbered") {
+        const conflict = numberedConflict(paste);
+        if (conflict) refuse(conflict);
+        else distribute(paste.start - 1, paste.words);
+        return;
+      }
+      if (paste.words.length >= 2) {
+        distribute(i, paste.words);
+        return;
+      }
+    }
     if (/\s/.test(raw)) {
       const parts = raw.split(/\s+/).map(cleanSeedWord).filter(Boolean);
       if (parts.length === 0) setWord(i, "");
-      else if (parts.length === 1) commit(i, parts[0]!);
-      else distribute(i, parts);
+      else commit(i, parts[0]!);
       return;
     }
     setWord(i, cleanSeedWord(raw));
@@ -685,36 +777,18 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   const handlePaste = (i: number, e: ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text");
     const paste = parseSeedPaste(text);
-    const refuse = (message: string) => {
-      // The grid is left exactly as it was; the status line says why.
-      e.preventDefault();
-      refusals.current += 1;
-      setRefusal({ text: message, cells: cellsKey, seq: refusals.current });
-    };
     setRefusal(null);
     if (paste.kind === "refused") {
+      e.preventDefault();
       refuse(paste.message);
       return;
     }
     if (paste.kind === "numbered") {
-      // The numbers name the cells, wherever the paste landed. They name only
-      // those cells: a word left in any other would sit beside the new ones
-      // as if it belonged to the same phrase, and at 24 words a mixture
-      // passes the checksum often enough to be called valid.
-      const first = paste.start - 1;
-      const last = first + paste.words.length - 1;
-      const held = words.flatMap((w, k) => (w && (k < first || k > last) ? [k + 1] : []));
-      if (held.length > 0) {
-        const where = first === last ? `Word ${first + 1}` : `Words ${first + 1} to ${last + 1}`;
-        const others =
-          held.length === 1 ? "another box already holds a word" : `${held.length} other boxes already hold words`;
-        refuse(
-          `Nothing was placed. The numbers in the paste place it in ${where}, but ${others}, starting at Word ${held[0]}. Clear the grid first, then paste again, so that no old word is left mixed in with the new ones.`
-        );
-        return;
-      }
+      // The numbers name the cells, wherever the paste landed.
+      const conflict = numberedConflict(paste);
       e.preventDefault();
-      distribute(first, paste.words);
+      if (conflict) refuse(conflict);
+      else distribute(paste.start - 1, paste.words);
       return;
     }
     const parts = paste.words;

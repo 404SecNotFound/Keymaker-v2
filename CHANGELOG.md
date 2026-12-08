@@ -30,6 +30,21 @@
   dialog.
 
 ### Fixed
+- **A numbered list reaches the seed phrase grid in its numbered order by every
+  route, or is refused.** A phrase copied from a two-column list row by row
+  reads "1. a 7. g 2. b 8. h", and a paste into a cell was already placed by
+  its numbers or refused. Two other routes still threw the numbers away and
+  filled the cells in clipboard order: pasting the list into the Text box and
+  then pressing Seed phrase, and text that reaches a cell without a paste, such
+  as a list dragged into it. For some phrases the wrong order passes the
+  checksum, so the grid said "Checksum matches" about a phrase that was not the
+  one on the page, and from the Text box the text was rewritten to it and that
+  was sealed. Both routes now read the text the way a paste is read. A list
+  that states its order goes in that order. One whose order cannot be told is
+  refused with nothing placed: pressing Seed phrase stays on Text, leaves the
+  text as it was and says why under the box, and in a cell the grid is left as
+  it was and the status line gives the same reason. Words with no numbering go
+  in as before.
 - **A click on a seed phrase cell no longer picks a suggestion.** The list of
   suggested words was drawn over the cells below the one being typed in, so a
   click or tap meant for one of them chose a suggestion instead. The word you
