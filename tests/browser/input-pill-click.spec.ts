@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { visible, useTextMode, encryptText, decryptText, ARMOR_PREFIXES, STRONG_PASSWORD } from "./helpers";
+import { generatedPhrase } from "./generated-phrase";
 
 /**
  * Pressing the input pill that is already pressed is not a switch, and must not
@@ -30,14 +31,16 @@ const outputValue = (page: Page) =>
 
 const nav = (page: Page, name: string) => visible(page.getByRole("tab", { name, exact: true }));
 
-/** Twelve synthetic words from the wordlist's own ends; not a wallet. */
+/** Twelve words generated for this run, checksum valid; not a wallet. */
 async function sealSeed(page: Page): Promise<string> {
   await pill(page, "Seed phrase").click();
   await expect(page.getByTestId("seed-grid")).toBeVisible();
-  const words = [...Array.from({ length: 11 }, () => "abandon"), "about"];
+  const words = generatedPhrase();
   for (const [i, w] of words.entries()) {
     await visible(page.getByRole("combobox", { name: `Word ${i + 1}`, exact: true })).fill(w);
   }
+  // A phrase the grid does not accept would make the seal below prove less.
+  await expect(page.getByTestId("seed-grid-status")).toContainText("Checksum matches");
   await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
   await visible(page.getByRole("button", { name: /^Encrypt Text$/i })).click();
   await page.waitForFunction(
