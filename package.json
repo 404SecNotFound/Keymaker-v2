@@ -50,7 +50,7 @@
     "test:seal-verdict": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seal-verdict-test.mjs",
     "test:csp-egress": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/csp-egress-gate-test.mjs",
     "test:release-notes": "node scripts/release-notes-test.mjs",
-    "test:pq-signature": "node scripts/verify-pq-signature-test.mjs",
+    "test:pq-signature": "node scripts/verify-pq-signature-test.mjs && node scripts/release-tarball-test.mjs",
     "test:verify-manifest-sigstore": "node scripts/verify-manifest-sigstore-test.mjs",
     "test:pq-statement": "python3 reference/pq_statement_test.py",
     "test:pq-parity": "python3 reference/pq_statement_crosstest.py",
