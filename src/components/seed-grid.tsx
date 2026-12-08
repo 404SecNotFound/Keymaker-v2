@@ -91,6 +91,14 @@ const LETTER = /[\p{L}\p{M}]/u;
 const ASCII_LETTER = /[A-Za-z]/;
 const ANY_NUMBER = /\p{N}/u;
 const NON_ASCII = /[^\x00-\x7F]/;
+const ASCII_WORD = /^[A-Za-z]*$/;
+/**
+ * What makes a run stuck to a word count as a possible label: anything outside
+ * printable ASCII, and the ASCII symbols. Ordinary ASCII punctuation (quotes, a full
+ * stop, brackets, a colon) is how text is written and is left alone.
+ */
+const GLUE = /[^\x20-\x7E]|[$+<=>^`|~]/;
+const LETTER_ONLY = /\p{L}/u;
 /** A letter that is still not a-z once accents are split off: the cleaner will delete it. */
 const FOREIGN_LETTER = /(?![A-Za-z])\p{L}/u;
 /**
@@ -132,8 +140,18 @@ const NFKC_MAX = 65_536;
  * Numbering written in letters is the same hazard with no digit to see:
  * "一、" "二、", "第一个", "α." "β.". A piece with a letter in it that the cleaner
  * deletes (not a-z, and not an accented a-z, which it keeps) is counted as
- * `foreign`, and the caller refuses a paste of two words or more that has one.
- * Pieces with no letters at all, "|" or "—" or an emoji, are only dropped.
+ * `foreign`, and the caller refuses a paste of two words or more that has one,
+ * numbers or not: labels can carry the list order the numbers do not. A header
+ * is the exception: foreign pieces that come before the first a-z word
+ * ("Фраза:", "助记词：") cannot order the words after them and are let through,
+ * provided no foreign piece comes later.
+ *
+ * Labels with no letter at all ("🅰" "🇦" "🕐" "⠁", a tally of "|") are the same
+ * hazard again. Pieces that clean to nothing, and the symbols stuck to the front
+ * or back of a word, are collected, and the caller refuses a paste in which
+ * they are not all the same: a bullet or a table bar repeats and orders
+ * nothing, a label differs from row to row. Punctuation stuck to a word
+ * (quotes, a full stop, a bracket) is not collected, anything else is.
  *
  * What it does not do is cut a run of letters. "abandonability" has no
  * separator to cut at, and a program choosing where to cut it could produce a
@@ -157,8 +175,14 @@ function scanSeedText(raw: string): {
   strayDigits: boolean;
   /** Runs of digits with an ASCII letter on both sides: one is a slip, several are a label. */
   slips: number;
-  /** Pieces with a letter the cleaner deletes, and how many of those came to no word at all. */
+  /**
+   * Pieces with a letter the cleaner deletes that come after the first word
+   * (`pieces`), and how many pieces of any position came to no word at all
+   * for that reason (`bare`).
+   */
   foreign: { pieces: number; bare: number };
+  /** What was dropped in front of words and between them, and what was dropped behind them. */
+  dropped: { lead: Set<string>; trail: Set<string> };
 } {
   const folded = raw.length <= NFKC_MAX ? raw.normalize("NFKC") : raw;
   const text = ANY_NUMBER.test(folded) ? folded : raw;
@@ -166,20 +190,46 @@ function scanSeedText(raw: string): {
   const wide = /(?![0-9])\p{N}/u.test(text);
   const items: PasteItem[] = [];
   const foreign = { pieces: 0, bare: 0 };
+  const dropped = { lead: new Set<string>(), trail: new Set<string>() };
+  const note = (set: Set<string>, run: string) => {
+    if (set.size < 25) set.add(run);
+  };
   let strayDigits = false;
   let slips = 0;
+  let seenWord = false;
   let token = "";
   const flush = () => {
-    const decomposed = token.normalize("NFKD");
-    const nonAscii = NON_ASCII.test(token);
+    const piece = token;
     token = "";
+    if (!piece) return;
+    const decomposed = piece.normalize("NFKD");
     // What cleanSeedWord makes of it, with the decomposition done once.
     const word = decomposed.toLowerCase().replace(/[^a-z]/g, "");
-    if (nonAscii && FOREIGN_LETTER.test(decomposed)) {
-      foreign.pieces++;
+    const isForeign = NON_ASCII.test(piece) && FOREIGN_LETTER.test(decomposed);
+    if (isForeign) {
       if (!word) foreign.bare++;
+      if (word || seenWord) foreign.pieces++;
     }
-    if (word) items.push({ kind: "word", word });
+    if (!word) {
+      // Opening and closing brackets are told apart by position, not by being
+      // different pieces: "[ ... ]" round a list is one kind of piece.
+      if (!isForeign) note(dropped.lead, piece.replace(/[(){}[\]<>]/g, "("));
+      return;
+    }
+    items.push({ kind: "word", word });
+    seenWord = true;
+    if (!ASCII_WORD.test(piece)) {
+      // Symbols and marks stuck to either end of the word. Plain ASCII
+      // punctuation there is ordinary writing and is left alone.
+      let i = 0;
+      while (i < piece.length && !LETTER_ONLY.test(piece[i]!)) i++;
+      let j = piece.length;
+      while (j > i && !LETTER_ONLY.test(piece[j - 1]!)) j--;
+      const front = piece.slice(0, i);
+      const back = piece.slice(j);
+      if (GLUE.test(front)) note(dropped.lead, front);
+      if (GLUE.test(back)) note(dropped.trail, back);
+    }
   };
   let skipCloser = false;
   for (const m of text.matchAll(/\d+|\D+/g)) {
@@ -218,7 +268,7 @@ function scanSeedText(raw: string): {
     });
   }
   flush();
-  return { items, strayDigits, slips, foreign };
+  return { items, strayDigits, slips, foreign, dropped };
 }
 
 /**
@@ -258,7 +308,7 @@ const PASTE_AGAIN =
   "Paste only the numbered words again (no headings, page numbers or dates), or paste them without numbers.";
 
 export function parseSeedPaste(text: string): SeedPaste {
-  const { items, strayDigits, slips, foreign } = scanSeedText(text);
+  const { items, strayDigits, slips, foreign, dropped } = scanSeedText(text);
   const hasNumber = items.some((it) => it.kind === "number");
   const refuse = (reason: string, advice = PASTE_AGAIN): SeedPaste => ({
     kind: "refused",
@@ -271,12 +321,21 @@ export function parseSeedPaste(text: string): SeedPaste {
       "The pasted text has digits that are not in a numbering style this grid reads, so the order of its words cannot be trusted."
     );
   }
-  // With numbers, the numbers say where each word goes and a stray label
-  // changes nothing; without, a label is the only thing that could have said.
-  if (foreign.pieces > 0 && !hasNumber && pieces >= 2) {
+  // Numbers or not: a label can carry the order the numbers do not.
+  if (foreign.pieces > 0 && pieces >= 2) {
     const n = foreign.pieces;
     return refuse(
       `The pasted text has ${n} ${n === 1 ? "piece" : "pieces"} written in letters this grid does not read (anything but a to z), so the order of its words cannot be trusted.`,
+      "Paste the words again with nothing but the words themselves, or with plain 1, 2, 3 numbering."
+    );
+  }
+  // With numbers, the numbers say where each word goes; without, a symbol that
+  // differs from word to word is the only thing that could have said, and the
+  // same symbol every time orders nothing.
+  if (!hasNumber && pieces >= 2 && (dropped.lead.size > 1 || dropped.trail.size > 1)) {
+    const n = Math.max(dropped.lead.size, dropped.trail.size);
+    return refuse(
+      `The pasted text has ${n} different symbols between or beside its words, which may be numbering this grid cannot read, so the order of its words cannot be trusted.`,
       "Paste the words again with nothing but the words themselves, or with plain 1, 2, 3 numbering."
     );
   }
