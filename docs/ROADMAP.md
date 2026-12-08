@@ -1401,6 +1401,14 @@ gone (a door on the Workspace page is unmounted by the switch).
   self-extracting page and a trip to the Decrypt tab do not count; the
   question is asked after them. The ledger is per backup, so an export of one
   container does not excuse the next.
+- The question's first sentence says only what the ledger counts: "This backup
+  has not been downloaded as a .keym file or printed from this page." It used
+  to say "downloaded or printed", which was false after the QR picture or the
+  self-extracting page had been saved, since those downloads are not a .keym
+  file and are not in the ledger. "Printed" covers the paper vault from the
+  receipt, the Recovery tab or the shares dialog. A streamed save never meets
+  the question, because a File-mode backup has nothing on screen. The ledger
+  itself is unchanged: Copy still does not count.
 - No question when there is no backup text on screen. A File-mode backup was
   written to a file as it was sealed. A seal that is still running has no
   backup yet, because starting it cleared the last one; a different pill still

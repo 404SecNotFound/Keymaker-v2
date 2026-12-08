@@ -163,6 +163,13 @@
   the directory.
 
 ### Changed
+- **The question before an input switch says exactly what it counted.** Its
+  first sentence read "has not been downloaded or printed from this page",
+  which was untrue once the QR picture or the self-extracting page had been
+  saved, because those are downloads and do not count. It now reads "has not
+  been downloaded as a .keym file or printed from this page". What counts is
+  unchanged: a started .keym download, a paper vault sent to print, or a saved
+  file. Copy still does not.
 - **The file box says which limit applies in this browser.** It reads "1 GB
   max, saved where you choose" where the browser can stream, and "100 MB max
   in this browser" where it cannot. Firefox and Safari have no save dialog and

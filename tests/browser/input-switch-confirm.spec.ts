@@ -189,7 +189,7 @@ test("the question names what is lost, in plain words", async ({ page }) => {
   expect(description, "the dialog has no description for a screen reader").not.toBe("");
   const text = (await page.locator(`[id="${description}"]`).textContent()) ?? "";
   expect(text).toBe(
-    "This backup has not been downloaded or printed from this page. Switching to Seed phrase clears it " +
+    "This backup has not been downloaded as a .keym file or printed from this page. Switching to Seed phrase clears it " +
       "from the page. The text and the password were cleared when it was sealed, so it may be the only copy. " +
       "It cannot be brought back.",
   );
@@ -586,6 +586,37 @@ test("downloading the self-extracting page does not count as exported", async ({
   await expect(ask(page), "the page that carries the backup was taken for the backup").toBeVisible();
   await keepButton(page).click();
   expect(await outputValue(page)).toBe(container);
+});
+
+test("the question's first sentence stays true after the QR picture and the self-extracting page were saved", async ({ page }) => {
+  // Neither download is a .keym file, so neither is an export, and the
+  // question must not say the backup was not downloaded at all.
+  await sealText(page, "webcrypto");
+  await visible(page.getByRole("button", { name: "Show encrypted text as a QR code" })).click();
+  const qr = page.getByRole("dialog");
+  await expect(qr).toBeVisible();
+  const [picture] = await Promise.all([
+    page.waitForEvent("download"),
+    qr.getByRole("button", { name: /Download/ }).click(),
+  ]);
+  await qr.getByRole("button", { name: "Close" }).click();
+  await expect(qr).toHaveCount(0);
+  const [selfExtracting] = await Promise.all([
+    page.waitForEvent("download"),
+    visible(page.getByTestId("selfextract-download")).click(),
+  ]);
+  expect(picture.suggestedFilename()).not.toMatch(/\.keym$/);
+  expect(selfExtracting.suggestedFilename()).not.toMatch(/\.keym$/);
+
+  await pill(page, "File").click();
+  const dialog = ask(page);
+  await expect(dialog).toBeVisible();
+  const text = (await page.locator(`[id="${(await dialog.getAttribute("aria-describedby")) ?? ""}"]`).textContent()) ?? "";
+  expect(text, "the sentence says a download that was not a .keym file never happened").toMatch(
+    /^This backup has not been downloaded as a \.keym file or printed from this page\./,
+  );
+  expect(text).not.toContain("downloaded or printed");
+  await keepButton(page).click();
 });
 
 test("a trip to the Decrypt tab and back does not count as exported", async ({ page }) => {
