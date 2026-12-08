@@ -429,11 +429,17 @@ matches. Use the machine you used in the previous release.
 5. Section 11.5 requires the manifest to be byte-identical. It does not require
    the tarball to be, and section 11.4 says so. `release.yml` builds the tarball
    with
-   `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'`
-   piped to `gzip -n -9`. Those flags fix the order, the owner and the
-   timestamps. They do not fix file modes, so a different umask packs a
-   different tarball from identical files, and the tar and gzip versions are not
-   pinned. If you repack and the tarball differs while the manifest is identical
+   `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 1970-01-01'
+   --mode=go-w --format=gnu` piped to `gzip -n -9`, after copying `out/` to
+   `keymaker-<tag>` and deleting the empty directories from the copy
+   (`find keymaker-<tag> -type d -empty -delete`; `next build` leaves one under
+   `_next/`, and the verifier refuses a tarball that holds an empty directory,
+   so a hand repack needs the same deletion). Those flags fix the order,
+   the owner, the timestamps, the header format and the group and other write
+   bits, which `--mode=go-w` clears whatever the runner's umask is. They do not
+   fix the execute bits or the group and other read bits, which follow the
+   files, so a stricter umask such as 027 or 077 can still clear read bits and
+   so change the tarball's bytes, though the verifier accepts the result, and the tar and gzip versions are not pinned. If you repack and the tarball differs while the manifest is identical
    and every file in it verifies, that is not a rebuild failure. Treat a tarball
    whose unpacked files do not all verify against the identical manifest as a
    stop.
@@ -597,7 +603,18 @@ The signature does not leave the offline machine until both of these pass.
    ```
 
    `<64 hex>` is the CURRENT fingerprint from your paper copy, typed from the
-   paper and not copied from any file. It must exit 0.
+   paper and not copied from any file. It must exit 0. Besides the hash of the
+   tarball, the verifier reads the tarball (section 11.4, step 8). It requires
+   the `SHA256SUMS` packed in it to be byte-identical to the one you give it,
+   and its regular files to be the files that manifest lists with their listed
+   hashes. The only other regular files it allows are that `SHA256SUMS`, a
+   `SHA256SUMS.sigstore` of at most 64 KiB whose content it does not verify,
+   and an empty `.nojekyll`. It also refuses directories above no listed file,
+   names that would collide or mean something else on another system, and
+   modes that carry a set-ID, sticky, group-write or other-write bit. A
+   tarball it cannot read that strictly is a failure, so a repacked or
+   hand-edited tarball is a stop even when its hash is the one in the
+   statement.
 3. The output of that run says the result is weaker than the documented check.
    That is expected here and only here. This step proves the signature, the
    key, the tag and the two hashes before the signature leaves. The full check,
@@ -655,7 +672,11 @@ The signature does not leave the offline machine until both of these pass.
    ```
 
    `<pubkey.pem>` is the public key file from your committed checkout. It must
-   exit 0. Exit status 1 is a failed check. Exit status 2 is an input the verifier
+   exit 0. With the Sigstore step on, a pass also means the regular files in
+   the tarball are the files of the `SHA256SUMS` that Sigstore vouches for,
+   plus the packed `SHA256SUMS`, and at most a `SHA256SUMS.sigstore` and an
+   empty `.nojekyll` (section 11.4, step 8). It does not mean the packed
+   `SHA256SUMS.sigstore` was checked. Exit status 1 is a failed check. Exit status 2 is an input the verifier
    cannot judge. Either is a stop.
 3. Confirm the key file's own fingerprint against the anchor from 2.10, by the
    method in 2.6, if you have not done so for this checkout.
