@@ -87,159 +87,193 @@ type PasteItem =
 
 const SEPARATOR = /[\s\u200B,;，、；]+/;
 const SEPARATOR_CHAR = /[\s\u200B,;，、；]/;
+/** A letter or a mark, of any script: what a word is made of, or wears. */
 const LETTER = /[\p{L}\p{M}]/u;
-const ASCII_LETTER = /[A-Za-z]/;
-const ANY_NUMBER = /\p{N}/u;
 const NON_ASCII = /[^\x00-\x7F]/;
-const ASCII_WORD = /^[A-Za-z]*$/;
+const DIGITS = /^[0-9]+$/;
 /**
- * What makes a run stuck to a word count as a possible label: anything outside
- * printable ASCII, and the ASCII symbols. Ordinary ASCII punctuation (quotes, a full
- * stop, brackets, a colon) is how text is written and is left alone.
+ * What a character that is not ASCII may become to be read as part of a list
+ * number: digits (fullwidth, circled, bold ...), a closer, or both ("⒈" is
+ * "1.", "⑴" is "(1)"). Nothing else is ever rewritten.
  */
-const GLUE = /[^\x20-\x7E]|[$+<=>^`|~]/;
-const LETTER_ONLY = /\p{L}/u;
-/** A letter that is still not a-z once accents are split off: the cleaner will delete it. */
-const FOREIGN_LETTER = /(?![A-Za-z])\p{L}/u;
+const NUMBERING_FORM = /^(?:\(?[0-9]+[.):\]]?|[.):\]])$/;
 /**
- * Text longer than this is not put through NFKC. No seed list is anywhere near
- * as long, and NFKC is where the time goes when characters expand under it
- * (U+FDFA becomes eighteen): a 1 MiB paste of them cost about 3x what the
- * same paste cost before the grid normalised at all. Left as it came, the
- * fullwidth and circled digits in such a paste are still digits the scanner
- * does not read, so the paste is refused, never mis-read.
+ * Text longer than this has none of its characters rewritten. No seed list is
+ * anywhere near as long; the cap bounds the work (one normalisation per
+ * non-ASCII character) on a paste that is not a list. Left as it came, the
+ * fullwidth and circled digits in such a paste are not numbers but characters
+ * between words, and they differ from word to word, so the paste is refused,
+ * never mis-read.
  */
 const NFKC_MAX = 65_536;
 
 /**
- * Pasted text as words and list numbers, in clipboard order, and whether any
- * digit was dropped without being read as a number.
+ * The text with the characters that can only be list numbering written in
+ * another style put into ASCII: "１．" "②" "３）" become "1." "2" "3)". Only
+ * those characters, each on its own: a letter is never rewritten, because the
+ * style of a letter (bold, fullwidth, circled) is one more thing that could
+ * differ from word to word, and a word must be what is on the clipboard.
+ */
+function foldNumbering(raw: string): string {
+  if (raw.length > NFKC_MAX || !NON_ASCII.test(raw)) return raw;
+  let out = "";
+  // By code point, so that a digit outside the BMP (mathematical bold 𝟏) is
+  // one character here and not two halves.
+  for (const ch of raw) {
+    if (ch < "\x80") {
+      out += ch;
+      continue;
+    }
+    const folded = ch.normalize("NFKC");
+    out += folded !== ch && NUMBERING_FORM.test(folded) ? folded : ch;
+  }
+  return out;
+}
+
+/** The last code point of `text.slice(0, end)`, which is two UTF-16 units when it is astral. */
+function codePointBefore(text: string, end: number): string {
+  const low = text.charCodeAt(end - 1);
+  if (low >= 0xdc00 && low <= 0xdfff && end >= 2) {
+    const high = text.charCodeAt(end - 2);
+    if (high >= 0xd800 && high <= 0xdbff) return text.slice(end - 2, end);
+  }
+  return text[end - 1]!;
+}
+
+/**
+ * Pasted text as words and list numbers, in clipboard order, with what stands
+ * between the words.
  *
- * A word ends at whitespace of any kind, at a comma or semicolon, at a
- * zero-width space (which `\s` does not cover), and at list numbering.
+ * Words. A word is a run of ASCII letters, either case, and nothing else is
+ * ever part of one. The text is cut into pieces at whitespace of any kind, at
+ * a comma or semicolon (ASCII, fullwidth, or the ideographic comma), at a
+ * zero-width space (which `\s` does not cover), and at list numbering. A piece
+ * with no ASCII letter in it is not a word. A piece with letters is a word,
+ * and whatever is stuck to its front or its back is not part of it: that is
+ * "between" material, below.
  *
- * A run of digits is a list number when it is closed by a full stop, bracket
- * or colon ("1." "7)" "3:" "[4]"), so "1.abandon2.ability" reads as two words
- * with a number before each; or when it stands alone as its own token
- * ("1 abandon", "#1 abandon") and does not follow a letter. Digits that are
- * neither are dropped with the other non-letters, and do not end a word.
+ * Two things are refused outright, and `broken` is the position of the first
+ * word that has either. Anything inside a word that is not an ASCII letter:
+ * an accent, a mark, an invisible character, a hyphen, a symbol, a digit
+ * (see `slips`). And a letter or mark of any other script stuck to either end
+ * of a word ("ábandon", "ḃrain"): reading only the a to z of it would give a
+ * shorter word, and from "ḃrain" a different word that is on the list, "rain". A
+ * mark or letter in a word can differ from word to word, and so can say an
+ * order; the accent is not stripped, as it was before, because which accent,
+ * where, would be a label.
  *
- * Digits dropped that way are reported, because they are a warning: no word on
- * the list has a digit in it, so a digit that is not a list number is
- * numbering in a style this does not read ("1- w", "1/ w", "1w", "w1", "{1}",
- * Arabic-Indic digits), and the words around it are in an order nobody knows.
- * The one exception is a run of digits with an ASCII letter on both sides,
- * "abi1ity": a slip inside a word, which stays one flagged word in one cell,
- * so it shifts nothing along. One is a slip; two or more in a paste are a
- * label that happens to have letters around its digit ("No2w"), and count as
- * stray. It has to be an ASCII letter, one the cleaner
- * keeps. "第1个" and "α2β" have letters on both sides too, but the cleaner
- * deletes the whole label, and a rule that let them through placed a
- * two-column list in clipboard order and called it valid.
+ * Digits inside a word, between two ASCII letters, are counted as `slips`
+ * and left out of the word: "abi1ity" is one flagged word in one cell, and
+ * shifts nothing. One slip cannot put two words in order, as it names
+ * only the word it is in; two or more in a paste are a label that happens to
+ * have letters around it ("No2w"), and the caller refuses them.
  *
- * Numbering written in letters is the same hazard with no digit to see:
- * "一、" "二、", "第一个", "α." "β.". A piece with a letter in it that the cleaner
- * deletes (not a-z, and not an accented a-z, which it keeps) is counted as
- * `foreign`, and the caller refuses a paste of two words or more that has one,
- * numbers or not: labels can carry the list order the numbers do not. A header
- * is the exception: foreign pieces that come before the first a-z word
- * ("Фраза:", "助记词：") cannot order the words after them and are let through,
- * provided no foreign piece comes later.
+ * Numbers. A run of digits is a list number when it is closed by a full stop,
+ * bracket, colon or keycap mark ("1." "7)" "3:" "[4]", or a digit and U+20E3), so
+ * "1.abandon2.ability" reads as two words with a number before each; or when
+ * it stands alone as its own token ("1 abandon", "#1 abandon") and does not
+ * follow a letter. Digits that are neither are not numbers; they stay with
+ * what they are stuck to and are between material like any other character,
+ * so "1- w 2- w" and "w1 w2" are refused because they differ from word to
+ * word, and "w1 w1" is not refused. Numbering written in other digits
+ * ("１．" "②" "２）") is first put into ASCII by `foldNumbering`, in text up
+ * to NFKC_MAX long.
  *
- * Labels with no letter at all ("🅰" "🇦" "🕐" "⠁", a tally of "|") are the same
- * hazard again. Pieces that clean to nothing, and the symbols stuck to the front
- * or back of a word, are collected, and the caller refuses a paste in which
- * they are not all the same: a bullet or a table bar repeats and orders
- * nothing, a label differs from row to row. Punctuation stuck to a word
- * (quotes, a full stop, a bracket) is not collected, anything else is.
+ * Between. What stands between two consecutive words, with whitespace,
+ * separators and the numbers themselves taken out, is that pair's gap: the
+ * back of the first word's piece, every piece with no letter in it, and the
+ * front of the second word's. Whatever orders a list has to differ from word
+ * to word, so `varies` is the position of the first word after which the gap
+ * is not the gap after the first word. A bullet, a bar, a quote mark, the same
+ * on every line, never differs. The material before the first word and after
+ * the last is not looked at, so a heading, a footer, an opening bracket and a
+ * closing "]." are free; they can label the first word and the last and no
+ * other. What the material is does not matter: a digit, a letter of another
+ * script, an emoji, a count of marks, a kind of bracket.
  *
- * What it does not do is cut a run of letters. "abandonability" has no
- * separator to cut at, and a program choosing where to cut it could produce a
- * different phrase that is also valid; it comes back as one token, and the
- * grid shows it as the word it is not.
- *
- * Text that holds a digit of any script is first put through NFKC, so that
- * fullwidth and circled digits and fullwidth punctuation ("１．", "①", "２）")
- * are the ASCII numbering they stand for. Text with no digit is not touched at
- * all: NFKC also turns some punctuation into separators that were noise
- * before, and a paste with no numbering must split exactly as it always did.
- * Text over NFKC_MAX is not normalised either.
+ * Not looked at, on purpose: which whitespace or separator, and how many,
+ * stand between two words (a table is padded, and a list is made of them), and
+ * whether a letter is a capital. And the scan does not cut a run of letters:
+ * "abandonability" has no separator to cut at, and a program choosing where to
+ * cut it could produce a different phrase that is also valid; it comes back as
+ * one word, and the grid shows it as the word it is not.
  *
  * One pass over alternating digit and non-digit runs, so a long run of digits
  * that nothing closes costs what it weighs. Folding the numbering into the
- * split pattern as `\d+[.):\]]` made that case quadratic: the engine re-scanned
- * the run from every start position.
+ * split pattern as `\d+[.):\]]` made that case quadratic: the engine
+ * re-scanned the run from every start position.
  */
 function scanSeedText(raw: string): {
   items: PasteItem[];
-  strayDigits: boolean;
-  /** Runs of digits with an ASCII letter on both sides: one is a slip, several are a label. */
+  /** Digit runs inside a word, between two ASCII letters. */
   slips: number;
-  /**
-   * Pieces with a letter the cleaner deletes that come after the first word
-   * (`pieces`), and how many pieces of any position came to no word at all
-   * for that reason (`bare`).
-   */
-  foreign: { pieces: number; bare: number };
-  /** What was dropped in front of words and between them, and what was dropped behind them. */
-  dropped: { lead: Set<string>; trail: Set<string> };
+  /** The 1-based position of the first word with anything but a to z in it, or a letter or mark stuck to it, else 0. */
+  broken: number;
+  /** The 1-based position of the first word after which the gap is not the first gap, else 0. */
+  varies: number;
 } {
-  const folded = raw.length <= NFKC_MAX ? raw.normalize("NFKC") : raw;
-  const text = ANY_NUMBER.test(folded) ? folded : raw;
-  // Only a digit that is not ASCII needs looking for inside the non-digit runs.
-  const wide = /(?![0-9])\p{N}/u.test(text);
+  const text = foldNumbering(raw);
   const items: PasteItem[] = [];
-  const foreign = { pieces: 0, bare: 0 };
-  const dropped = { lead: new Set<string>(), trail: new Set<string>() };
-  const note = (set: Set<string>, run: string) => {
-    if (set.size < 25) set.add(run);
-  };
-  let strayDigits = false;
+  const letterRun = /[A-Za-z]+/g;
   let slips = 0;
-  let seenWord = false;
+  let broken = 0;
+  let varies = 0;
+  let words = 0;
+  /** What has been seen since the last word's letters: its back, pieces without letters. */
+  let gap = "";
+  /** The gap after the first word; every later gap is compared with it. */
+  let reference: string | null = null;
   let token = "";
   const flush = () => {
     const piece = token;
     token = "";
     if (!piece) return;
-    const decomposed = piece.normalize("NFKD");
-    // What cleanSeedWord makes of it, with the decomposition done once.
-    const word = decomposed.toLowerCase().replace(/[^a-z]/g, "");
-    const isForeign = NON_ASCII.test(piece) && FOREIGN_LETTER.test(decomposed);
-    if (isForeign) {
-      if (!word) foreign.bare++;
-      if (word || seenWord) foreign.pieces++;
+    letterRun.lastIndex = 0;
+    let letters = "";
+    let first = -1;
+    let end = 0;
+    let inside = false;
+    for (let m = letterRun.exec(piece); m; m = letterRun.exec(piece)) {
+      if (first < 0) first = m.index;
+      else if (DIGITS.test(piece.slice(end, m.index))) slips++;
+      else inside = true;
+      letters += m[0];
+      end = m.index + m[0].length;
     }
-    if (!word) {
-      // Opening and closing brackets are told apart by position, not by being
-      // different pieces: "[ ... ]" round a list is one kind of piece.
-      if (!isForeign) note(dropped.lead, piece.replace(/[(){}[\]<>]/g, "("));
+    if (first < 0) {
+      gap += piece;
       return;
     }
-    items.push({ kind: "word", word });
-    seenWord = true;
-    if (!ASCII_WORD.test(piece)) {
-      // Symbols and marks stuck to either end of the word. Plain ASCII
-      // punctuation there is ordinary writing and is left alone.
-      let i = 0;
-      while (i < piece.length && !LETTER_ONLY.test(piece[i]!)) i++;
-      let j = piece.length;
-      while (j > i && !LETTER_ONLY.test(piece[j - 1]!)) j--;
-      const front = piece.slice(0, i);
-      const back = piece.slice(j);
-      if (GLUE.test(front)) note(dropped.lead, front);
-      if (GLUE.test(back)) note(dropped.trail, back);
+    const front = piece.slice(0, first);
+    const back = piece.slice(end);
+    if (LETTER.test(front) || LETTER.test(back)) inside = true;
+    gap += front;
+    // The gap in front of the first word is the heading, and is not compared.
+    if (words > 0) {
+      if (reference === null) reference = gap;
+      else if (gap !== reference && varies === 0) varies = words;
     }
+    words++;
+    if (inside && broken === 0) broken = words;
+    items.push({ kind: "word", word: letters.toLowerCase() });
+    // What follows the last word is the footer, and is never compared.
+    gap = back;
   };
-  let skipCloser = false;
-  for (const m of text.matchAll(/\d+|\D+/g)) {
+  /** How many characters after the digits belong to the number: its ".", ")", ":", "]", or a keycap mark. */
+  let closer = 0;
+  for (const m of text.matchAll(/[0-9]+|[^0-9]+/g)) {
     const run = m[0];
     const at = m.index;
     if (run.charCodeAt(0) >= 48 && run.charCodeAt(0) <= 57) {
       const next = text[at + run.length];
-      const closed = next !== undefined && ".):]".includes(next);
+      const keycap = text.startsWith("\uFE0F\u20E3", at + run.length)
+        ? 2
+        : next === "\u20E3"
+          ? 1
+          : 0;
+      const closed = keycap > 0 || (next !== undefined && ".):]".includes(next));
       const standalone = next === undefined || SEPARATOR_CHAR.test(next);
-      const afterLetter = at > 0 && LETTER.test(text[at - 1]!);
+      const afterLetter = at > 0 && LETTER.test(codePointBefore(text, at));
       if (closed || (standalone && !afterLetter)) {
         flush();
         const digits = run.replace(/^0+/, "");
@@ -250,25 +284,22 @@ function scanSeedText(raw: string): {
           value,
           label: digits.length > 4 ? "a number with too many digits" : `number ${digits || "0"}`,
         });
-        skipCloser = closed;
+        closer = keycap > 0 ? keycap : closed ? 1 : 0;
       } else {
-        skipCloser = false;
-        const before = at > 0 ? text[at - 1]! : "";
-        if (ASCII_LETTER.test(before) && next !== undefined && ASCII_LETTER.test(next)) slips++;
-        else strayDigits = true;
+        closer = 0;
+        token += run;
       }
       continue;
     }
-    if (wide && ANY_NUMBER.test(run)) strayDigits = true;
-    const rest = skipCloser ? run.slice(1) : run;
-    skipCloser = false;
+    const rest = run.slice(closer);
+    closer = 0;
     rest.split(SEPARATOR).forEach((piece, k) => {
       if (k > 0) flush();
       token += piece;
     });
   }
   flush();
-  return { items, strayDigits, slips, foreign, dropped };
+  return { items, slips, broken, varies };
 }
 
 /**
@@ -279,24 +310,44 @@ function scanSeedText(raw: string): {
  * one run, k to k+n-1, each once, so `words` is already in cell order,
  * whatever order they arrived in, and `start` is the cell k that the first of
  * them belongs in (a whole phrase starts at 1; the second half of a 24-word
- * phrase at 13; a lone "5. word" at 5). `refused`: there was numbering, or a
- * digit that might be numbering, and it was not that, so nothing is placed;
- * `message` says why in words, and names positions only, never a word, since
- * the status line is not blurred.
+ * phrase at 13; a lone "5. word" at 5). `refused`: the order of the words could
+ * not be told, so nothing is placed; `message` says why in words, and names
+ * positions only, never a word, since the status line is not blurred.
  *
- * Numbers are never used to guess. A two-column list copied row by row reads
- * 1. a 7. g 2. b 8. h …; dropping the numbers puts the words in the wrong
- * cells, and a phrase scrambled that way passes the checksum often enough
- * (one time in 16 at twelve words) for "Checksum matches" to be said of a
- * phrase that is not the one on the page. A gap, a duplicate, a word with no
- * number among numbered ones, a number with no word: each means the list
- * was not copied whole, and placing what was left would be a guess. So is a
- * digit in a style the scanner does not read. No word on the list has a digit
- * in it, so with two words or more, a digit that is not a list number means
- * numbering of some kind and an order nobody knows.
+ * The guarantee is that a paste is placed in the order it states, or not at
+ * all. A two-column list copied row by row reads 1. a 7. g 2. b 8. h …; read
+ * without its numbers, the words go in the wrong cells, and a phrase scrambled
+ * that way passes the checksum often enough (one time in 16 at twelve words)
+ * for "Checksum matches" to be said of a phrase that is not the one on the
+ * page. So, for a paste of two words or more:
+ *
+ * - a word with anything inside it that is not an a to z letter is refused
+ *   (see `scanSeedText`);
+ * - what stands between consecutive words, the numbers aside, must be the same
+ *   everywhere. Order can only be carried by something that differs from word
+ *   to word, so nothing that differs may be there, whatever it is. This holds
+ *   whether numbers were read or not: a second label beside the numbers may
+ *   say a different order from them;
+ * - a digit that is not read as a number is not special: it differs from word
+ *   to word or it does not, like any other mark;
+ * - what is left must be numbered completely or not at all. A gap, a
+ *   duplicate, a word with no number among numbered ones, a number with no
+ *   word: each means the list was not copied whole, and placing what was left
+ *   would be a guess.
  *
  * Whether the cells the numbers name are free to take the words is for the
  * grid to say; this knows only the text.
+ *
+ * What this does not see: a paste of two words has one gap and nothing to
+ * compare it with, and the first word and the last may each carry a label that
+ * no other word is compared with (that is where a heading and a footer go), so
+ * no order is guaranteed for a paste of fewer than three words, and a
+ * label on the first or the last word says nothing about the rest. The
+ * written form of a number (its closer, the script its digits are in), the
+ * capitals in a word, and the kind and number of whitespace or separators
+ * between words are not compared. None of them can name a position among
+ * twelve: a form has a handful of values, and the others are what a list is
+ * made of.
  */
 export type SeedPaste =
   | { kind: "plain"; words: string[] }
@@ -306,37 +357,37 @@ export type SeedPaste =
 /** What to do next, said after every refusal that is about the text itself. */
 const PASTE_AGAIN =
   "Paste only the numbered words again (no headings, page numbers or dates), or paste them without numbers.";
+const PASTE_WORDS_ONLY =
+  "Paste the words again with nothing but the words themselves (no headings, page numbers or dates), or with plain 1, 2, 3 numbering.";
+
+/** A position for a message: short, and never more than digits. */
+const placeOf = (n: number) => (n <= 999 ? `word ${n}` : "a word far along");
 
 export function parseSeedPaste(text: string): SeedPaste {
-  const { items, strayDigits, slips, foreign, dropped } = scanSeedText(text);
+  const { items, slips, broken, varies } = scanSeedText(text);
   const hasNumber = items.some((it) => it.kind === "number");
   const refuse = (reason: string, advice = PASTE_AGAIN): SeedPaste => ({
     kind: "refused",
     message: `Nothing was placed. ${reason} ${advice}`,
   });
-  let pieces = foreign.bare;
+  let pieces = 0;
   for (const it of items) if (it.kind === "word") pieces++;
-  if ((strayDigits || slips >= 2) && (pieces >= 2 || hasNumber)) {
+  if (slips >= 2 && (pieces >= 2 || hasNumber)) {
     return refuse(
-      "The pasted text has digits that are not in a numbering style this grid reads, so the order of its words cannot be trusted."
+      "The pasted text has digits inside its words, so the order of its words cannot be trusted."
     );
   }
-  // Numbers or not: a label can carry the order the numbers do not.
-  if (foreign.pieces > 0 && pieces >= 2) {
-    const n = foreign.pieces;
+  if (pieces >= 2 && broken > 0) {
     return refuse(
-      `The pasted text has ${n} ${n === 1 ? "piece" : "pieces"} written in letters this grid does not read (anything but a to z), so the order of its words cannot be trusted.`,
-      "Paste the words again with nothing but the words themselves, or with plain 1, 2, 3 numbering."
+      `One of the pasted words (${placeOf(broken)}) has a mark, an invisible character or a letter that is not a to z inside it or stuck to it, so the order of its words cannot be trusted.`,
+      PASTE_WORDS_ONLY
     );
   }
-  // With numbers, the numbers say where each word goes; without, a symbol that
-  // differs from word to word is the only thing that could have said, and the
-  // same symbol every time orders nothing.
-  if (!hasNumber && pieces >= 2 && (dropped.lead.size > 1 || dropped.trail.size > 1)) {
-    const n = Math.max(dropped.lead.size, dropped.trail.size);
+  // Numbers read or not: a second label can say what the numbers do not.
+  if (pieces >= 2 && varies > 0) {
     return refuse(
-      `The pasted text has ${n} different symbols between or beside its words, which may be numbering this grid cannot read, so the order of its words cannot be trusted.`,
-      "Paste the words again with nothing but the words themselves, or with plain 1, 2, 3 numbering."
+      `What stands between the pasted words changes after ${placeOf(varies)}, which may be numbering or a label this grid cannot read, so the order of its words cannot be trusted.`,
+      PASTE_WORDS_ONLY
     );
   }
   if (!hasNumber) {

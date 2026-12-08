@@ -69,6 +69,28 @@ async function expectWords(page: Page, words: string[], from = 1) {
   }
 }
 
+/** The grid shows `phrase` in all of its cells and says that its checksum matches. */
+async function expectPlacedPhrase(page: Page, phrase: string[]) {
+  await expectWords(page, phrase);
+  await expect(status(page)).toHaveText(`Checksum matches \u2014 a valid ${phrase.length}-word phrase.`);
+  await expect(status(page)).toHaveAttribute("data-tone", "success");
+  await expect(status(page)).not.toContainText("Nothing was placed.");
+}
+
+/**
+ * Nothing was placed: every one of the twelve cells is empty, the grid is
+ * still twelve long, and the status says so in the danger tone without saying
+ * that a phrase is valid.
+ */
+async function expectRefused(page: Page, message?: string | RegExp) {
+  for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+  await expect(page.getByRole("button", { name: "12", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(status(page)).toContainText("Nothing was placed.");
+  await expect(status(page)).not.toContainText("Checksum matches");
+  await expect(status(page)).toHaveAttribute("data-tone", "danger");
+  if (message) await expect(status(page)).toContainText(message);
+}
+
 const SPACES: [string, string][] = [
   ["no-break space U+00A0", "\u00A0"],
   ["em space U+2003", "\u2003"],
@@ -223,10 +245,11 @@ test.describe("a very long run of digits", () => {
  * The rule under test: when every word carries a number and the numbers are
  * one run, k to k+n-1 with each once, each word goes to the cell its number
  * names, wherever the paste landed, provided every cell outside that run is
- * empty. Numbering that is not that, a digit the scanner does not read as a
- * number, or a cell outside the run that holds a word: nothing is placed, the
- * cells stay as they were, and the status line says why, beside the grid's
- * usual verdict, without naming a word (it is not blurred).
+ * empty. Numbering that is not that, numbering in a style the scanner does not
+ * read (it is then something that differs from word to word, and is refused
+ * as that), or a cell outside the run that holds a word: nothing is placed,
+ * the cells stay as they were, and the status line says why, beside the
+ * grid's usual verdict, without naming a word (it is not blurred).
  */
 
 const SWAP = { 12: findSwappable(12), 24: findSwappable(24) } as const;
@@ -263,8 +286,7 @@ const UNREAD_STYLES: [string, (n: number, w: string) => string][] = [
   ["slashed o around the digits", (n, w) => `\u00f8${n}\u00f8 ${w}`],
   ["combining marks around the digits", (n, w) => `\u0301${n}\u0301 ${w}`],
   ["variation selectors around the digits", (n, w) => `\ufe0f${n}\ufe0f ${w}`],
-  ["keycap marks around the digits", (n, w) => `\u20e3${n}\u20e3 ${w}`],
-  ["a keycap sequence after the digits", (n, w) => `${n}\ufe0f\u20e3 ${w}`],
+  ["a keycap mark in front of the digits only", (n, w) => `\u20e3${n} ${w}`],
   ["ASCII letters around the digits in every entry", (n, w) => `No${n}w ${w}`],
   ["a letter and a combining mark around the digits", (n, w) => `x\u0301${n}\u0301 ${w}`],
 ];
@@ -287,10 +309,16 @@ const NFKC_STYLES: [string, (n: number, w: string) => string][] = [
   ["fullwidth digits, ASCII full stop, a space", (n, w) => `${mapDigits(n, 0xff10)}. ${w}`],
   ["fullwidth digits and bracket", (n, w) => `${mapDigits(n, 0xff10)}\uff09 ${w}`],
   ["circled digits", (n, w) => `${String.fromCodePoint(0x2460 + n - 1)} ${w}`],
+  // Outside the BMP: two UTF-16 units each, one character to read.
+  ["mathematical bold digits and a full stop", (n, w) => `${mapDigits(n, 0x1d7ce)}. ${w}`],
+  ["mathematical double-struck digits", (n, w) => `${mapDigits(n, 0x1d7d8)}) ${w}`],
+  // Not NFKC at all: a keycap is a digit closed by U+20E3, with or without U+FE0F.
+  ["keycap digits", (n, w) => `${n}\ufe0f\u20e3 ${w}`],
+  ["keycap digits with no variation selector", (n, w) => `${n}\u20e3 ${w}`],
 ];
 
 function mapDigits(n: number, zero: number): string {
-  return String(n).replace(/\d/g, (d) => String.fromCharCode(zero + Number(d)));
+  return String(n).replace(/\d/g, (d) => String.fromCodePoint(zero + Number(d)));
 }
 
 /** Two columns read row by row, each entry written by `entry`. */
@@ -407,8 +435,7 @@ test.describe("a numbered list goes where its numbers say", () => {
     test(`numbering written with ${name} is read as numbering, so the phrase lands in the right cells`, async ({ page }) => {
       const { phrase } = SWAP[12];
       await pasteInto(page, 1, twoColumnsWith(phrase, entry));
-      await expectWords(page, phrase);
-      await expect(status(page)).toHaveText("Checksum matches — a valid 12-word phrase.");
+      await expectPlacedPhrase(page, phrase);
     });
   }
 });
@@ -419,10 +446,7 @@ test.describe("numbering the grid does not read is refused, not placed in clipbo
       const { phrase, scrambled } = SWAP[12];
       expect(checksumHolds(scrambled), "premise: row by row is also a valid phrase").toBe(true);
       await pasteInto(page, 1, twoColumnsWith(phrase, entry));
-      for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
-      await expect(status(page)).toContainText("Nothing was placed.");
-      await expect(status(page)).not.toContainText("Checksum matches");
-      await expect(status(page)).toHaveAttribute("data-tone", "danger");
+      await expectRefused(page);
     });
   }
 
@@ -438,29 +462,24 @@ test.describe("numbering the grid does not read is refused, not placed in clipbo
     ["combining marks", ["\u0301", "\u0301"]],
     ["a combining mark after a letter and one after the digit", ["e\u0301", "\u0301"]],
     ["variation selectors", ["\ufe0f", "\ufe0f"]],
-    ["keycap marks", ["\u20e3", "\u20e3"]],
   ] as const) {
-    test(`a lone digit between ${name} is a stray digit, not a slip inside a word`, async ({ page }) => {
-      // Only ASCII letters the cleaner keeps make a digit "inside a word". One
-      // digit is enough here: with several, the rule that several in-word
-      // digits are a label would refuse the paste whatever this one did.
-      await pasteInto(page, 1, `abandon ${between[0]}7${between[1]} ability`);
-      for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
-      await expect(status(page)).toContainText("Nothing was placed.");
-      await expect(status(page)).toContainText("digits that are not in a numbering style");
+    test(`a lone digit between ${name} is not a number, and it differs from word to word`, async ({ page }) => {
+      // The digit has no closer, is not alone, and has no ASCII letter on both
+      // sides, so it is not read as a number or a slip. It is then one more
+      // mark between the words, and these marks are different each time.
+      await pasteInto(page, 1, `abandon ${between[0]}7${between[1]} ability ${between[0]}8${between[1]} able ${between[0]}9${between[1]} about`);
+      await expectRefused(page, "so the order of its words cannot be trusted");
     });
   }
 
   test("two slips inside words in one paste are a label, not two slips", async ({ page }) => {
     await pasteInto(page, 1, "abandon,abi1ity,ab1e");
-    for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
-    await expect(status(page)).toContainText("Nothing was placed.");
+    await expectRefused(page, "digits inside its words");
   });
 
   test("two slips inside words in a numbered paste are a label too", async ({ page }) => {
     await pasteInto(page, 1, "1. abi1ity 2. ab1e");
-    for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
-    await expect(status(page)).toContainText("Nothing was placed.");
+    await expectRefused(page, "digits inside its words");
   });
 
   test("one slip inside a word in a numbered paste is still a slip, placed by its number", async ({ page }) => {
@@ -476,30 +495,275 @@ test.describe("numbering the grid does not read is refused, not placed in clipbo
   });
 });
 
-/** Labels with no letter and no digit in them. Distinct from row to row, so they can carry an order. */
-const SYMBOL_LABEL_STYLES: [string, (n: number, w: string) => string][] = [
-  ["negative squared Latin letters", (n, w) => `${String.fromCodePoint(0x1f170 + n - 1)} ${w}`],
-  ["negative squared Latin letters with a variation selector", (n, w) => `${String.fromCodePoint(0x1f170 + n - 1)}\ufe0f ${w}`],
-  ["negative circled Latin letters and a full stop", (n, w) => `${String.fromCodePoint(0x1f150 + n - 1)}. ${w}`],
-  ["regional indicators and a full stop", (n, w) => `${String.fromCodePoint(0x1f1e6 + n - 1)}. ${w}`],
-  ["clock faces", (n, w) => `${String.fromCodePoint(0x1f550 + n - 1)} ${w}`],
-  ["zodiac signs", (n, w) => `${String.fromCodePoint(0x2648 + n - 1)} ${w}`],
-  ["Braille patterns", (n, w) => `${String.fromCodePoint(0x2801 + n - 1)} ${w}`],
-  ["ASCII tally bars", (n, w) => `${"|".repeat(n)} ${w}`],
-  ["a symbol glued to the word", (n, w) => `${String.fromCodePoint(0x1f170 + n - 1)}${w}`],
+/**
+ * Order can only be carried by something that differs from word to word, so
+ * the rule is about difference and not about kinds. What stands between two
+ * consecutive words (whitespace, separators and the numbers themselves taken
+ * out) has to be the same for every pair of words; only what stands before the
+ * first word and after the last is free, which is where a heading and a footer
+ * go. A word has nothing but a to z in it. The tests below name every label
+ * family that has been used against an earlier version of the rule, because
+ * each one is a different way of being "something that differs", and then
+ * the same list written ordinarily, which must go in.
+ *
+ * Every paste here is the two-column list copied row by row, so the words
+ * arrive in the scrambled order that also passes the checksum, and the labels
+ * (the list position of each word) say where each really goes. With row
+ * numbers, the numbers read 1, 2, 3 ... down the paste, in clipboard order, and
+ * the second label is what carries the real order.
+ */
+
+/** The same two columns read row by row; `entry` gets a word's place in the clipboard and in the list, 1-based. */
+function twoColumnsClip(words: string[], entry: (clip: number, list: number, w: string) => string): string {
+  const half = words.length / 2;
+  let clip = 0;
+  return words
+    .slice(0, half)
+    .map((_, r) => [r, r + half].map((i) => entry(++clip, i + 1, words[i]!)).join("\t"))
+    .join("\n");
+}
+
+const cp = (base: number) => (l: number) => String.fromCodePoint(base + l - 1);
+/** Seventeen letters whose NFKD has no letter left in it: they vanish when a cleaner decomposes them. */
+const VANISHING = [
+  0x37a, 0xfc5e, 0xfc5f, 0xfc60, 0xfc61, 0xfc62, 0xfc63, 0xfe70, 0xfe72, 0xfe74, 0xfe76, 0xfe78, 0xfe7a, 0xfe7c,
+  0xfe7e, 0xff9e, 0xff9f,
+];
+const ASCII_SYMBOLS = "!\"#%&'*-./:?@";
+
+/** Labels, each a different string for each position 1..12 of the list. */
+const LABELS: [string, (l: number) => string][] = [
+  ["negative squared Latin letters", cp(0x1f170)],
+  ["regional indicators", cp(0x1f1e6)],
+  ["tally bars", (l) => "|".repeat(l)],
+  ["clock faces", cp(0x1f550)],
+  ["zodiac signs", cp(0x2648)],
+  ["Braille patterns", cp(0x2801)],
+  ["emoji faces", cp(0x1f600)],
+  ["circled Latin letters", cp(0x24b6)],
+  ["mathematical bold letters", cp(0x1d400)],
+  ["letters with no letter left once decomposed", (l) => String.fromCodePoint(VANISHING[l - 1]!)],
+  ["one fixed U+FF9E and a squared letter", (l) => `\uff9e${String.fromCodePoint(0x1f170 + l - 1)}`],
+  ["asterisks, counted", (l) => "*".repeat(l)],
+  ["hashes, counted", (l) => "#".repeat(l)],
+  ["full stops, counted", (l) => ".".repeat(l)],
+  ["hyphens, counted", (l) => "-".repeat(l)],
+  ["apostrophes, counted", (l) => "'".repeat(l)],
+  ["one ASCII symbol each", (l) => ASCII_SYMBOLS[l - 1]!],
+  ["bracket kinds", (l) => "([{<)]}>"[(l - 1) % 8]!.repeat(1 + ((l - 1) >> 3))],
+  ["zero-width non-joiners, counted", (l) => "\u200c".repeat(l)],
+  ["combining marks", cp(0x300)],
+  ["variation selectors", cp(0xfe00)],
+  ["tag characters", cp(0xe0020)],
+  ["soft hyphens, counted", (l) => "\u00ad".repeat(l)],
 ];
 
-test.describe("labels made of symbols are refused too", () => {
-  for (const [name, entry] of SYMBOL_LABEL_STYLES) {
-    test(`twelve words labelled with ${name}: nothing is placed and the grid does not say the phrase is valid`, async ({ page }) => {
+const POSITIONS: [string, (label: string, w: string) => string][] = [
+  ["standing between the words", (lab, w) => `${lab} ${w}`],
+  ["stuck to the front of the word", (lab, w) => `${lab}${w}`],
+  ["stuck to the back of the word", (lab, w) => `${w}${lab}`],
+  ["inside the word, after its first letter", (lab, w) => `${w[0]}${lab}${w.slice(1)}`],
+];
+
+const CANNOT_BE_TRUSTED = "so the order of its words cannot be trusted";
+
+test.describe("a label that differs from word to word is refused wherever it stands", () => {
+  // One test per family, and in it every position, with and without row
+  // numbers, pasted one after the other into the same grid: a refusal leaves
+  // the grid empty, so each paste starts from the same place, and each step
+  // names what it pasted.
+  for (const [family, label] of LABELS) {
+    test(`${family}: standing between the words, stuck to either end of them, or inside them`, async ({ page }) => {
       const { phrase, scrambled } = SWAP[12];
       expect(checksumHolds(scrambled), "premise: row by row is also a valid phrase").toBe(true);
-      await pasteInto(page, 1, twoColumnsWith(phrase, entry));
-      for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
-      await expect(status(page)).toContainText("Nothing was placed.");
-      await expect(status(page)).not.toContainText("Checksum matches");
+      for (const [where, place] of POSITIONS) {
+        for (const numbered of [false, true]) {
+          await test.step(`${where}${numbered ? ", with row numbers in clipboard order" : ""}`, async () => {
+            await pasteInto(
+              page,
+              1,
+              twoColumnsClip(phrase, (clip, list, w) => `${numbered ? `${clip}. ` : ""}${place(label(list), w)}`)
+            );
+            await expectRefused(page, CANNOT_BE_TRUSTED);
+          });
+        }
+      }
     });
   }
+
+  test("twenty-four words with row numbers and clock faces are refused too", async ({ page }) => {
+    const { phrase, scrambled } = SWAP[24];
+    expect(checksumHolds(scrambled), "premise: row by row is also a valid phrase").toBe(true);
+    await pasteInto(
+      page,
+      1,
+      twoColumnsClip(phrase, (clip, list, w) => `${clip}. ${String.fromCodePoint(0x1f550 + list - 1)} ${w}`)
+    );
+    await expectRefused(page, CANNOT_BE_TRUSTED);
+  });
+
+  test("the same row numbers with no second label are placed in the order the numbers give", async ({ page }) => {
+    // The control for the tests above: it is the label that makes them refuse,
+    // not the numbers being in clipboard order. Words numbered 1 to 12 down the
+    // paste go where those numbers say, and the checksum verdict is the grid's.
+    const { scrambled } = SWAP[12];
+    await pasteInto(page, 1, twoColumnsClip(SWAP[12].phrase, (clip, _list, w) => `${clip}. ${w}`));
+    await expectPlacedPhrase(page, scrambled);
+  });
+
+  for (const [name, text] of [
+    ["the same bullet inside every word", (w: string[]) => w.map((x) => `${x[0]}\u2022${x.slice(1)}`).join(" ")],
+    ["the same combining mark inside every word", (w: string[]) => w.map((x) => `${x[0]}\u0301${x.slice(1)}`).join(" ")],
+    ["a hyphen inside every word", (w: string[]) => w.map((x) => `${x.slice(0, 2)}-${x.slice(2)}`).join(" ")],
+    ["the same mark stuck to the end of every word", (w: string[]) => w.map((x) => `${x}\u0301`).join(" ")],
+    ["an accent on the first letter of every word", (w: string[]) => w.map((x) => `\u00e1${x.slice(1)}`).join(" ")],
+    ["a letter of another script before every word", (w: string[]) => w.map((x) => `\u0430${x}`).join(" ")],
+    ["an astral letter before every word", (w: string[]) => w.map((x) => `\u{1d41a}${x}`).join(" ")],
+    ["an astral letter after every word", (w: string[]) => w.map((x) => `${x}\u{1d41a}`).join(" ")],
+    ["a word whose first letter is an accented b, which would read as another word on the list", (w: string[]) => w.map((x, k) => (k === 5 ? "\u1e03rain" : x)).join(" ")],
+  ] as const) {
+    test(`${name} is refused: a word is only a to z, and what is stuck to its letters might be part of it`, async ({ page }) => {
+      await pasteInto(page, 1, text(TWELVE));
+      await expectRefused(page, "inside it or stuck to it");
+    });
+  }
+
+  test("one word with an accent among plain words is refused, not read as a shorter word", async ({ page }) => {
+    await pasteInto(page, 1, "abandon \u1e03rain able about");
+    await expectRefused(page, "(word 2) has a mark");
+  });
+});
+
+test.describe("an astral character is one character, not two halves", () => {
+  test("a digit right after an astral letter is not a number", async ({ page }) => {
+    // 1, 2, 3 ... after a mathematical bold letter: the character before the
+    // digit is a letter, and read as its low half alone it would not be.
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, twoColumnsWith(phrase, (n, w) => `\u{1d41a}${n} ${w}`));
+    await expectRefused(page, CANNOT_BE_TRUSTED);
+  });
+
+  test("the same astral letter standing between every pair is only a separator", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, phrase.join(" \u{1d41a} "));
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("words written entirely in mathematical bold are not a to z, so none is read and nothing is placed", async ({ page }) => {
+    const bold = (w: string) => [...w].map((c) => String.fromCodePoint(0x1d41a + c.charCodeAt(0) - 97)).join("");
+    await pasteInto(page, 1, TWELVE.map(bold).join(" "));
+    for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
+    await expect(status(page)).not.toContainText("Checksum matches");
+  });
+});
+
+test.describe("what stands before the first word and after the last is free, and nothing else is", () => {
+  const { phrase } = SWAP[12];
+  /** `phrase` with `gaps[i]` after word i (the last entry is the tail); `head` goes in front. */
+  const withGaps = (gaps: string[], head = "") => head + phrase.map((w, i) => w + (gaps[i] ?? "")).join("");
+  const same = (gap: string) => Array.from({ length: 11 }, () => gap);
+  const differing = (at: number, gap = " \u2022 ", others = " ") => same(others).map((g, i) => (i === at ? gap : g));
+
+  for (const [name, text] of [
+    ["a symbol before the first word and another after the last", withGaps([...same(" "), " \u{1f171}"], "\u{1f170} ")],
+    ["a heading in another script and a footer in another script", withGaps([...same(" "), "\n\u5927\u5207\u306b\u4fdd\u7ba1"], "\u0424\u0440\u0430\u0437\u0430:\n")],
+    ["an opening bracket and a closing bracket and full stop", withGaps([...same(" "), "]."], "[")],
+    ["a label stuck to the front of the first word", withGaps(same(" "), "\u{1f170}")],
+    ["a label stuck to the back of the last word", withGaps([...same(" "), "\u{1f171}"])],
+    ["a different mark before the first word, after the last, and glued to both", withGaps([...same(" "), "\u2020 \u2021"], "\u2605 \u2606")],
+  ] as const) {
+    test(`${name}: placed, and the checksum verdict is the right one`, async ({ page }) => {
+      await pasteInto(page, 1, text);
+      await expectPlacedPhrase(page, phrase);
+    });
+  }
+
+  for (const [name, gaps, where] of [
+    ["the first gap", differing(0), "after word 2"],
+    ["a gap in the middle", differing(5), "after word 6"],
+    ["the last gap, the one in front of the last word", differing(10), "after word 11"],
+    ["a label stuck to the back of the first word", differing(0, "\u{1f170} "), "after word 2"],
+    ["a label stuck to the front of the last word", differing(10, " \u{1f171}"), "after word 11"],
+    ["a label stuck to the front of the second word", differing(0, " \u{1f170}"), "after word 2"],
+    ["a bullet in front of all but the last word", [...same("\n\u2022 ").slice(0, 10), "\n"], "after word 11"],
+    ["exactly two kinds of mark, alternating", same(" ").map((_, i) => (i % 2 ? " \u2022 " : " \u2013 ")), "after word 2"],
+    ["two kinds of mark, one of them once", differing(7, " \u2013 ", " \u2022 "), "after word 8"],
+  ] as const) {
+    test(`${name} differing from the others is refused, and says where`, async ({ page }) => {
+      await pasteInto(page, 1, withGaps([...gaps, ""]));
+      await expectRefused(page, where);
+    });
+  }
+
+  test("bullets in front of every word but the first are placed", async ({ page }) => {
+    await pasteInto(page, 1, phrase.join("\n\u2022 "));
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("bullets in front of every word are placed", async ({ page }) => {
+    await pasteInto(page, 1, `\u2022 ${phrase.join("\n\u2022 ")}`);
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("how much whitespace, and which, stands between the words does not matter", async ({ page }) => {
+    // Padding a table to its column width, tabs, blank lines: a list is made
+    // of whitespace, and a width is not a label (a two-column table's padding
+    // follows the length of the word, not its place).
+    const spaces = [" ", "\t", "\n\n", "     ", "\u00a0\u00a0\u00a0", "\r\n", "\u3000", "  \t  ", "\u2003", "\n  ", "\u202f\u202f"];
+    await pasteInto(page, 1, phrase.map((w, i) => w + (spaces[i] ?? "")).join(""));
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("which separator, and how many, does not matter either", async ({ page }) => {
+    const seps = [",", ";;", ", ", "\u3001", ",,,", "\uff0c", " ,", "\u200b", ";", ",\n", "\uff1b"];
+    await pasteInto(page, 1, phrase.map((w, i) => w + (seps[i] ?? "")).join(""));
+    await expectPlacedPhrase(page, phrase);
+  });
+});
+
+test.describe("the same list written the usual ways is placed, with the right verdict", () => {
+  const { phrase } = SWAP[12];
+  const rows = phrase.map((w, k) => `${k + 1}. ${w}`);
+  const foot = {
+    Japanese: "\u5927\u5207\u306b\u4fdd\u7ba1\u3057\u3066\u304f\u3060\u3055\u3044",
+    Russian: "\u041d\u0435 \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0439\u0442\u0435",
+    Chinese: "\u8bf7\u59a5\u5584\u4fdd\u7ba1",
+  };
+  for (const [name, text] of [
+    ["curly-quoted words with a final full stop", phrase.map((w) => `\u201c${w}\u201d`).join(" ") + "."],
+    ["a curly-quoted comma list with a final full stop", phrase.map((w) => `\u201c${w}\u201d`).join(", ") + "."],
+    ["curly-quoted words, comma list, no stop", phrase.map((w) => `\u201c${w}\u201d`).join(", ")],
+    ["one pair of curly quotes round the phrase and a stop after them", `\u201c${phrase.join(" ")}\u201d.`],
+    ["an emoji at the very start and a different one at the very end", `\u{1f510} ${phrase.join(" ")} \u2705`],
+    ["an emoji glued to the first word and another glued to the last", `\u{1f510}${phrase.join(" ")}\u2705`],
+    ["a plain list followed by a Japanese footer", `${phrase.join(" ")}\n${foot.Japanese}`],
+    ["a plain list followed by a Russian footer", `${phrase.join("\n")}\n${foot.Russian}`],
+    ["a numbered list followed by a Japanese footer", `${rows.join("\n")}\n${foot.Japanese}`],
+    ["a numbered list followed by a Chinese footer", `${rows.join(" ")}\n${foot.Chinese}`],
+    ["a numbered list under a Russian heading and over a Chinese footer", `\u0424\u0440\u0430\u0437\u0430:\n${rows.join("\n")}\n${foot.Chinese}`],
+    ["keycap numbering", phrase.map((w, k) => `${k + 1}\ufe0f\u20e3 ${w}`).join("\n")],
+    ["keycap numbering in reverse order", phrase.map((w, k) => `${k + 1}\ufe0f\u20e3 ${w}`).reverse().join("\n")],
+    ["a label stuck to the back of every word, the same", phrase.map((w) => `${w}\u2022`).join(" ")],
+    ["a label stuck to the front of every word, the same", phrase.map((w) => `\u2022${w}`).join(" ")],
+    ["a label stuck to both ends of every word, the same", phrase.map((w) => `*${w}*`).join(" ")],
+    ["a table bar on both sides of every numbered word", phrase.map((w, k) => `| ${k + 1} | ${w} |`).join("\n")],
+    ["a markdown list with bold words", phrase.map((w, k) => `${k + 1}. **${w}**`).join("\n")],
+    ["the same stray digit stuck to every word", phrase.map((w) => `${w}7`).join(" ")],
+    ["a letter of another script, the same, between every pair", phrase.join(" \u0430 ")],
+  ] as const) {
+    test(`${name}`, async ({ page }) => {
+      await pasteInto(page, 1, text);
+      await expectPlacedPhrase(page, phrase);
+    });
+  }
+
+  test("a heading made of a to z words is words, as it always was", async ({ page }) => {
+    // No attempt is made to tell a heading in English from a word: "Recovery
+    // phrase" is two more words, and the grid shows them for what they are.
+    await pasteInto(page, 1, `Recovery phrase\n${phrase.join(" ")}`);
+    await expect(cell(page, 1)).toHaveValue("recovery");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
 });
 
 test.describe("numbering made of letters is refused too", () => {
@@ -508,33 +772,19 @@ test.describe("numbering made of letters is refused too", () => {
       const { phrase, scrambled } = SWAP[12];
       expect(checksumHolds(scrambled), "premise: row by row is also a valid phrase").toBe(true);
       await pasteInto(page, 1, twoColumnsWith(phrase, entry));
-      for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
-      await expect(status(page)).toContainText("Nothing was placed.");
-      await expect(status(page)).toContainText("letters this grid does not read");
-      await expect(status(page)).not.toContainText("Checksum matches");
+      await expectRefused(page, CANNOT_BE_TRUSTED);
     });
   }
 
-  test("the message counts the pieces and names none of them", async ({ page }) => {
-    // The first, 一、, is a header position and is let through; the other two
-    // are after the first word.
-    await pasteInto(page, 1, "一、abandon 二、ability 三、able");
-    await expect(status(page)).toContainText("The pasted text has 2 pieces written in letters this grid does not read");
-    expect(await status(page).innerText()).not.toMatch(/[\u4e00-\u9fff]/);
-  });
-
-  test("a letter label standing by itself counts as a piece", async ({ page }) => {
-    // One word and one label: two pieces. If a label that cleans to nothing
-    // were not counted, this would be "one word" and be left alone.
-    await pasteInto(page, 1, "abandon \u4e00");
-    await expect(cell(page, 1)).toHaveValue("");
-    await expect(status(page)).toContainText("Nothing was placed.");
+  test("a label in another script after the last word is a footer, and is not a label of any word", async ({ page }) => {
+    await pasteInto(page, 1, "abandon ability \u4e00");
+    await expectWords(page, ["abandon", "ability"]);
+    await expect(status(page)).not.toContainText("Nothing was placed.");
   });
 
   test("the same label after the first word is refused, a header before it is not", async ({ page }) => {
     await pasteInto(page, 1, "\u0424\u0440\u0430\u0437\u0430: abandon ability able \u0424\u0440\u0430\u0437\u0430: about above absent");
-    await expect(cell(page, 1)).toHaveValue("");
-    await expect(status(page)).toContainText("Nothing was placed.");
+    await expectRefused(page, "changes after word");
   });
 
   for (const [name, header] of [
@@ -546,15 +796,14 @@ test.describe("numbering made of letters is refused too", () => {
     test(`${name} before the words does not stop the phrase from being placed`, async ({ page }) => {
       const { phrase } = SWAP[12];
       await pasteInto(page, 1, `${header}\n${phrase.join(" ")}`);
-      await expectWords(page, phrase);
-      await expect(status(page)).toHaveText("Checksum matches \u2014 a valid 12-word phrase.");
+      await expectPlacedPhrase(page, phrase);
     });
   }
 
   test("a header before a numbered list does not stop it from being placed by its numbers", async ({ page }) => {
     const { phrase } = SWAP[12];
     await pasteInto(page, 1, `\u52a9\u8bb0\u8bcd\uff1a\n${phrase.map((w, k) => `${k + 1}. ${w}`).reverse().join("\n")}`);
-    await expectWords(page, phrase);
+    await expectPlacedPhrase(page, phrase);
   });
 
   test("row numbers in clipboard order with labels that carry the list order are refused", async ({ page }) => {
@@ -562,14 +811,12 @@ test.describe("numbering made of letters is refused too", () => {
     // words in clipboard order; the labels say where each word really goes.
     const { phrase, scrambled } = SWAP[12];
     expect(checksumHolds(scrambled), "premise: row by row is also a valid phrase").toBe(true);
-    const listIndex = (i: number) => (i >> 1) + 6 * (i & 1);
-    const entry = (i: number) => `${i + 1}. \u7b2c${CJK_NUMERALS[listIndex(i)]}\u4e2a ${scrambled[i]}`;
-    expect(scrambled[3]).toBe(phrase[listIndex(3)]);
-    const rows = [0, 1, 2, 3, 4, 5].map((r) => `${entry(2 * r)}\t${entry(2 * r + 1)}`);
-    await pasteInto(page, 1, rows.join("\n"));
-    for (let n = 1; n <= 12; n++) await expect(cell(page, n), `Word ${n}`).toHaveValue("");
-    await expect(status(page)).toContainText("Nothing was placed.");
-    await expect(status(page)).not.toContainText("Checksum matches");
+    await pasteInto(
+      page,
+      1,
+      twoColumnsClip(phrase, (clip, list, w) => `${clip}. \u7b2c${CJK_NUMERALS[list - 1]}\u4e2a ${w}`)
+    );
+    await expectRefused(page, CANNOT_BE_TRUSTED);
   });
 
   const SIX = ["abandon", "ability", "able", "about", "above", "absent"];
@@ -586,31 +833,40 @@ test.describe("numbering made of letters is refused too", () => {
     ["a list in brackets, one word per line", `[\n${SIX.map((w) => `  "${w}"`).join(",\n")}\n]`],
     ["words in parentheses, spaced", SIX.map((w) => `( ${w} )`).join(" ")],
     ["an identical emoji bullet", SIX.map((w) => `\u{1F600} ${w}`).join("\n")],
+    ["a right-to-left mark in front of every word", SIX.map((w) => `\u200f${w}`).join(" ")],
+    ["a word joiner after every word", SIX.map((w) => `${w}\u2060`).join(" ")],
   ] as const) {
     test(`ordinary punctuation is not refused: ${name}`, async ({ page }) => {
       await pasteInto(page, 1, text);
       await expectWords(page, SIX);
+      await expect(cell(page, 7)).toHaveValue("");
       await expect(status(page)).not.toContainText("Nothing was placed.");
     });
   }
 
-  test("pieces made of one more or fewer of the same mark are different symbols", async ({ page }) => {
+  test("pieces made of one more or fewer of the same mark are different", async ({ page }) => {
     await pasteInto(page, 1, "abandon [ ability [[ able [[[ about");
-    await expect(cell(page, 1)).toHaveValue("");
-    await expect(status(page)).toContainText("different symbols");
+    await expectRefused(page, "changes after word 2");
   });
 
   test("different symbols between the words are refused, they may be numbering", async ({ page }) => {
     await pasteInto(page, 1, "abandon | ability \u2014 able \u2022 about");
-    await expect(cell(page, 1)).toHaveValue("");
-    await expect(status(page)).toContainText("Nothing was placed.");
-    await expect(status(page)).toContainText("different symbols");
+    await expectRefused(page, "changes after word 2");
   });
 
-  test("accented letters are still read as the letters they are built on", async ({ page }) => {
-    await pasteInto(page, 1, "\u00e1bandon \u00e1bility");
-    await expectWords(page, ["abandon", "ability"]);
-    await expect(status(page)).not.toContainText("Nothing was placed.");
+  test("the message names positions and counts only, never a word, and is plain ASCII", async ({ page }) => {
+    await pasteInto(page, 1, "\u0424\u0440\u0430\u0437\u0430 abandon \u{1f170}ability \u{1f171}able about");
+    await expect(status(page)).toContainText("Nothing was placed.");
+    const shown = await status(page).innerText();
+    expect(shown).not.toMatch(/[^\x20-\x7e\u2014\u2026\u201c\u201d]/);
+    expect(shown).not.toMatch(/\b(abandon|ability|able|about)\b/);
+  });
+
+  test("accented letters are not read as the letters they are built on: the paste is refused", async ({ page }) => {
+    // The accent used to be stripped. Which accent, and on which word, is
+    // something that can differ from word to word, so no word with one is read.
+    await pasteInto(page, 1, "\u00e1bandon \u00e1bility able");
+    await expectRefused(page, "(word 1) has a mark");
   });
 
   test("a single piece in letters the grid does not read is left to the browser, as before", async ({ page }) => {
@@ -721,7 +977,7 @@ test.describe("a refusal is shown with the grid's usual verdict, not instead of 
   test("a refused paste leaves the flagged-word warning on screen", async ({ page }) => {
     await pasteInto(page, 1, "abandon abilityy able");
     await expect(status(page)).toContainText("Word 2");
-    await pasteInto(page, 1, "1- abandon 2- ability");
+    await pasteInto(page, 1, "1- abandon 2- ability 3- able");
     await expect(status(page)).toContainText("Nothing was placed.");
     await expect(status(page)).toContainText("Word 2");
   });
@@ -738,8 +994,8 @@ test.describe("a refusal is shown with the grid's usual verdict, not instead of 
   test("a refused paste does not hide a valid phrase's verdict either", async ({ page }) => {
     const { phrase } = SWAP[12];
     await pasteInto(page, 1, phrase.join(" "));
-    await expect(status(page)).toHaveText("Checksum matches — a valid 12-word phrase.");
-    await pasteInto(page, 1, "1- abandon 2- ability");
+    await expect(status(page)).toHaveText("Checksum matches \u2014 a valid 12-word phrase.");
+    await pasteInto(page, 1, "1- abandon 2- ability 3- able");
     await expect(status(page)).toContainText("Nothing was placed.");
     await expect(status(page)).toContainText("Checksum matches");
     await expectWords(page, phrase);
