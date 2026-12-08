@@ -75,6 +75,19 @@
   or Seed phrase seal is the only copy of the backup, and from the Tools tab
   it also stopped a seal that was still running. It now changes the input only
   when the form is not landing on Text.
+- **Switching the input after a Text or Seed phrase seal now asks first.**
+  Once the text and password are cleared, the backup in the output box is the
+  only copy. Pressing a different input choice, or the Back up a seed phrase or
+  Encrypt a file start, used to empty it with no warning. If that backup has not
+  had a download, a print or a save started from it, a question now says what
+  would be lost and that it may be the only copy. It opens on Keep the backup,
+  and Escape, a click outside and Close all keep it, with everything as it
+  was. Switch and lose it does what the switch did before. A download, a print
+  of the paper vault or a save counts, since the page cannot see more than
+  that it was started. Copying, the QR picture and the self-extracting page do
+  not count, so the question is still asked. With no backup on screen, or one
+  that was downloaded or printed, a switch is instant, as it is on Decrypt and
+  while a seal is running.
 - **A click on a seed phrase cell no longer picks a suggestion.** The list of
   suggested words was drawn over the cells below the one being typed in, so a
   click or tap meant for one of them chose a suggestion instead. The word you

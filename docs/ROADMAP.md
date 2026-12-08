@@ -1366,7 +1366,9 @@ the SHA-256 of the container's bytes, and the input type it was made with.
 - A wipe clears the backup, and so does the auto-lock, except that a lock
   sparing issued shares keeps the container they open, as it kept the output
   box for them before. An input switch on the Encrypt tab and a new encrypt
-  also clear it. An input switch on the Decrypt tab no longer does.
+  also clear it, and an input switch on the Decrypt tab no longer does. An
+  input switch on Encrypt that would discard a Text or Seed phrase backup on
+  screen asks first (S-06; owner decision, option B), see below.
 - Back on the Encrypt tab, the container returns to the output box and the
   form returns to the backup's input type, so the receipt does not read as
   "changed since".
@@ -1379,6 +1381,37 @@ the SHA-256 of the container's bytes, and the input type it was made with.
   pasted its own copy.
 - A verify of any other backup is still a green verify, and counts for
   nothing here.
+
+**The switch asks first when it would discard the only copy (S-06).** After a
+Text or Seed phrase seal the text and the password are cleared, so the
+container in the output box is the page's only copy. A press on a different
+input pill, or on the seed phrase or file door, on the Encrypt tab now opens a
+question when a backup is on screen and no export has been started from it.
+Keep the backup is where focus starts, and Escape, a click outside and Close
+keep it: nothing moves, and focus returns to the control that was pressed. Switch
+and lose it runs the same switch as before, with the same discards, and focus
+goes to the pill for the input switched to when the control that was pressed is
+gone (a door on the Workspace page is unmounted by the switch).
+
+- What counts as exported is the workflow's own ledger of exports started: a
+  download, a paper vault sent to print (from the receipt, the Recovery tab or
+  the shares dialog) and a streamed save. The page cannot see whether a file
+  was kept or a sheet printed, so a started export is as much as it knows.
+  Copying (the clipboard is overwritten a minute later), the QR picture, the
+  self-extracting page and a trip to the Decrypt tab do not count; the
+  question is asked after them. The ledger is per backup, so an export of one
+  container does not excuse the next.
+- No question when there is no backup text on screen. A File-mode backup was
+  written to a file as it was sealed. A seal that is still running has no
+  backup yet, because starting it cleared the last one; a different pill still
+  ends that seal, as it always did. On Decrypt a different pill still clears
+  the decrypted text with no question.
+- The same-pill guard stays on the pills, and so does the question: the
+  handler is also called straight after a mode change, when its closure holds
+  the previous mode's input type. Of its callers only the pills and the two
+  doors that change the input on the Encrypt tab can arrive with an unexported
+  backup on screen, and they ask. `openInheritance`, the Decrypt door and the
+  QR scan on Decrypt cannot, and go straight through.
 
 One more change was needed for this to hold: every run cleared the Encrypt
 side's header peek, so once the backup survived the tab change, a verify on
