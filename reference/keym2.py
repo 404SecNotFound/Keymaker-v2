@@ -6663,6 +6663,36 @@ def _selftest() -> int:
               f"the directory {_sub}" in _msg and "must be writable" in _msg
               and _s7_snapshot(_target) == _snap and _s7_ls(_sub) == _listing)
 
+        # The same failure for a file that does not exist yet. Nothing there
+        # can be "writable even when the directory is not", so the message must
+        # say that the directory could not be written and the new file was not
+        # created, and must not talk about replacing a file or about a
+        # temporary file.
+        _newfile = os.path.join(_sub, "does-not-exist-yet.dat")
+        for _errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            def _no_new_temp(p, flags, *a, _errno=_errno, **k):
+                if os.path.basename(str(p)).endswith(".tmp"):
+                    raise OSError(_errno, os.strerror(_errno))
+                return _real_open(p, flags, *a, **k)
+
+            os.open = _no_new_temp
+            _msg = ""
+            try:
+                with open_private(_newfile) as _fh:
+                    _fh.write(b"x")
+            except UsageError as _e:
+                _msg = str(_e)
+            finally:
+                os.open = _real_open
+            check(f"a new file in an unwritable directory "
+                  f"({errno.errorcode[_errno]}) is refused saying the directory "
+                  f"is not writable, the file was not created and nothing was "
+                  f"written",
+                  _msg == (f"cannot create {_newfile}: the directory {_sub} is "
+                           f"not writable ({os.strerror(_errno)}), so the new "
+                           f"file could not be created. Nothing was written.")
+                  and not os.path.lexists(_newfile) and _s7_ls(_sub) == _listing)
+
         with open_private(_target) as _fh:
             _fh.write(b"complete new bytes")
         check("a write that completes replaces the target with exactly the new bytes",
@@ -8059,7 +8089,6 @@ class _AtomicPrivateWriter:
         # nothing to unlink and nothing to warn about.
         self._tmp_ref: Optional[str] = None
         self._tmp_display = ""
-        self.stranded: Optional[str] = None
 
     def __enter__(self):
         try:
@@ -8196,7 +8225,6 @@ class _AtomicPrivateWriter:
             self._strand(e)
 
     def _strand(self, e: OSError) -> None:
-        self.stranded = self._tmp_display
         try:
             print(
                 f"warning: could not remove the temporary file "
@@ -8228,6 +8256,14 @@ class _AtomicPrivateWriter:
 
 def _cannot_create_message(path: str, directory: str, e: OSError) -> str:
     if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+        if not os.path.lexists(path):
+            # A new file: there is no existing file whose permissions could be
+            # the problem, so say plainly that the directory is.
+            return (
+                f"cannot create {path}: the directory {directory} is not "
+                f"writable ({e.strerror}), so the new file could not be "
+                f"created. Nothing was written."
+            )
         return (
             f"cannot write {path}: {e.strerror} in the directory {directory}. "
             f"Output is written to a temporary file there and then moved into "

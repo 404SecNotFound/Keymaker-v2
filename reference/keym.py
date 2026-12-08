@@ -1144,6 +1144,34 @@ def _output_safety_selftest() -> int:
               f"the directory {sub}" in msg and "must be writable" in msg
               and snapshot(target) == snap and ls(sub) == listing)
 
+        # The same failure for a file that does not exist yet: the message must
+        # say the directory is not writable and the new file was not created,
+        # and must not talk about replacing a file or a temporary file.
+        newfile = os.path.join(sub, "does-not-exist-yet.dat")
+        for err in (errno.EACCES, errno.EPERM, errno.EROFS):
+            def no_new_temp(p, flags, *a, err=err, **k):
+                if os.path.basename(str(p)).endswith(".tmp"):
+                    raise OSError(err, os.strerror(err))
+                return real_open(p, flags, *a, **k)
+
+            os.open = no_new_temp
+            msg = ""
+            try:
+                with _open_private(newfile) as fh:
+                    fh.write(b"x")
+            except KeymError as exc:
+                msg = str(exc)
+            finally:
+                os.open = real_open
+            check(f"a new file in an unwritable directory "
+                  f"({errno.errorcode[err]}) is refused saying the directory "
+                  f"is not writable, the file was not created and nothing was "
+                  f"written",
+                  msg == (f"cannot create {newfile}: the directory {sub} is "
+                          f"not writable ({os.strerror(err)}), so the new "
+                          f"file could not be created. Nothing was written.")
+                  and not os.path.lexists(newfile) and ls(sub) == listing)
+
         with _open_private(target) as fh:
             fh.write(b"complete new bytes")
         check("a write that completes replaces the target with exactly the new bytes",
@@ -1998,7 +2026,6 @@ class _AtomicPrivateWriter:
         # nothing to unlink and nothing to warn about.
         self._tmp_ref: Optional[str] = None
         self._tmp_display = ""
-        self.stranded: Optional[str] = None
 
     def __enter__(self):
         try:
@@ -2135,7 +2162,6 @@ class _AtomicPrivateWriter:
             self._strand(e)
 
     def _strand(self, e: OSError) -> None:
-        self.stranded = self._tmp_display
         try:
             print(
                 f"warning: could not remove the temporary file "
@@ -2167,6 +2193,14 @@ class _AtomicPrivateWriter:
 
 def _cannot_create_message(path: str, directory: str, e: OSError) -> str:
     if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+        if not os.path.lexists(path):
+            # A new file: there is no existing file whose permissions could be
+            # the problem, so say plainly that the directory is.
+            return (
+                f"cannot create {path}: the directory {directory} is not "
+                f"writable ({e.strerror}), so the new file could not be "
+                f"created. Nothing was written."
+            )
         return (
             f"cannot write {path}: {e.strerror} in the directory {directory}. "
             f"Output is written to a temporary file there and then moved into "

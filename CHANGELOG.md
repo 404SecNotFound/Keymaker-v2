@@ -125,6 +125,16 @@
   its reason, never written in place. A device such as `/dev/null` is no longer
   given mode 0600 when the script is run as root, and a write error in
   `keym.py` prints `error:` instead of a traceback.
+  Some messages for an `--out` that cannot be written say more than the
+  `cannot write <path>: <reason>` both scripts printed before. A new file in a
+  directory that is not writable, or on a read-only filesystem, says that the
+  directory is not writable, that the new file could not be created and that
+  nothing was written. An existing file in a directory that is not writable,
+  which used to be written in place, is now refused with a message saying the
+  output goes through a temporary file there, so the directory must be writable
+  even when the file is. A file that cannot be opened for writing names the
+  write permission it needs on the file and the search permission it needs on
+  the directory.
 
 ### Changed
 - **The file box says which limit applies in this browser.** It reads "1 GB
