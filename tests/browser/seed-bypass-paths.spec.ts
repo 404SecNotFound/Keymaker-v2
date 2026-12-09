@@ -356,12 +356,13 @@ test.describe("text that reaches a cell with no paste event", () => {
     await expect(status(page)).toHaveText("Checksum matches — a valid 12-word phrase.");
   });
 
-  test("a numbered paste over cells that hold other words is refused by input as it is by paste", async ({ page }) => {
+  test("a numbered list over cells that hold other words is placed in its own cells by input, as by paste", async ({ page }) => {
     await cell(page, 12).fill("abandon");
     await inputEvent(page, 1, twoColumnsWith(phrase.slice(0, 6), (n, w) => `${n}. ${w}`).replace(/\t/g, " "));
-    await expect(status(page)).toContainText("Nothing was placed.");
-    await expect(status(page)).toContainText("Clear the grid first");
-    expect((await cellValues(page)).slice(0, 11)).toEqual(Array(11).fill(""));
+    expect((await cellValues(page)).slice(0, 6)).toEqual(phrase.slice(0, 6));
+    expect(await cell(page, 12).inputValue()).toBe("abandon");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await expect(status(page)).not.toContainText("Clear the grid first");
   });
 
   test("a refusal by input is taken down by the next good input even when the cells do not change", async ({ page }) => {
@@ -400,6 +401,124 @@ test.describe("text that reaches a cell with no paste event", () => {
     await cell(page, 1).fill("abandon");
     await inputEvent(page, 1, "12 ");
     await expect(cell(page, 1)).toHaveValue("");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+});
+
+/**
+ * A numbered paste of one or two words does not replace a different word (see
+ * `SHORT_RUN` in the grid). A drop, or an input event, carrying the same text
+ * is the same text: it gets the same answer, word for word, and a refusal
+ * leaves the grid and the cell exactly as they were.
+ */
+test.describe("a numbered one or two words by drop or input do not replace a different word, as by paste", () => {
+  const word7 = phrase[6]!;
+  const other = word7 === "absent" ? "absorb" : "absent";
+  const heldOne = (n: number) =>
+    `Nothing was placed. Word ${n} already has something different in it, and this paste would replace it. Clear that box first, or type the word in the box.`;
+  const heldTwo = (a: number, b: number) =>
+    `Nothing was placed. Words ${a} and ${b} already have something different in them, and this paste would replace them. Clear those boxes first, or type the words in the boxes.`;
+
+  test.beforeEach(async ({ page }) => {
+    await enterSeedMode(page);
+  });
+
+  /** The whole phrase, put in by an input event with no numbering: one cell after another from cell 1. */
+  async function fillPhrase(page: Page) {
+    await inputEvent(page, 1, phrase.join(" "));
+    expect(await cellValues(page)).toEqual(phrase);
+  }
+
+  /**
+   * A browser inserts a dropped text into what the cell already holds, so the
+   * drop that is exactly "7. word" is one onto an empty cell. The grid is
+   * otherwise full: the numbers name cell 7, wherever the text lands.
+   */
+  async function fillPhraseExcept(page: Page, empty: number) {
+    await fillPhrase(page);
+    await cell(page, empty).fill("");
+    return phrase.map((w, k) => (k === empty - 1 ? "" : w));
+  }
+
+  for (const target of [3, 7 + 5] as const) {
+    test(`a dropped "7. word" over a filled cell 7 is refused, and the grid and the status say what a paste says (dropped on empty cell ${target})`, async ({ page }) => {
+      const expected = await fillPhraseExcept(page, target);
+      await dragTextInto(page, target, `7. ${other}`);
+      expect(await cellValues(page)).toEqual(expected);
+      await expect(status(page)).toContainText(heldOne(7));
+      await expect(status(page)).toHaveAttribute("data-tone", "danger");
+      await expect(status(page)).not.toContainText("Clear the grid first");
+    });
+  }
+
+  test("a drop onto a filled cell is inserted into the word it holds, and that mix is refused with nothing changed", async ({ page }) => {
+    await fillPhrase(page);
+    await dragTextInto(page, 7, `7. ${other}`);
+    expect(await cellValues(page)).toEqual(phrase);
+    await expect(status(page)).toContainText("Nothing was placed.");
+  });
+
+  test("an input event with the same text is refused, and so is a paste, with the same words", async ({ page }) => {
+    await fillPhrase(page);
+    await inputEvent(page, 7, `7. ${other}`);
+    await expect(status(page)).toContainText(heldOne(7));
+    const byInput = await status(page).innerText();
+    await cell(page, 7).fill(word7);
+    await page.evaluate((t) => navigator.clipboard.writeText(t), `7. ${other}`);
+    await cell(page, 7).click();
+    await page.keyboard.press("ControlOrMeta+V");
+    await expect(status(page)).toContainText(heldOne(7));
+    expect(await status(page).innerText()).toBe(byInput);
+    expect(await cellValues(page)).toEqual(phrase);
+  });
+
+  test("over a part-filled grid only the cell held by a different word matters", async ({ page }) => {
+    await cell(page, 7).fill("zoo");
+    await inputEvent(page, 1, `7. ${other}`);
+    expect(await cellValues(page)).toEqual(["", "", "", "", "", "", "zoo", "", "", "", "", ""]);
+    await expect(status(page)).toContainText(heldOne(7));
+  });
+
+  test("two words, one of which would replace a different word, place neither, and the message names the cells", async ({ page }) => {
+    await cell(page, 7).fill("zoo");
+    await cell(page, 8).fill("zone");
+    await dragTextInto(page, 1, `7. ${other} 8. ability`);
+    expect(await cellValues(page)).toEqual(["", "", "", "", "", "", "zoo", "zone", "", "", "", ""]);
+    await expect(status(page)).toContainText(heldTwo(7, 8));
+    await cell(page, 8).fill("");
+    await inputEvent(page, 1, `7. ${other} 8. ability`);
+    expect(await cellValues(page)).toEqual(["", "", "", "", "", "", "zoo", "", "", "", "", ""]);
+    await expect(status(page)).toContainText(heldOne(7));
+  });
+
+  test("an empty cell, and a word the cell already holds, are still filled and left, with nothing said", async ({ page }) => {
+    await fillPhrase(page);
+    await cell(page, 7).fill("");
+    await dragTextInto(page, 7, `7. ${other}`);
+    expect(await cellValues(page)).toEqual(phrase.map((w, k) => (k === 6 ? other : w)));
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await inputEvent(page, 2, `7. ${other}`);
+    expect(await cellValues(page)).toEqual(phrase.map((w, k) => (k === 6 ? other : w)));
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("three or more numbered words are a list, and go where their numbers say, over whatever is there", async ({ page }) => {
+    const expected = await fillPhraseExcept(page, 1);
+    await dragTextInto(page, 1, `7. ${other} 8. ability 9. able`);
+    expect(await cellValues(page)).toEqual(
+      expected.map((w, k) => (k === 6 ? other : k === 7 ? "ability" : k === 8 ? "able" : w))
+    );
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("clearing the box first, as the message says, lets the same drop through", async ({ page }) => {
+    const expected = await fillPhraseExcept(page, 3);
+    await dragTextInto(page, 3, `7. ${other}`);
+    await expect(status(page)).toContainText(heldOne(7));
+    await cell(page, 7).fill("");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await dragTextInto(page, 3, `7. ${other}`);
+    expect(await cellValues(page)).toEqual(expected.map((w, k) => (k === 6 ? other : w)));
     await expect(status(page)).not.toContainText("Nothing was placed.");
   });
 });

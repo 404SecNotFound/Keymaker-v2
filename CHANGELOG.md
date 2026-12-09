@@ -49,11 +49,13 @@
   that states its order goes in that order. One whose order cannot be told is
   refused with nothing placed: pressing Seed phrase stays on Text, leaves the
   text as it was and says why under the box, and in a cell the grid is left as
-  it was and the status line gives the same reason. Words with no numbering go
-  in as before. From the Text box, text that is not the size of a phrase (fewer
-  than 12 words or more than 24, such as a note with digits and punctuation)
-  still goes into the grid cleaned and comes back as typed, as the fix above
-  describes.
+  it was and the status line gives the same reason. A numbered one or two words
+  that reach a cell without a paste are held to the rule a paste of them is: if
+  they would replace a different word, nothing is placed and the status line
+  names the box. Words with no numbering go in as before. From the Text box,
+  text that is not the size of a phrase (fewer than 12 words or more than 24,
+  such as a note with digits and punctuation) still goes into the grid cleaned
+  and comes back as typed, as the fix above describes.
 - **A seed phrase the grid refuses no longer costs the backup on screen.** The
   refusal above was handled as a switch that had happened: pressing Seed phrase,
   or the Seed phrase door, over a list the grid would not place still ended a
@@ -109,12 +111,14 @@
   had a download, a print or a save started from it, a question now says what
   would be lost and that it may be the only copy. It opens on Keep the backup,
   and Escape, a click outside and Close all keep it, with everything as it
-  was. Switch and lose it does what the switch did before. A download, a print
-  of the paper vault or a save counts, since the page cannot see more than
-  that it was started. Copying, the QR picture and the self-extracting page do
-  not count, so the question is still asked. With no backup on screen, or one
-  that was downloaded or printed, a switch is instant, as it is on Decrypt and
-  while a seal is running.
+  was. Switch and lose it does what the switch did before. A .keym download, a
+  print of the paper vault or a save counts, since the page cannot see more
+  than that it was started. Copying, the QR picture and the self-extracting
+  page do not count, so the question is still asked, and it says so: it reads
+  "This backup has not been downloaded as a .keym file or printed from this
+  page", not that nothing was downloaded. With no backup on screen, or one that
+  was downloaded as a .keym file or printed as a paper vault, a switch is
+  instant, as it is on Decrypt and while a seal is running.
 - **A click on a seed phrase cell no longer picks a suggestion.** The list of
   suggested words was drawn over the cells below the one being typed in, so a
   click or tap meant for one of them chose a suggestion instead. The word you
@@ -127,6 +131,30 @@
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
+- **A numbered list pasted into the seed grid goes where its numbers say.**
+  A list copied row by row from two columns used to fill the cells in the wrong
+  order, and a scrambled phrase can still pass the checksum. A paste whose
+  words all carry numbers in one run is placed by those numbers, whatever order
+  it came in and whichever cell it was pasted into. A paste whose order cannot
+  be told (a number missing, repeated or out of range, a label that changes from
+  word to word, a mark or letter other than a to z inside a word) places nothing
+  and says why in the status line, beside the usual verdict. A numbered paste
+  writes only the cells its numbers name and leaves the others as they are, so
+  the two halves of a backup card can be pasted one after the other, and a run
+  past the end of the grid, such as 13 to 24, makes it longer. One exception,
+  for a numbered paste of one or two words, such as a single word copied with
+  its number to fix a cell: it fills an empty cell, and may repeat the word a
+  cell already holds, but if it would replace a different word nothing is
+  placed (not even the other word of a pair), and the status line names the
+  box and says to clear it first or type the word in it. Three or more numbered
+  words still replace what their own cells hold. The status line says "N of M
+  words entered" until every cell is filled, and the checksum is judged only
+  then.
+- **A paste of words the seed grid cannot read now says so.** Words written in
+  bold or fullwidth letters, or in another script, and separated by spaces,
+  were dropped without a word. The status line now says nothing was placed,
+  that none of the pasted text is made of the letters a to z, and asks for the
+  words again in plain letters. What the grid accepts is unchanged.
 - **A device that cannot supply the memory a backup needs no longer says the
   password is wrong.** A backup may ask for up to 256 MiB to check a password.
   On a phone or in a tab that cannot allocate that much, Keymaker used to give

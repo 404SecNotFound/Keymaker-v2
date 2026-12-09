@@ -2,9 +2,9 @@
 
 /**
  * S-06. The question asked before an input switch on the Encrypt tab throws
- * away a backup that has not been downloaded or printed. After a Text or Seed
- * phrase seal the text and the password are gone, so that backup is the only
- * copy there is.
+ * away a backup that has not been downloaded as a .keym file or printed. After
+ * a Text or Seed phrase seal the text and the password are gone, so that backup
+ * is the only copy there is.
  *
  * Keeping is the default in every way it can be chosen: the focus starts on
  * it, and Escape, a click outside and the corner X all keep. Only the one
@@ -81,7 +81,7 @@ export function InputSwitchDialog() {
             Switch and lose this backup?
           </DialogTitle>
           <DialogDescription>
-            This backup has not been downloaded or printed from this page. Switching to{" "}
+            This backup has not been downloaded as a .keym file or printed from this page. Switching to{" "}
             {inputSwitchAsk?.label ?? labelRef.current ?? "another input"} clears it from the page. The text and
             the password were cleared when it was sealed, so it may be the only copy. It
             cannot be brought back.
