@@ -47,24 +47,27 @@
   one on the page, and from the Text box the text was rewritten to it and that
   was sealed. Both routes now read the text the way a paste is read. A list
   that states its order goes in that order. One whose order cannot be told is
-  refused with nothing placed: pressing Seed phrase stays on Text, leaves the
-  text as it was and says why under the box, and in a cell the grid is left as
-  it was and the status line gives the same reason. A numbered one or two words
-  that reach a cell without a paste are held to the rule a paste of them is: if
-  they would replace a different word, nothing is placed and the status line
-  names the box. Words with no numbering go in as before. From the Text box,
-  text that is not the size of a phrase (fewer than 12 words or more than 24,
-  such as a note with digits and punctuation) still goes into the grid cleaned
-  and comes back as typed, as the fix above describes.
-- **A seed phrase the grid refuses no longer costs the backup on screen.** The
-  refusal above was handled as a switch that had happened: pressing Seed phrase,
-  or the Seed phrase door, over a list the grid would not place still ended a
-  seal in progress and cleared the receipt and the backup just made, then left
-  you on the Text box you were already on. And when that backup had not been
-  downloaded or printed, you were first asked whether to lose it, and "Switch and
-  lose it" lost it for a switch that never happened. A refused switch now changes nothing but the notice under the
-  box: no question, no backup or seal touched, and no recovery shares turned on
-  by the door.
+  refused with nothing placed. From the Text box, pressing Seed phrase (or the
+  Seed phrase door) stays on Text, leaves the text as it was and says why under
+  the box; nothing else moves, so a seal in progress and a backup on screen are
+  left alone, no question about losing the backup is asked, and the door does
+  not turn on recovery shares. In a cell the grid is left as it was and the
+  status line gives the same reason.
+  Text that is inserted into a cell is told from text that is typed: a drop, an
+  autofill or a clipboard chip is read as a paste of the same text would be
+  (numbers with no space after them such as "7.absent", words joined by commas,
+  and text with no a to z letters included), and a numbered one or two words
+  that would replace a different word are held to the rule a paste of them is
+  (nothing is placed and the status line names the box). Typing, Backspace, a
+  word followed by a space, and a spell-checker replacing one word are as they
+  were. Words with no numbering go in the order they stand, as before; a comma
+  with no space after it now separates two words, as it does in a paste, where
+  it used to glue them into one. From the Text box, a text that is
+  not the size of a phrase (fewer than 12 words or more than 24, such as a note
+  with digits and punctuation) still goes into the grid cleaned and comes back
+  as typed when the grid is left unedited. A notice about the text is taken
+  down by whatever changes or empties it: a seal, a wipe, the lock, a change of
+  tab, an edit, or a switch that is made.
 - **"Check this printout" no longer calls the strips of a backup whose strips
   need the password too a different backup.** A backup made with "The strips
   need the password too" has recovery strips like any other, but the check

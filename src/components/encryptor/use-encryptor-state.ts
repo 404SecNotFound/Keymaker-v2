@@ -1877,8 +1877,9 @@ export function useEncryptorState() {
       setRehearsal((r) => (r.kind === "running" ? { kind: "idle" } : r));
       setWipeAck(false);
       // The notice under the Text box, set with the switch so that from File
-      // mode it is there when the box appears.
-      if (seedRefused !== null) setTextInputRejected(seedRefused);
+      // mode it is there when the box appears. A switch that was made takes
+      // down any earlier one: it was about the text as it stood before.
+      setTextInputRejected(seedRefused);
       return seedRefused === null;
   }, [textSecret, preSeedText, inputType, seedMode, setPending]);
 
@@ -3077,6 +3078,8 @@ export function useEncryptorState() {
             setReceipt(receiptOf("text", "keym2: container, on screen", true, resultBuffer.byteLength));
             dispatchWorkflow({ type: "sealed", job: opId, settings: sealedWith });
             setTextSecret('');
+            // A notice that says the text is unchanged is not true of an empty box.
+            setTextInputRejected(null);
             // The grid's cells hold the same plaintext; sealed means gone.
             setSeedWords((w) => w.map(() => ""));
             setPreSeedText(null);

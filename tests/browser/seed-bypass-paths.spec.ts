@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { visible, useTextMode } from "./helpers";
+import { visible, useTextMode, STRONG_PASSWORD } from "./helpers";
 import { checksumHolds, findSwappable, rowByRow } from "./seed-synthetic";
 
 /**
@@ -397,11 +397,11 @@ test.describe("text that reaches a cell with no paste event", () => {
     await expect(status(page)).not.toContainText("Nothing was placed.");
   });
 
-  test("a number with no letters, and a space, is cleaned to nothing, as before", async ({ page }) => {
+  test("a number with no letters, and a space, is refused as a paste of it is, and the cell is left as it was", async ({ page }) => {
     await cell(page, 1).fill("abandon");
     await inputEvent(page, 1, "12 ");
-    await expect(cell(page, 1)).toHaveValue("");
-    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await expect(cell(page, 1)).toHaveValue("abandon");
+    await expect(status(page)).toContainText("Nothing was placed. Number 12 has no word after it.");
   });
 });
 
@@ -520,5 +520,333 @@ test.describe("a numbered one or two words by drop or input do not replace a dif
     await dragTextInto(page, 3, `7. ${other}`);
     expect(await cellValues(page)).toEqual(expected.map((w, k) => (k === 6 ? other : w)));
     await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// A notice about the text goes when the text does.
+// ---------------------------------------------------------------------------
+
+test.describe("the refusal notice under the Text box does not outlive the text it is about", () => {
+  const NOTICE = "The Seed phrase grid was not opened";
+  const passwordBox = (page: Page) => visible(page.getByPlaceholder("Enter a strong password"));
+
+  async function refused(page: Page) {
+    await useTextMode(page);
+    await textBox(page).fill(UNREAD_LINES);
+    await seedPill(page).click();
+    await expect(textNotice(page)).toContainText(NOTICE);
+  }
+
+  test("sealing the text empties the box and takes the notice with it", async ({ page }) => {
+    await refused(page);
+    await passwordBox(page).fill(STRONG_PASSWORD);
+    await visible(page.getByRole("button", { name: /^Encrypt Text$/i })).click();
+    await page.waitForFunction(
+      () => ((document.querySelector("#output-text") as HTMLTextAreaElement | null)?.value ?? "").startsWith("keym2:"),
+      null,
+      { timeout: 90_000 }
+    );
+    await expect(textBox(page)).toHaveValue("");
+    await expect(textNotice(page)).toHaveCount(0);
+  });
+
+  test("wiping empties the box and takes the notice with it", async ({ page }) => {
+    await refused(page);
+    await visible(page.getByRole("button", { name: /Wipe now/ })).click();
+    await expect(textBox(page)).toHaveValue("");
+    await expect(textNotice(page)).toHaveCount(0);
+  });
+
+  test("the idle lock empties the box and takes the notice with it", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/");
+    await refused(page);
+    await page.clock.runFor("04:40");
+    await page.clock.runFor("00:50");
+    await expect(textBox(page)).toHaveValue("");
+    await expect(textNotice(page)).toHaveCount(0);
+  });
+
+  test("a change of tab resets the form, and the notice goes", async ({ page }) => {
+    await refused(page);
+    await visible(page.getByRole("tab", { name: "Decrypt", exact: true })).click();
+    await visible(page.getByRole("tab", { name: "Encrypt", exact: true })).click();
+    await useTextMode(page);
+    await expect(textBox(page)).toHaveValue("");
+    await expect(textNotice(page)).toHaveCount(0);
+  });
+
+  test("editing the text takes the notice down", async ({ page }) => {
+    await refused(page);
+    await textBox(page).press("End");
+    await page.keyboard.type(" x");
+    await expect(textNotice(page)).toHaveCount(0);
+  });
+
+  test("a switch that is made takes an earlier notice down: Text, File, Text", async ({ page }) => {
+    await refused(page);
+    await visible(page.getByRole("button", { name: "File", exact: true })).click();
+    await textPill(page).click();
+    await expect(textBox(page)).toHaveValue(UNREAD_LINES);
+    await expect(textNotice(page)).toHaveCount(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A. Which words the Text box gives the cells.
+// ---------------------------------------------------------------------------
+
+test.describe("the words the Text box gives the cells are the words that were read", () => {
+  async function opens(page: Page, text: string) {
+    await useTextMode(page);
+    await textBox(page).fill(text);
+    await seedPill(page).click();
+    await waitForList(page);
+  }
+
+  test("plain words joined by commas with no spaces are told apart, not glued into one cell", async ({ page }) => {
+    await opens(page, phrase.join(","));
+    expect(await cellValues(page)).toEqual(phrase);
+    await expect(textNotice(page)).toHaveCount(0);
+  });
+
+  test("a heading in fullwidth letters before a numbered text is not a word of it", async ({ page }) => {
+    // A number on the first word, and one that names the position its word is
+    // already in: the paste reader refuses the mix, and the text is placed in
+    // the order it stands, which is the order the labels state.
+    const text = `ｗａｌｌ 1. ${phrase.map((w, k) => (k === 8 ? `9. ${w}` : w)).join(" ")}`;
+    await opens(page, text);
+    expect(await cellValues(page)).toEqual(phrase);
+    await expect(status(page)).toHaveText("Checksum matches — a valid 12-word phrase.");
+  });
+
+  test("a heading in fullwidth letters and two words joined by a comma, under a numbered first word", async ({ page }) => {
+    const text = `ｗａｌｌ 1. ${phrase[0]},${phrase.slice(1).join(" ")}`;
+    await opens(page, text);
+    expect(await cellValues(page)).toEqual(phrase);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// C. Inserted text and typed text.
+// ---------------------------------------------------------------------------
+
+/** An `input` event as a keyboard or a spell-checker sends it: with the inputType it came with. */
+async function typedInput(
+  page: Page,
+  n: number,
+  value: string,
+  inputType: string,
+  data: string | null,
+  isComposing = false
+) {
+  await cell(page, n).evaluate(
+    (el, [v, t, d, c]) => {
+      const input = el as HTMLInputElement;
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(input, v);
+      input.dispatchEvent(
+        new InputEvent("input", { bubbles: true, inputType: t as string, data: d as string | null, isComposing: c as boolean })
+      );
+    },
+    [value, inputType, data, isComposing] as const
+  );
+}
+
+async function pasteInto(page: Page, n: number, text: string) {
+  await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+  await cell(page, n).click();
+  await page.keyboard.press("ControlOrMeta+V");
+}
+
+test.describe("a numbered word with no whitespace gets the reader on every route in", () => {
+  const word7 = phrase[6]!;
+  const other = word7 === "absent" ? "absorb" : "absent";
+  const heldOne = `Nothing was placed. Word 7 already has something different in it, and this paste would replace it. Clear that box first, or type the word in the box.`;
+
+  test.beforeEach(async ({ page }) => {
+    await enterSeedMode(page);
+  });
+
+  async function fillAllButCell3(page: Page) {
+    await inputEvent(page, 1, phrase.join(" "));
+    await cell(page, 3).fill("");
+    return phrase.map((w, k) => (k === 2 ? "" : w));
+  }
+
+  for (const route of ["drop", "input event", "keyboard insertion"] as const) {
+    test(`"7.word" by ${route} over a different word in cell 7 is refused, as a paste of it is`, async ({ page }) => {
+      const expected = await fillAllButCell3(page);
+      const text = `7.${other}`;
+      if (route === "drop") await dragTextInto(page, 3, text);
+      else if (route === "input event") await inputEvent(page, 3, text);
+      else {
+        await cell(page, 3).click();
+        await page.keyboard.insertText(text);
+      }
+      expect(await cellValues(page)).toEqual(expected);
+      await expect(status(page)).toContainText(heldOne);
+      const said = await status(page).innerText();
+      await pasteInto(page, 3, text);
+      expect(await cellValues(page)).toEqual(expected);
+      expect(await status(page).innerText()).toBe(said);
+    });
+  }
+
+  test("a replacement that carries a numbered word is read as a paste of it", async ({ page }) => {
+    const expected = await fillAllButCell3(page);
+    await typedInput(page, 3, `7.${other}`, "insertReplacementText", `7.${other}`);
+    expect(await cellValues(page)).toEqual(expected);
+    await expect(status(page)).toContainText(heldOne);
+  });
+
+  test('"5.word" dropped on an empty grid goes to cell 5, as a paste of it does', async ({ page }) => {
+    await dragTextInto(page, 1, "5.zoo");
+    const byDrop = await cellValues(page);
+    expect(byDrop[4]).toBe("zoo");
+    expect(byDrop.filter(Boolean)).toEqual(["zoo"]);
+    await cell(page, 5).fill("");
+    await pasteInto(page, 1, "5.zoo");
+    expect(await cellValues(page)).toEqual(byDrop);
+  });
+
+  test('"1.abandon2.ability" by input goes to cells 1 and 2', async ({ page }) => {
+    await inputEvent(page, 6, "1.abandon2.ability");
+    expect((await cellValues(page)).slice(0, 3)).toEqual(["abandon", "ability", ""]);
+  });
+
+  test("words joined by commas with no spaces, by input, are told apart as a paste of them is", async ({ page }) => {
+    await inputEvent(page, 2, "carpet,x,ability");
+    expect((await cellValues(page)).slice(0, 5)).toEqual(["", "carpet", "x", "ability", ""]);
+  });
+});
+
+test.describe("what is typed is not read as a paste", () => {
+  test.beforeEach(async ({ page }) => {
+    await enterSeedMode(page);
+  });
+
+  test("typing a numbered word a character at a time cleans the digits away, as it always did", async ({ page }) => {
+    await cell(page, 3).click();
+    await page.keyboard.type("7.abs");
+    await expect(cell(page, 3)).toHaveValue("abs");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await cell(page, 4).click();
+    await page.keyboard.type("12");
+    await expect(cell(page, 4)).toHaveValue("");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("typing over a full grid, digits included, is never refused for replacing a different word", async ({ page }) => {
+    await inputEvent(page, 1, phrase.join(" "));
+    await cell(page, 7).click();
+    await cell(page, 7).selectText();
+    await page.keyboard.type("7.absent");
+    await expect(cell(page, 7)).toHaveValue("absent");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("Backspace shortens the word, a digit among the letters stays out, and Space completes", async ({ page }) => {
+    await cell(page, 1).click();
+    await page.keyboard.type("abanx");
+    await expect(cell(page, 1)).toHaveValue("abanx");
+    await page.keyboard.press("Backspace");
+    await expect(cell(page, 1)).toHaveValue("aban");
+    await page.keyboard.type("5");
+    await expect(cell(page, 1)).toHaveValue("aban");
+    await page.keyboard.press("Space");
+    await expect(cell(page, 1)).toHaveValue("abandon");
+    await expect(cell(page, 2)).toBeFocused();
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("a spell-checker replacing the word is a word, with or without the space it brings", async ({ page }) => {
+    await cell(page, 1).fill("abndon");
+    await typedInput(page, 1, "abandon", "insertReplacementText", "abandon");
+    await expect(cell(page, 1)).toHaveValue("abandon");
+    await cell(page, 2).fill("abilty");
+    await typedInput(page, 2, "ability ", "insertReplacementText", "ability ");
+    await expect(cell(page, 2)).toHaveValue("ability");
+    await expect(cell(page, 3)).toBeFocused();
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("a composition is the input method's: nothing in it is read as a paste", async ({ page }) => {
+    await cell(page, 1).fill("abandon");
+    await typedInput(page, 1, "abandon7.", "insertCompositionText", "abandon7.");
+    await expect(cell(page, 1)).toHaveValue("abandon");
+    await typedInput(page, 2, "7.abs", "insertText", "7.abs", true);
+    await expect(cell(page, 2)).toHaveValue("abs");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("an input event with no inputType that changes one character is typing, and one that changes more is not", async ({ page }) => {
+    await inputEvent(page, 1, "7");
+    await expect(cell(page, 1)).toHaveValue("");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await cell(page, 2).fill("abandon");
+    await inputEvent(page, 2, "abandon7");
+    await expect(cell(page, 2)).toHaveValue("abandon");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await inputEvent(page, 3, "7");
+    await inputEvent(page, 3, ".");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await inputEvent(page, 4, "7.absent");
+    await expect(cell(page, 7)).toHaveValue("absent");
+    await expect(cell(page, 4)).toHaveValue("");
+  });
+
+  test("a word and a space is completed when it arrives whole, as when it is typed", async ({ page }) => {
+    await inputEvent(page, 3, "aband ");
+    await expect(cell(page, 3)).toHaveValue("abandon");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+
+  test("one word with a mark beside it and a space is still the keyboard's: completed in the cell, not placed", async ({ page }) => {
+    // A paste of the same text places the word and moves on, and does not
+    // complete it. One word is one word to a keyboard, however it is spaced.
+    await cell(page, 3).click();
+    await inputEvent(page, 3, "- aband");
+    await expect(cell(page, 3)).toHaveValue("abandon");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+    await cell(page, 5).click();
+    await inputEvent(page, 5, "- abable");
+    await expect(cell(page, 5)).toHaveValue("abable");
+    await expect(cell(page, 5)).toBeFocused();
+  });
+});
+
+test.describe("text with no a to z letters, and text with other letters among it, is the same by input as by paste", () => {
+  test.beforeEach(async ({ page }) => {
+    await enterSeedMode(page);
+  });
+
+  test("words in bold letters with spaces between them: refused with the reason a paste gets, and nothing is placed", async ({ page }) => {
+    const bold = "𝐳𝐨𝐨 𝐜𝐚𝐫 𝐩𝐞𝐭";
+    await inputEvent(page, 1, bold);
+    await expectEmptyGrid(page);
+    await expect(status(page)).toContainText("None of the pasted text is made of the letters a to z");
+    const byInput = await status(page).innerText();
+    await pasteInto(page, 1, bold);
+    await expectEmptyGrid(page);
+    expect(await status(page).innerText()).toBe(byInput);
+  });
+
+  test("a drop of them is refused the same way", async ({ page }) => {
+    await dragTextInto(page, 1, "𝐳𝐨𝐨 𝐜𝐚𝐫 𝐩𝐞𝐭");
+    await expectEmptyGrid(page);
+    await expect(status(page)).toContainText("None of the pasted text is made of the letters a to z");
+  });
+
+  test("fullwidth letters beside a plain word are one word, not folded into another, by input as by paste", async ({ page }) => {
+    const text = ",ａｂｌｅ( abable. ";
+    await inputEvent(page, 1, text);
+    const byInput = await cellValues(page);
+    expect(byInput[0]).toBe("abable");
+    await cell(page, 1).fill("");
+    await pasteInto(page, 1, text);
+    expect(await cellValues(page)).toEqual(byInput);
   });
 });
