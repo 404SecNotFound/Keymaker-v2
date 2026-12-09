@@ -475,6 +475,35 @@ export const NO_PLAIN_LETTERS =
   "None of the pasted text is made of the letters a to z, so no word could be read. Paste the words again in plain letters.";
 
 /**
+ * A numbered paste of this many words or fewer is the likeliest accident: one
+ * word copied with its number to fix a different cell, and the checksum of the
+ * phrase it leaves still matches one time in sixteen at twelve words. Such a
+ * paste may fill an empty cell, and may write the word a cell already holds,
+ * but not replace a different one. A longer run is a list and goes where its
+ * numbers say, over whatever is there.
+ */
+const SHORT_RUN = 2;
+
+/**
+ * The cells (1-based) that a run of `parts`, written from cell `at` (0-based),
+ * would overwrite with a different word: not empty, and not the same word.
+ * Cells past the end of the grid are new, and empty.
+ */
+function heldCells(words: readonly string[], at: number, parts: readonly string[]): number[] {
+  return parts.flatMap((p, k) => {
+    const held = cleanSeedWord(words[at + k] ?? "");
+    return held !== "" && held !== p ? [at + k + 1] : [];
+  });
+}
+
+/** Said when a short numbered paste would replace a different word; `held` is 1 or 2 cells. */
+function heldMessage(held: readonly number[]): string {
+  return held.length === 1
+    ? `Nothing was placed. Word ${held[0]} already has something different in it, and this paste would replace it. Clear that box first, or type the word in the box.`
+    : `Nothing was placed. Words ${held[0]} and ${held[1]} already have something different in them, and this paste would replace them. Clear those boxes first, or type the words in the boxes.`;
+}
+
+/**
  * What a paste into cell `i` does to a grid holding `words`. `refuse`: nothing
  * is placed and `message` says why. `browser`: one word and nothing to split,
  * which is the browser's to paste into the cell, and the cell's change handler
@@ -484,6 +513,8 @@ export const NO_PLAIN_LETTERS =
  * Whatever the other cells hold is left as it is, so the two halves of a
  * phrase can be pasted one after the other. A run that reaches past the end of
  * the grid grows it, as an unnumbered paste does, and the words it held stay.
+ * A numbered paste of one or two words is refused, whole, if it would replace
+ * a different word (see `SHORT_RUN`).
  */
 export type PasteAction =
   | { kind: "refuse"; message: string }
@@ -494,6 +525,10 @@ export function decidePaste(words: readonly string[], i: number, text: string): 
   const paste = parseSeedPaste(text);
   if (paste.kind === "refused") return { kind: "refuse", message: paste.message };
   if (paste.kind === "numbered") {
+    if (paste.words.length <= SHORT_RUN) {
+      const held = heldCells(words, paste.start - 1, paste.words);
+      if (held.length > 0) return { kind: "refuse", message: heldMessage(held) };
+    }
     const { next, focus } = placeWords(words, paste.start - 1, paste.words);
     return { kind: "place", words: next, focus };
   }

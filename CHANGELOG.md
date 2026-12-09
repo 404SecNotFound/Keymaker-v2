@@ -52,9 +52,15 @@
   and says why in the status line, beside the usual verdict. A numbered paste
   writes only the cells its numbers name and leaves the others as they are, so
   the two halves of a backup card can be pasted one after the other, and a run
-  past the end of the grid, such as 13 to 24, makes it longer. The status line
-  says "N of M words entered" until every cell is filled, and the checksum is
-  judged only then.
+  past the end of the grid, such as 13 to 24, makes it longer. One exception,
+  for a numbered paste of one or two words, such as a single word copied with
+  its number to fix a cell: it fills an empty cell, and may repeat the word a
+  cell already holds, but if it would replace a different word nothing is
+  placed (not even the other word of a pair), and the status line names the
+  box and says to clear it first or type the word in it. Three or more numbered
+  words still replace what their own cells hold. The status line says "N of M
+  words entered" until every cell is filled, and the checksum is judged only
+  then.
 - **A paste of words the seed grid cannot read now says so.** Words written in
   bold or fullwidth letters, or in another script, and separated by spaces,
   were dropped without a word. The status line now says nothing was placed,
