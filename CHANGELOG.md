@@ -36,6 +36,25 @@
   dialog.
 
 ### Fixed
+- **Encrypt for a file above 100 MB no longer opens the save dialog before the
+  background worker has answered, and the file limit now follows the worker.**
+  The page asked once, at load, whether a worker could run, and kept that
+  answer. If the worker's script then failed to load after Stop or a switch of
+  input had already ended the first check, nothing told the page, so in a
+  browser limited to 100 MB without a worker the file box said "1 GB max", a
+  file above 100 MB was accepted, Encrypt File opened the save dialog, and the
+  job was refused afterwards, so the file you chose got no backup. If you had
+  chosen an existing file to overwrite, it may have been emptied. Encrypt now
+  opens the dialog for a file above 100 MB only once the worker has answered a
+  check. Before that it opens nothing, reads nothing, starts the check and
+  says "Nothing was saved ... Press Encrypt File again in a moment"; your
+  password and file stay where they are. The page now changes to "100 MB max"
+  when the worker stops (an error in it, a browser that refuses to start one,
+  or two checks that got no answer), whenever that happens. One check that
+  merely times out no longer changes it. After a Stop the limit can still read
+  1 GB until the next press of Encrypt File, which then shows the message above
+  and, once the check fails, the "too large" one. No dialog opens and no file is
+  touched meanwhile. The container format and the bytes written are unchanged.
 - **"Check this printout" no longer calls the strips of a backup whose strips
   need the password too a different backup.** A backup made with "The strips
   need the password too" has recovery strips like any other, but the check

@@ -99,7 +99,8 @@ import {
   cancelAllCryptoWork,
   warmCryptoWorker,
   workerKnownUnavailable,
-  workerWillBeUsed,
+  workerProvenNow,
+  onWorkerUnavailable,
 } from "@/lib/crypto-client";
 import {
   canSaveToDisk,
@@ -408,10 +409,11 @@ export function useEncryptorState() {
    * What this browser can do with a large file: save straight to a file the
    * user chooses (`canSaveToDisk`), and run the crypto in a worker. Both are
    * decided after mount, because the page is prerendered and neither is known
-   * until it runs in a browser. The worker is assumed until the warm-up probe
-   * says otherwise, so the first paint does not flash a smaller limit on the
-   * browsers that have one; a streamed operation still refuses with a typed
-   * error if the worker turns out to be missing.
+   * until it runs in a browser. The worker is assumed until the client gives up
+   * on it, so the first paint does not flash a smaller limit on the browsers
+   * that have one; a streamed encrypt additionally waits for a worker that has
+   * answered before it opens the save dialog, and a streamed operation still
+   * refuses with a typed error if the worker turns out to be missing.
    */
   const [saveToDisk, setSaveToDisk] = useState(false);
   const [workerAvailable, setWorkerAvailable] = useState(true);
@@ -421,17 +423,11 @@ export function useEncryptorState() {
       setWorkerAvailable(false);
       return;
     }
-    let live = true;
-    workerWillBeUsed()
-      .then((ok) => {
-        if (live) setWorkerAvailable(ok);
-      })
-      .catch(() => {
-        // A Stop during the probe. Not a verdict on the worker.
-      });
-    return () => {
-      live = false;
-    };
+    // Told, not asked: the state starts optimistic and moves to false only
+    // when the client gives up on workers (a worker that died, a constructor
+    // that threw, two probes that timed out), whenever that happens. One
+    // timed-out or cancelled probe is not that.
+    return onWorkerUnavailable(() => setWorkerAvailable(false));
   }, []);
   /** How large a file each action takes in this browser. See `fileLimits`. */
   const limits = useMemo(() => fileLimits({ toDisk: saveToDisk, worker: workerAvailable }), [saveToDisk, workerAvailable]);
@@ -2617,6 +2613,22 @@ export function useEncryptorState() {
     const streamEncrypt = mode === 'encrypt' && fileSize > MAX_PLAINTEXT_SIZE;
     if (mode === 'encrypt' && fileSize > actionLimits.encrypt) {
       toast({ ...encryptTooLarge(caps), variant: "destructive" });
+      return;
+    }
+    // A streamed encrypt opens the save dialog next, and a file chosen there
+    // may be emptied before a job that cannot run is refused. So only a worker
+    // that has answered a probe gets that far. Synchronous on purpose: the
+    // dialog needs this click's activation, which a wait would spend. This
+    // press opens nothing and starts the probe, so the next one finds an answer.
+    if (streamEncrypt && !workerProvenNow()) {
+      warmCryptoWorker();
+      toast({
+        title: "Nothing was saved",
+        description:
+          "This page is still starting the background worker that large files need, " +
+          "so nothing was chosen and nothing was read. Press Encrypt File again in a moment. " +
+          "Your password and file are still here.",
+      });
       return;
     }
     if (mode === 'decrypt' && fileSize > actionLimits.decryptOpen) {
