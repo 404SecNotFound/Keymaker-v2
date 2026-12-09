@@ -132,6 +132,30 @@
   work.** A tab showing one-time recovery shares, a backup not yet saved, or
   a running job stays as it is, says Keymaker was updated in another tab, and
   reloads when its banner is pressed.
+- **A numbered list pasted into the seed grid goes where its numbers say.**
+  A list copied row by row from two columns used to fill the cells in the wrong
+  order, and a scrambled phrase can still pass the checksum. A paste whose
+  words all carry numbers in one run is placed by those numbers, whatever order
+  it came in and whichever cell it was pasted into. A paste whose order cannot
+  be told (a number missing, repeated or out of range, a label that changes from
+  word to word, a mark or letter other than a to z inside a word) places nothing
+  and says why in the status line, beside the usual verdict. A numbered paste
+  writes only the cells its numbers name and leaves the others as they are, so
+  the two halves of a backup card can be pasted one after the other, and a run
+  past the end of the grid, such as 13 to 24, makes it longer. One exception,
+  for a numbered paste of one or two words, such as a single word copied with
+  its number to fix a cell: it fills an empty cell, and may repeat the word a
+  cell already holds, but if it would replace a different word nothing is
+  placed (not even the other word of a pair), and the status line names the
+  box and says to clear it first or type the word in it. Three or more numbered
+  words still replace what their own cells hold. The status line says "N of M
+  words entered" until every cell is filled, and the checksum is judged only
+  then.
+- **A paste of words the seed grid cannot read now says so.** Words written in
+  bold or fullwidth letters, or in another script, and separated by spaces,
+  were dropped without a word. The status line now says nothing was placed,
+  that none of the pasted text is made of the letters a to z, and asks for the
+  words again in plain letters. What the grid accepts is unchanged.
 - **A device that cannot supply the memory a backup needs no longer says the
   password is wrong.** A backup may ask for up to 256 MiB to check a password.
   On a phone or in a tab that cannot allocate that much, Keymaker used to give
