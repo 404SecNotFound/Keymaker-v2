@@ -37,7 +37,21 @@ export const CIPHER_LABEL: Record<Cipher, string | RegExp> = {
 
 /** Switch the visible panel from File mode to Text mode. */
 export async function useTextMode(page: Page): Promise<void> {
-  await visible(page.getByRole("button", { name: "Text", exact: true })).click();
+  // Retried until the pill says it is pressed. `goto` resolves before React
+  // hydrates, and a click in that window lands on server-rendered HTML with no
+  // handler: the File pill stays selected and the next step fails minutes
+  // later on a field that never appeared. Common on a loaded machine
+  // (keyfile-gate's guided-mode test failed this way on most local runs).
+  // A click that opens the S-06 question ("switch and lose the backup?") has
+  // been handled: the caller answers it, so that counts as taken.
+  const pill = visible(page.getByRole("button", { name: "Text", exact: true }));
+  const question = page.getByTestId("input-switch-dialog");
+  await expect(async () => {
+    if (await question.isVisible()) return;
+    if ((await pill.getAttribute("aria-pressed")) !== "true") await pill.click();
+    if (await question.isVisible()) return;
+    await expect(pill).toHaveAttribute("aria-pressed", "true", { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /** Open Advanced and select a KDF + cipher combination. */
