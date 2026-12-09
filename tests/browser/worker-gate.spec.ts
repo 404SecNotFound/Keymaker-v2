@@ -31,6 +31,12 @@ import { chosenFile, instrument, MIB, picker, toast, workerOps, writePlaintext, 
  * could be satisfied before anything ran.
  */
 
+// Every test here is about the save dialog (showSaveFilePicker) and the
+// "1 GB max, saved where you choose" label that comes with it, which only
+// Chromium ships. Firefox and WebKit stream nothing to disk, so the gate never
+// runs there; stream-save.spec.ts and stream-open.spec.ts skip the same way.
+test.skip(({ browserName }) => browserName !== "chromium", "no showSaveFilePicker in this browser, so no save dialog to gate");
+
 const LABEL_NO_WORKER = "or click to browse · 100 MB max in this browser";
 const LABEL_WORKER = "or click to browse · 1 GB max, saved where you choose";
 const DECRYPT_NO_WORKER = "a .keym container, or a QR image to scan · 100 MB max";
