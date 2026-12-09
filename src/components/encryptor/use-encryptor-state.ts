@@ -46,6 +46,7 @@ import { sha256Hex, verifyChanges, type VerifiedInput } from "@/lib/verify-evide
 import { looksLikePaperPart, describePaperPart, decodePaperPartsAny, splitPaperParts } from "@/lib/keym-v2-paper";
 import { decodeAllQrImage, decodeQrImages, QrDecodeError } from "@/lib/qr-decode";
 import { meetsPasswordPolicy } from "@/lib/password-policy";
+import { rehearsalFailureMessage } from "./rehearsal-message";
 import {
   BookOpen,
   KeyRound,
@@ -213,6 +214,19 @@ export function useEncryptorState() {
    */
   const [seedMode, setSeedMode] = useState(false);
   const [seedWords, setSeedWords] = useState<string[]>(() => emptySeedWords(12));
+  /**
+   * What the textarea held when Seed phrase mode was entered, and what entry
+   * wrote in its place, kept only when entering rewrote it (the grid keeps
+   * letters a-z, lowercased, 24 words at most). Leaving the mode puts the
+   * original back if the secret is still exactly `cleaned`, so a
+   * Text -> Seed -> Text round trip, or a mis-click on the pill, never changes
+   * what a plain Encrypt seals. A grid edit that leaves the words as they were
+   * (a length button pressed and pressed back, a word changed and changed
+   * back) does not count as an edit; one that changes them does, and the
+   * cells' words are kept. Leaving always clears it, so it cannot overwrite a
+   * later secret. It is a secret like the cells and is wiped with them.
+   */
+  const [preSeedText, setPreSeedText] = useState<{ original: string; cleaned: string } | null>(null);
   /** The lazily loaded wordlist, held as state so the grid re-renders when it lands. */
   const [bip39, setBip39] = useState<Bip39Module | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -1415,6 +1429,7 @@ export function useEncryptorState() {
     // The grid's cells are the same secret in another shape. The count is a
     // layout choice and stays.
     setSeedWords((w) => w.map(() => ""));
+    setPreSeedText(null);
     setTextInputRejected(null);
     setShowTextSecret(false);
     setTextSecretSeedStatus("none");
@@ -1543,6 +1558,9 @@ export function useEncryptorState() {
     // one that fires — it is here so the list stays the same list as the one
     // in `clearSensitiveState`, by construction rather than by remembering.
     seedWords.some(Boolean) ||
+    // The pre-cleaning text can be the only holder: a secret of digits and
+    // punctuation cleans to no words at all.
+    preSeedText !== null ||
     // The container this page created is ciphertext, and the lock keeps it.
     // Counting it here re-armed the timer forever after a lock, with nothing
     // left to clear. Anything else in the box, decrypted output included, is
@@ -1780,8 +1798,23 @@ export function useEncryptorState() {
       setSeedMode(seed);
       if (seed) {
         const words = seedWordsFromText(textSecret);
+        const cleaned = words.filter(Boolean).join(' ');
         setSeedWords(words);
-        setTextSecret(words.filter(Boolean).join(' '));
+        setTextSecret(cleaned);
+        // The cleaning is lossy for anything that is not a seed phrase (digits,
+        // punctuation, case, words past 24). Keep what was typed so that
+        // leaving the mode can give it back. A second entry while already
+        // holding one must not replace the original with its own cleaned copy.
+        setPreSeedText((held) =>
+          held ?? (cleaned === textSecret ? null : { original: textSecret, cleaned })
+        );
+      } else if (preSeedText !== null) {
+        // Leaving seed mode: if the secret is still exactly what entry wrote,
+        // the grid was not changed in substance and the textarea gets back
+        // what was typed. If it differs the cells' words are the secret now.
+        // Either way the held copy ends here.
+        if (textSecret === preSeedText.cleaned) setTextSecret(preSeedText.original);
+        setPreSeedText(null);
       }
       // Clear any previous result when the input type changes. The blur and
       // reveal controls on the decrypted output are scoped to text mode, so
@@ -1807,7 +1840,83 @@ export function useEncryptorState() {
       // good: its completion path is now stale and writes nothing.
       setRehearsal((r) => (r.kind === "running" ? { kind: "idle" } : r));
       setWipeAck(false);
-  }, [textSecret, setPending]);
+  }, [textSecret, preSeedText, setPending]);
+
+  /**
+   * A backup is on screen and no export (download, print, save) has been started
+   * from it. The one definition: the cross-tab update guard (`holdsUnsaved`) and
+   * the S-06 input-switch question below both read it. A File-mode backup has
+   * `onScreen` false (it was written to a file as it was sealed) and a seal that
+   * is still running is not in the "created" phase, so neither counts.
+   */
+  const unexportedBackup =
+    workflow.phase === "created" && receipt?.onScreen === true && workflow.exports.length === 0;
+
+  /**
+   * S-06. A backup made in Text or Seed phrase mode lives only on this page:
+   * the seal cleared the text and the password, so the container in the output
+   * box is the one copy until it has been taken off. An input switch on the
+   * Encrypt tab discards it (section 06e), so a switch that would do that to a
+   * backup nobody has exported waits for an answer.
+   *
+   * "Exported" is the workflow's own ledger: a download, a print or a saved
+   * file has been started from this backup (`exports`). That is what the page
+   * can know, and no more: the browser does not say whether a file was kept or
+   * a sheet printed. Nothing else counts. Copying is out because the page
+   * overwrites the clipboard a minute later and a paste is not a saved file;
+   * the QR picture, the self-extracting page and a verify on the Decrypt tab
+   * are not recorded as exports, so they do not count either. When in doubt the
+   * answer is to ask.
+   *
+   * A File-mode backup has `armored` empty (it was written to a file as it was
+   * sealed), so there is nothing on screen to lose and no question. A seal that
+   * is still running has no backup yet: starting it cleared the last one.
+   */
+  const unexportedBackupOnScreen = mode === "encrypt" && unexportedBackup;
+
+  /**
+   * The question, while it is open. `resume` is the switch that was asked for,
+   * run unchanged on "Switch" and dropped on anything else. `opener` is the
+   * control that was pressed, so focus can go back to it.
+   */
+  const [inputSwitchAsk, setInputSwitchAsk] = useState<{
+    label: string;
+    opener: HTMLElement | null;
+    resume: () => void;
+  } | null>(null);
+  // The question has no meaning once the backup is gone (a wipe clears it) or
+  // the tab has changed, and answering it then would switch a form nobody asked
+  // to switch. The idle lock does not close it: the lock keeps an unsaved Text
+  // backup, so the question stands and its answers still work.
+  useEffect(() => {
+    if (inputSwitchAsk && !unexportedBackupOnScreen) setInputSwitchAsk(null);
+  }, [inputSwitchAsk, unexportedBackupOnScreen]);
+  const cancelInputSwitch = useCallback(() => setInputSwitchAsk(null), []);
+  const confirmInputSwitch = useCallback(() => {
+    const ask = inputSwitchAsk;
+    setInputSwitchAsk(null);
+    ask?.resume();
+  }, [inputSwitchAsk]);
+
+  /**
+   * What the input pills call. A press that is a real switch and would discard
+   * an unexported backup asks first; every other press goes straight through.
+   * `handleInputTypeChange` itself stays unguarded: openInheritance, the doors
+   * and the Decrypt side call it straight after a mode change, when its closure
+   * still holds the previous mode's input type, and none of them can reach it
+   * with an unexported backup on screen (see the callers).
+   */
+  const requestInputTypeChange = useCallback((newType: InputChoice, opener: HTMLElement | null = null) => {
+    if (unexportedBackupOnScreen) {
+      setInputSwitchAsk({
+        label: newType === 'seed' ? 'Seed phrase' : newType === 'file' ? 'File' : 'Text',
+        opener,
+        resume: () => handleInputTypeChange(newType),
+      });
+      return;
+    }
+    handleInputTypeChange(newType);
+  }, [unexportedBackupOnScreen, handleInputTypeChange]);
 
   /**
    * Loading another backup ends one opened and waiting to be saved: the save
@@ -1974,7 +2083,7 @@ export function useEncryptorState() {
    * seal for someone else; a file does not. Pressing the door already pressed
    * is a no-op, so a form in progress is never reset by a stray click.
    */
-  const openDoor = useCallback((door: Door) => {
+  const runDoor = useCallback((door: Door) => {
     if (committingRef.current) return;
     setWorkspacePage("workbench");
     if (door === currentDoor) return;
@@ -2002,6 +2111,31 @@ export function useEncryptorState() {
   }, [currentDoor, mode, inputType, handleModeChange, handleInputTypeChange]);
 
   /**
+   * S-06. What the doors call. On the Encrypt tab the seed and file doors are
+   * input switches, the same as the pills, and discard the same backup, so
+   * they ask first, before anything moves: a "keep" leaves the page where it
+   * was, the workspace page included. The open door goes to Decrypt, which
+   * keeps the backup, and a door pressed from another tab goes through
+   * `handleModeChange`, which puts the kept backup back and never reaches the
+   * input switch. Those, and the door already pressed, go straight through.
+   */
+  const openDoor = useCallback((door: Door, opener: HTMLElement | null = null) => {
+    if (committingRef.current) return;
+    if (
+      unexportedBackupOnScreen && door !== currentDoor &&
+      mode === "encrypt" && (door === "seed" || door === "file")
+    ) {
+      setInputSwitchAsk({
+        label: door === "seed" ? "Seed phrase" : "File",
+        opener,
+        resume: () => runDoor(door),
+      });
+      return;
+    }
+    runDoor(door);
+  }, [unexportedBackupOnScreen, currentDoor, mode, runDoor]);
+
+  /**
    * 4.5. Open the inheritance plan. Like a door, it configures the existing
    * form and adds no capability: encrypt mode, recovery shares on, and Advanced
    * open so the k-of-n controls the plan points at are in view. The plan flag is
@@ -2011,12 +2145,25 @@ export function useEncryptorState() {
   const openInheritance = useCallback(() => {
     if (committingRef.current) return;
     setWorkspacePage("workbench");
+    // The input the Encrypt form will be on once the mode change below has
+    // landed. The closure's `inputType` is the one being left, and is the answer
+    // only when the form stays where it is: already on Encrypt, or coming back
+    // from the Tools peek to an Encrypt form that was never reset (the same
+    // `returning` test as `handleModeChange`). From Decrypt, or from Tools over
+    // a Decrypt form, the mode change resets the form to File and then puts back
+    // the input of a kept backup, if there is one.
+    const returning = mode === "tools" && formModeRef.current === "encrypt";
+    const landing: InputType =
+      mode === "encrypt" || returning ? inputType : (createdRef.current?.inputType ?? "file");
     if (mode !== "encrypt") handleModeChange("encrypt");
     // Text, because step 4 is the paper vault, and the paper vault prints a
     // container that is on screen: a sealed *file* is downloaded instead, so
     // the plan used to open on the one input where its own step 4 could not be
-    // followed. Only switched when needed, since the switch clears a result.
-    if (mode !== "encrypt" || inputType !== "text") handleInputTypeChange("text");
+    // followed. Only switched when the form is not landing on Text, since the
+    // switch ends a running job and clears a result, the backup just made
+    // included. Testing `mode` for this instead erased that backup, and
+    // cancelled a seal, whenever the plan was opened from Tools or Decrypt.
+    if (landing !== "text") handleInputTypeChange("text");
     setShamirEnabled(true);
     setIsAdvancedOpen(true);
     setInheritanceOpen(true);
@@ -2868,6 +3015,7 @@ export function useEncryptorState() {
             setTextSecret('');
             // The grid's cells hold the same plaintext; sealed means gone.
             setSeedWords((w) => w.map(() => ""));
+            setPreSeedText(null);
         }
 
       } else { // Decrypt — the KEYM container is self-describing, and legacy
@@ -3858,10 +4006,7 @@ export function useEncryptorState() {
    * script in layout.tsx reads the mark and does not reload this tab when a
    * different tab accepts an update.
    */
-  const holdsUnsaved =
-    issuedShares !== null ||
-    isLoading ||
-    (workflow.phase === "created" && receipt?.onScreen === true && Object.keys(exportsStarted).length === 0);
+  const holdsUnsaved = issuedShares !== null || isLoading || unexportedBackup;
   useEffect(() => {
     const root = document.documentElement;
     if (holdsUnsaved) root.setAttribute("data-keymaker-holding", "");
@@ -4012,15 +4157,18 @@ export function useEncryptorState() {
       // The pasted strips have done their job; the ones above are still there.
       setRehearsalInput("");
       setRehearsalPassword("");
-    } catch {
+    } catch (error) {
       if (isStale()) return;
       setRehearsal({
         kind: "failed",
-        message:
-          `These strips did not open the backup. Check each one against the sheet ` +
-          `— a single wrong character is enough — and that at least ` +
-          `${issuedShares.threshold} of the ${issuedShares.shares.length} are here` +
-          (issuedShares.withPassword ? `, and that the password is the one you set.` : `.`),
+        // The one failure that is about the device and not the strips is let
+        // through as it is; see rehearsalFailureMessage.
+        message: rehearsalFailureMessage(
+          error,
+          issuedShares.threshold,
+          issuedShares.shares.length,
+          issuedShares.withPassword
+        ),
       });
     }
   }, [issuedShares, createdArmor, rehearsalInput, rehearsalPassword]);
@@ -4389,6 +4537,7 @@ export function useEncryptorState() {
     keepOpen,
     handleModeChange,
     handleInputTypeChange,
+    requestInputTypeChange, inputSwitchAsk, confirmInputSwitch, cancelInputSwitch,
     handleQrImageFiles,
     isImageFile,
     handleSeedWordsChange,

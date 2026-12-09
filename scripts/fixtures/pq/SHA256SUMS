@@ -18,3 +18,8 @@ db2ef77059e7a44d37e5bbd541a2a4dd81a493437ea77778083bb3e1bc5df701  release-v9.9.8
 643c8c2e8d3cdf699a7bcf846c478137527c3f71989e2d6cd5f69db475362e34  release-v9.9.8.statement.c.slhdsa
 acdda57811d083c0ababaf11eda980f3d81482a6c6abd0f201716a3451410bd1  slhdsa-shake-256s-e.pub.pem
 43dde2aa1359ddfc231e8527dd4ecbe8d71e9cc1b0250061dab98b3ad80b574a  release-v9.9.9.statement.e-shake.slhdsa
+e2c381fd35b6b5455cdb47025c0cbb6528587b72a503cfcc348dd1d3ce170672  release-v9.9.7-SHA256SUMS.txt
+bc01900d75963b22f171558eab96be7ebf35a7110a050d537bf5a0838edb9133  keymaker-v9.9.7.tar.gz
+cc3c02572fcf1387056eaa651893c19b7de88301efd0a7b02f0dc45fcc9394d8  release-v9.9.7.statement
+ca392620931af121b5d73709a6f68065bea8ff9acc1559ae59d65aedba76f61c  slhdsa-sha2-256s-f.pub.pem
+1f914b40d998ec6f60e41932b001da136f83c18965c092f2a56c498ff4ac3f35  release-v9.9.7.statement.f.slhdsa

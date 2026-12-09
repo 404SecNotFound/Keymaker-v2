@@ -70,10 +70,50 @@ is structural rather than a matter of remembering.
 - **Use `--workers=2` locally** — CI's setting. At the default 4 the Argon2id
   calibration test times out on CPU contention; it passes alone in 1.3s.
 
-- **Two known timing flakes**, both pre-existing: WebKit `paste-size.spec.ts`
-  ("a 1 MiB single-line paste…") and Chromium `async-guard.spec.ts` ("switching
-  tabs mid-derivation…"). On a lone timing failure, re-run the job and check
-  whether `main` is red on the same test before treating it as real.
+- **On a lone browser failure, re-run it** and check whether `main` is red on
+  the same test before treating it as real. Locally on Chromium in the cloud
+  container, each of these has been seen to fail once alone and pass on a
+  re-run (cause not established): `uat-polish.spec.ts` (U24 › "states the
+  maximum, and states the one actually enforced"), `verify-recovery-lock.spec.ts`
+  ("the footer opens a kit with working download links"), `inheritance.spec.ts`
+  ("the warning follows whether the strips need the password too"),
+  `passkey.spec.ts` ("the no-worker fallback writes the same slot order…") and
+  `keyfile-gate.spec.ts` (guided mode › "the notice is on the review step…").
+  The paste-size and async-guard flakes once named here were reworked in
+  3007d5c; async-guard ("switching tabs mid-derivation…") has still failed
+  once locally since.
+
+- **Two Playwright runs at once silently test the wrong build.**
+  `playwright.config.ts` serves `out/` on 4321 with `reuseExistingServer:
+  !process.env.CI`, so a second run attaches to the first one's server and its
+  `out/`. `sw-update.spec.ts` (4322) and `sealed-status.spec.ts` (4323, or
+  `KEYMAKER_SEALED_TEST_PORT`) start their own server with its output
+  discarded; on a busy port it dies with EADDRINUSE and the spec talks to the
+  other run's copy. `ss` is not installed: `lsof -nP -iTCP:4321 -sTCP:LISTEN`
+  gives the PID and `readlink /proc/<pid>/cwd` the checkout it serves.
+
+  For a run of your own, an untracked config in the repo root on another port:
+
+  ```ts
+  import base from "./playwright.config";
+  const PORT = 4335, ORIGIN = `http://127.0.0.1:${PORT}`;
+  const BASE_PATH = (process.env.KEYMAKER_BASE_PATH ?? "").replace(/\/$/, "");
+  // A spread, not defineConfig(base, …): that appends webServer, so 4321 still starts.
+  export default {
+    ...base,
+    use: { ...base.use, baseURL: ORIGIN, storageState: { cookies: [], origins: [ORIGIN, `http://localhost:${PORT}`]
+      .map((origin) => ({ origin, localStorage: [{ name: "keymaker.guided", value: "off" }] })) } },
+    webServer: { command: `node scripts/static-server.mjs out ${PORT} ${BASE_PATH}`.trimEnd(),
+      url: ORIGIN, reuseExistingServer: false, timeout: 120_000 },
+  };
+  ```
+
+  Run it with `-c`. It cannot move the specs that hard-code 4321:
+  `passkey.spec.ts` and `owned-buffers.spec.ts` still reach whatever serves
+  `localhost:4321` (or nothing), and `platform.spec.ts` ("no off-origin
+  request…") counts every request to the private port as off-origin and
+  fails. Leave those, `sw-update.spec.ts` and `sealed-status.spec.ts` to a run
+  that has the ports to itself.
 
 - **A fresh container may only have Chromium.** Firefox and WebKit binaries are
   often absent, and every test in those projects then fails with

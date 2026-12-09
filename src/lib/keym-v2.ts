@@ -55,9 +55,11 @@ import {
   describeWeakKdf,
   isUserFacingError,
   KdfId,
+  kdfMemoryUnavailable,
+  type KdfMemoryOperation,
   KeymakerError,
-  loadHashWasm,
   loadNoble,
+  runArgon2id,
   secureErase,
   validateKdfParams,
   writeMode,
@@ -943,11 +945,12 @@ async function deriveBothSlotKey(
   kdfInput: Uint8Array,
   shareSecret: Uint8Array,
   salt: Uint8Array,
-  kdf: Keym2KdfParams
+  kdf: Keym2KdfParams,
+  operation: KdfMemoryOperation
 ): Promise<Uint8Array> {
   if (kdf.kdf === KEYM2_KDF_HKDF) reject();
   if (shareSecret.length !== MASTER_KEY_LEN) reject();
-  const passphraseKey = await deriveSlotKey(kdfInput, salt, kdf);
+  const passphraseKey = await deriveSlotKey(kdfInput, salt, kdf, operation);
   const bothInput = lpConcat([CTX_BOTH_INPUT, passphraseKey, shareSecret]);
   try {
     return await deriveSlotKey(bothInput, salt, { kdf: KEYM2_KDF_HKDF });
@@ -957,18 +960,33 @@ async function deriveBothSlotKey(
   }
 }
 
-/** §4.3 / §4.8. The slot key for a slot, from whichever secret it takes. */
+/**
+ * §4.3 / §4.8. The slot key for a slot, from whichever secret it takes. The
+ * reader's: `unwrapCandidates` is the only caller, and it rebuilds the message
+ * for a lack of memory itself from what the whole walk saw.
+ */
 async function deriveSlotKeyFor(slot: Keym2Slot, secret: SlotSecret): Promise<Uint8Array> {
   if (slot.slotType === KEYM2_SLOT_TYPE_BOTH) {
     if (secret instanceof Uint8Array) reject();
-    return deriveBothSlotKey(secret.kdfInput, secret.shareSecret, slot.salt, slot.kdf);
+    return deriveBothSlotKey(secret.kdfInput, secret.shareSecret, slot.salt, slot.kdf, "check");
   }
   if (!(secret instanceof Uint8Array)) reject();
-  return deriveSlotKey(secret, slot.salt, slot.kdf);
+  return deriveSlotKey(secret, slot.salt, slot.kdf, "check");
 }
 
-/** §4.3. The slot key, from that slot's own KDF, salt and parameters. */
-async function deriveSlotKey(kdfInput: Uint8Array, salt: Uint8Array, kdf: Keym2KdfParams): Promise<Uint8Array> {
+/**
+ * §4.3. The slot key, from that slot's own KDF, salt and parameters.
+ *
+ * `operation` is only the sentence a lack of memory carries (§6.2). The default
+ * is the writers', which are the callers that do not say: every writer derives
+ * for a setting it chose, and the one reader passes `"check"`.
+ */
+async function deriveSlotKey(
+  kdfInput: Uint8Array,
+  salt: Uint8Array,
+  kdf: Keym2KdfParams,
+  operation: KdfMemoryOperation = "write"
+): Promise<Uint8Array> {
   if (kdf.kdf === KEYM2_KDF_HKDF) {
     // §3.2. No cost parameters, because the secret this stretches is already 32
     // CSPRNG bytes and 2^256 does not get larger when multiplied by a work
@@ -991,17 +1009,15 @@ async function deriveSlotKey(kdfInput: Uint8Array, salt: Uint8Array, kdf: Keym2K
     );
     return new Uint8Array(bits);
   }
-  const { argon2id } = await loadHashWasm();
-  const hash = await argon2id({
+  return runArgon2id({
     password: kdfInput,
     salt,
-    iterations: kdf.params.timeCost,
-    memorySize: kdf.params.memoryKiB,
+    timeCost: kdf.params.timeCost,
+    memoryKiB: kdf.params.memoryKiB,
     parallelism: kdf.params.parallelism,
     hashLength: MASTER_KEY_LEN,
-    outputType: "binary",
+    operation,
   });
-  return new Uint8Array(hash);
 }
 
 interface AeadKeys {
@@ -1445,6 +1461,16 @@ async function* unwrapCandidates(
   container: Keym2Head,
   secrets: Keym2Secrets
 ): AsyncGenerator<{ master: Uint8Array; slot: Keym2Slot }> {
+  // §6.2: the most memory any slot declared and this device would not give.
+  // Zero means no slot failed that way.
+  let memoryShortKiB = 0;
+  // §6.2, Precedence: has any slot unwrapped? The wrap is an AEAD under the key
+  // derived from the secret supplied, so an unwrap proves the secret right for
+  // that slot. A consumer that then asks for the next candidate has found that
+  // the master key does not open the payload, which is the file's fault, and a
+  // lack of memory elsewhere must not be reported over that.
+  let unwrapped = false;
+
   for (const record of container.records) {
     const slot = parseKeym2Slot(record);
     if (slot === null) continue;
@@ -1472,13 +1498,25 @@ async function* unwrapCandidates(
       slotKey = await deriveSlotKeyFor(slot, slotSecret);
     } catch (error) {
       eraseSlotSecret(slotSecret);
-      // One exception to the skip rule: the Argon2id library failing to
-      // *load* is not a property of the slot, and skipping every Argon2id
-      // slot on its account exhausts the walk and reports a wrong password
-      // for a container that was never tried. loadHashWasm() marks that case
-      // with a typed error; everything else here is hash-wasm refusing the
-      // slot's own parameters, which is the slot's problem alone.
-      if (isUserFacingError(error)) throw error;
+      // Two exceptions to the skip rule, and both are typed. The Argon2id
+      // library failing to *load* is not a property of the slot, and skipping
+      // every Argon2id slot on its account exhausts the walk and reports a
+      // wrong password for a container that was never tried: loadHashWasm()
+      // marks that case, and it ends the walk at once.
+      //
+      // The other is §6.2: Argon2id could not get the memory this slot
+      // declares. That is not the slot's fault either, but unlike a missing
+      // library it is not the container's: another slot may still open it, so
+      // it is remembered and the walk goes on. It is reported only if the walk
+      // ends with nothing opened, below.
+      //
+      // Everything else here is hash-wasm refusing the slot's own parameters,
+      // which is the slot's problem alone, and stays indistinguishable from a
+      // wrong password.
+      if (isUserFacingError(error)) {
+        if (error.code !== "kdf-memory-unavailable") throw error;
+        memoryShortKiB = Math.max(memoryShortKiB, declaredMemoryKiB(slot));
+      }
       continue;
     }
     // Unconditional. This was guarded on Shamir-or-passkey, which left the one
@@ -1507,11 +1545,37 @@ async function* unwrapCandidates(
       secureErase(slotKey);
     }
     if (master !== null && master.length === MASTER_KEY_LEN) {
+      unwrapped = true;
       yield { master, slot };
     } else if (master !== null) {
       secureErase(master);
     }
   }
+
+  // The table is exhausted, which only a consumer that has not found its slot
+  // ever sees: one that stops at a candidate never reaches this line. §6.2: if a
+  // slot was not tried for want of memory and no slot unwrapped, nothing has
+  // judged the file and the secret has not been checked against every way in, so
+  // the ordinary "Decryption failed." its caller would raise next would be a
+  // verdict nobody reached. If a slot did unwrap, the secret was right and the
+  // file is not, which is that ordinary failure. The report depends on the
+  // slot's declared memory, this device and which slots were attempted, never on
+  // the value of the secret.
+  if (memoryShortKiB > 0 && !unwrapped) throw kdfMemoryUnavailable(memoryShortKiB, "check");
+}
+
+/**
+ * What a slot declares to need for Argon2id, as a number that is safe to compare.
+ *
+ * Zero for a slot that declares no memory (PBKDF2, HKDF) and for anything that
+ * is not a positive finite number. A non-number must never reach `Math.max`:
+ * `NaN` wins every comparison silently, and the walk would then fail to report
+ * a real lack of memory on a *later* Argon2id slot (§6.2).
+ */
+function declaredMemoryKiB(slot: Keym2Slot): number {
+  if (slot.kdf.kdf !== KdfId.ARGON2ID) return 0;
+  const kib = slot.kdf.params.memoryKiB;
+  return Number.isFinite(kib) && kib > 0 ? kib : 0;
 }
 
 /**
@@ -2212,7 +2276,7 @@ export async function encryptKeym2WithSharesRequiredToSink(
       async () => {
         const kdfInput = await buildKdfInput(password, keyFile);
         try {
-          return await deriveBothSlotKey(kdfInput, shareSecret, salt, options.kdf);
+          return await deriveBothSlotKey(kdfInput, shareSecret, salt, options.kdf, "write");
         } finally {
           secureErase(kdfInput);
         }
@@ -2610,29 +2674,50 @@ export function passkeySlotSaltsKeym2(container: Uint8Array): Uint8Array[] {
   return salts;
 }
 
+/** One slot that carries a share set: its salt, and whether the strips also need the password. */
+export interface Keym2ShareSlot {
+  salt: Uint8Array;
+  /** §4.8: a 0x03 slot opens only for the passphrase and the strips together. */
+  needsPassword: boolean;
+}
+
 /**
- * §4.6. The salt of each Shamir slot, in table order, for §4.6's set code and
- * set id: the paper vault prints the code beside the container, and the
- * printout check compares a scanned strip's set id against these.
+ * §4.6 and §4.8. Every slot that carries a share set, in table order: a Shamir
+ * slot (0x02) and a passphrase-and-shares slot (0x03). §4.8 has the strips of
+ * the second written exactly as the first's, set id `share_set_id_v2(slot_salt)`
+ * and a set code "like any other", so both are share sets to anything that
+ * matches a strip to a container.
  *
  * Reads the header and slot table only, never the payload, so the header copy
  * the workbench keeps of a container written straight to a file
  * (`KEYM2_HEADER_PEEK_BYTES`) is enough. Structural errors in what it does read
  * propagate, as above.
  */
-export function shamirSlotSaltsKeym2(data: Uint8Array): Uint8Array[] {
+export function shareSlotsKeym2(data: Uint8Array): Keym2ShareSlot[] {
   const core = parseKeym2CoreHeader(data);
   const slotCount = data[keym2SlotCountOffset(core.version)] as number;
   if (slotCount < SLOT_COUNT_MIN || slotCount > KEYM2_MAX_SLOTS) reject();
   const width = keym2SlotLen(core.cipher);
   const table = keym2SlotTableOffset(core.version);
   if (data.length < table + slotCount * width) reject();
-  const salts: Uint8Array[] = [];
+  const slots: Keym2ShareSlot[] = [];
   for (let i = 0; i < slotCount; i++) {
     const slot = parseKeym2Slot(data.subarray(table + i * width, table + (i + 1) * width));
-    if (slot !== null && slot.slotType === KEYM2_SLOT_TYPE_SHAMIR) salts.push(slot.salt);
+    if (slot === null) continue;
+    if (slot.slotType === KEYM2_SLOT_TYPE_SHAMIR) slots.push({ salt: slot.salt, needsPassword: false });
+    else if (slot.slotType === KEYM2_SLOT_TYPE_BOTH) slots.push({ salt: slot.salt, needsPassword: true });
   }
-  return salts;
+  return slots;
+}
+
+/**
+ * §4.6 and §4.8. The salt of each share-carrying slot, in table order, for the
+ * set code and set id: the paper vault prints the code beside the container,
+ * and the printout check compares a scanned strip's set id against these. The
+ * same slots as `shareSlotsKeym2`, without the password flag.
+ */
+export function shamirSlotSaltsKeym2(data: Uint8Array): Uint8Array[] {
+  return shareSlotsKeym2(data).map((slot) => slot.salt);
 }
 
 /**

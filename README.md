@@ -429,6 +429,10 @@ the server root fails the same way.
 [verify page](https://404secnotfound.github.io/Keymaker-v2/verify.html) prints
 them filled in for the build in front of you.
 
+The **Download for offline use** control in the app's top bar opens a short dialog
+with links to the latest release, to the verification steps and to this section.
+It points at the procedure above; it is not a one-click offline app.
+
 **Built-from-source removes the last party**, at the cost of trusting Node and
 the dependency tree instead. The build is reproducible and CI enforces that, so
 there is also a fourth posture — build it, compare your manifest to the
@@ -666,6 +670,7 @@ npm run test:verify-transport     # a verify sends back a byte count, never the 
 npm run test:worker-stream        # a file streamed through the worker: chunks in order, at most 4 un-acked; a decrypt's drain never ends in success for a bad or cut backup
 npm run test:save-target          # each browser's file limits, and a streamed save is never reported saved before it is
 npm run test:slot-transaction     # a new backup's ways in are written in one operation, deriving the password once
+npm run test:kdf-memory           # an Argon2id slot the device cannot allocate is reported as that, never as a wrong password; a write says nothing was written
 npm run test:backup-workflow      # a stale job cannot restore a success state; no step is shown done without evidence
 npm run test:recovery-envelopes   # KMPART2 names a corrupt part, a truncated tail, a mixed set
 npm run test:passkey-binding      # passkey enrolment's second tap is bound to the credential it made
@@ -691,7 +696,7 @@ npm run test:readme-local-recipe  # the README local-serving recipe puts index.h
 npm run test:release-gate         # deploy and release wait for every suite before signing
 npm run test:reproduced-manifest  # the sign job refuses a manifest no other runner reproduced
 npm run test:screenshots          # every README and walkthrough screenshot is one width
-npm run test:pq-signature         # the SLH-DSA cross-check verifier accepts and rejects what it should
+npm run test:pq-signature         # the SLH-DSA verifier accepts and rejects what it should, tarball contents included
 npm run test:verify-manifest-sigstore  # the manifest signature check refuses look-alike identities and attestation bundles
 npm run test:pq-statement         # the Python reference for the release statement builds and refuses what it should
 npm run test:pq-parity            # Python and JavaScript emit the same statement bytes and reject the same inputs
@@ -807,6 +812,25 @@ warning, because an argument sits in your shell history and was visible in the
 process list to every other account on the machine while the KDF ran. Prefer
 the interactive prompt, or `--shares-from` with a file only you can read.
 
+**What it does so a recovery cannot overwrite the backup it is reading.** Both
+scripts write `--out` to a temporary file next to it (`.keym-<random>.tmp`,
+readable only by you) and rename that into place when it is complete, so an
+existing file at `--out` is never left half-written: a full disk, an error or a
+single Ctrl-C leaves it as it was and removes the temporary file. If the run is
+killed (SIGTERM, SIGHUP, SIGKILL, power loss) or interrupted twice, a file named
+`.keym-<random>.tmp`, mode 0600, may remain beside the output and may hold
+plaintext; delete it. They refuse an `--out` that is the same file as `--in`,
+`--key-file`, `--shares-from` or a standard input redirected from a file that the command
+reads; a standard output or standard error redirected to one of those files; and
+an `--out` that is the same file as a redirected standard output or error. When
+standard error is one of those files the refusal goes to standard output rather
+than into it. A standard input redirected from a file is compared only with
+`--out`, standard output and standard error, so `--key-file K --out Y < K` is
+not refused. They do not detect a pipe:
+`cat backup.keym | python3 keym2.py decrypt --out backup.keym` hands the script
+no file name to compare, so write the output to a new name. The directory of
+`--out` must be writable and searchable; it need not be readable.
+
 **Two scripts, because there are two container generations.** The app writes
 **KEYM v3**, and `keym2.py` reads v4, v3 and v2 alike — one command, whichever
 year your backup is from. Backups older than that are **v1** and need `keym.py`;
@@ -906,5 +930,10 @@ Keymaker is a fork of [IttyBitz](https://github.com/seQRets/ittybitz) by seQRets
 licensed GPL-3. The cryptographic design — Argon2id, chained AEAD ciphers, the
 self-describing authenticated container, and the dice entropy calculator — is ported
 from the Morpheus project.
+
+The in-app offline download control and several roadmap ideas (Phase 10 in
+[docs/ROADMAP.md](docs/ROADMAP.md)) were inspired by
+[EntropyLab](https://github.com/OogaBoogaX/entropylab), which is released into the
+public domain. No code was taken from it.
 
 Licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
