@@ -45,6 +45,23 @@ export const MAX_PROBE_TIMEOUTS = 2;
 export const PROBE_TIMEOUT_MS = 10_000;
 
 /**
+ * How long a press of Encrypt File waits for a worker that has not yet
+ * answered, before it gives up and says so.
+ *
+ * Bounded by the save dialog, which needs the click's transient user
+ * activation, and the wait is spent *before* the dialog is called. Chromium
+ * keeps that activation for about five seconds (an inference from its
+ * documented behaviour, not something this repository measures; the browser
+ * test asserts the dialog still opens after a wait of this length). One second
+ * leaves four-fifths of it for the rest of the click, and still covers the
+ * ordinary cost of starting a worker and getting its first answer, which is
+ * tens to a few hundred milliseconds from a warm cache. It is also about as
+ * long as a person will sit looking at a button that has apparently done
+ * nothing. Never raise it past 1.5 s without re-reading both of those.
+ */
+export const SAVE_DIALOG_WAIT_MS = 1_000;
+
+/**
  * The longest `workerWillBeUsed()` can take to answer `false` when the worker
  * script never loads and never errors: every probe runs its full timeout, and
  * the last one gives up.

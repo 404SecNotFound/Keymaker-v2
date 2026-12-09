@@ -1530,8 +1530,18 @@ streaming protocol already existed. This part puts them on the page.
 - **Encrypt.** A file above 100 MB, up to 1 GiB, is encrypted where the page
   can save straight to a file the user chooses (`showSaveFilePicker` in a
   secure, top-level page) and has a worker: desktop Chromium. The save dialog
-  is the first thing the click waits for, because it needs the click's
-  activation. The worker streams the container to that file, and the page shows
+  is the first thing the click does once a worker is known to answer, because
+  it needs the click's activation. A page whose worker answered at load opens it
+  at once. After Stop, a switch of tab or input, Wipe now or the auto-lock the
+  worker is thrown away, so the press starts the check and waits up to one
+  second for it (`SAVE_DIALOG_WAIT_MS`, a fifth of the roughly five seconds
+  Chromium keeps a click's activation) and then goes on to the dialog in the
+  same press. If no worker has answered by then it opens nothing, reads nothing
+  and shows a toast, "Nothing was saved", asking for another press; a check that
+  fails in that second gives the "too large" refusal instead. The press decides
+  on what is true after the wait: a Stop, wipe, lock or switch, or a changed
+  file or password, opens nothing, and a second press during the wait is
+  ignored. The worker streams the container to that file, and the page shows
   progress from the chunks written. Closing the file is what saves it. Only
   after the close resolves does the page show a receipt, record the backup's
   digest and show any recovery shares, so shares never appear for a file that

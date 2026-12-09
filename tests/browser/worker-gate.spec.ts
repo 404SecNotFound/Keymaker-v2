@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { visible, selectCrypto, encryptText, STRONG_PASSWORD } from "./helpers";
-import { PROBE_TIMEOUT_MS } from "../../src/lib/worker-probe-policy";
-import { chosenFile, instrument, picker, toast, workerOps, writePlaintext } from "./stream-helpers";
+import { PROBE_TIMEOUT_MS, SAVE_DIALOG_WAIT_MS } from "../../src/lib/worker-probe-policy";
+import { chosenFile, instrument, MIB, picker, toast, workerOps, writePlaintext, writePlaintextAt } from "./stream-helpers";
 
 /**
  * A streamed encrypt opens its save dialog only for a worker that has answered,
@@ -37,9 +37,10 @@ const DECRYPT_NO_WORKER = "a .keym container, or a QR image to scan · 100 MB ma
 const DECRYPT_WORKER = "a .keym container, or a QR image to scan · 1 GB max, saved where you choose";
 const GATE_TITLE = "Nothing was saved";
 const GATE_BODY =
-  "This page is still starting the background worker that large files need, so nothing was chosen " +
+  "This page is starting the background worker that large files need, so nothing was chosen " +
   "and nothing was read. Press Encrypt File again in a moment. Your password and file are still here.";
-const STILL_STARTING = /still starting the background worker that large files need/;
+const STILL_STARTING = /starting the background worker that large files need/;
+const FORM_CHANGED = /The form changed while Encrypt File was waiting for the background worker/;
 const TOO_LARGE = /Files over 100 MB are encrypted in Keymaker's background worker, and this browser could not start one/;
 
 async function blockedContext(browser: Browser) {
@@ -118,6 +119,94 @@ const counts = (page: Page) =>
     return { spawned: w.__spawned, killed: w.__killed, pongs: w.__pongs };
   });
 
+/**
+ * Hold the page's `ping`s, from the moment the test says (`holdPingsFromNow`)
+ * until `releasePings`, or until `autoReleaseMs` after the first trusted click
+ * on Encrypt File (`releasePingsAfterPress`), timed inside the page so the
+ * margin does not include Playwright's own latency. The worker is real and
+ * loaded; it simply is not asked until the release, so the probe is "out"
+ * for exactly as long as the test wants.
+ */
+async function installPingHold(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __hold: boolean;
+      __held: Array<() => void>;
+      __autoReleaseMs: number | null;
+      __releasePings: () => void;
+    };
+    w.__hold = false;
+    w.__held = [];
+    w.__autoReleaseMs = null;
+    w.__releasePings = () => {
+      w.__hold = false;
+      for (const go of w.__held.splice(0)) go();
+    };
+    const post = Worker.prototype.postMessage as (this: Worker, ...a: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...a: unknown[]) {
+      if (w.__hold && (a[0] as { op?: unknown } | null)?.op === "ping") {
+        w.__held.push(() => post.apply(this, a));
+        return;
+      }
+      return post.apply(this, a);
+    } as typeof Worker.prototype.postMessage;
+    window.addEventListener(
+      "click",
+      (e) => {
+        if (!e.isTrusted || w.__autoReleaseMs === null) return;
+        const button = (e.target as Element | null)?.closest("button");
+        if (!button || !/^\s*Encrypt File\s*$/.test(button.textContent ?? "")) return;
+        const ms = w.__autoReleaseMs;
+        w.__autoReleaseMs = null;
+        setTimeout(() => w.__releasePings(), ms);
+      },
+      true
+    );
+  });
+}
+const holdPingsFromNow = (page: Page) => page.evaluate(() => ((window as unknown as { __hold: boolean }).__hold = true));
+const releasePings = (page: Page) => page.evaluate(() => (window as unknown as { __releasePings: () => void }).__releasePings());
+const releasePingsAfterPress = (page: Page, ms: number) =>
+  page.evaluate((m: number) => ((window as unknown as { __autoReleaseMs: number }).__autoReleaseMs = m), ms);
+
+/**
+ * When, on the page's own clock, each trusted click and each call of the save
+ * dialog happened, so a test can say how long a press took to open it.
+ * Installed after `instrument`, so it wraps the stand-in and calls it in the
+ * same task: the activation the stand-in reads is the click's own.
+ */
+async function installClock(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __clicks: { t: number; text: string }[]; __pickerAt: number[] };
+    w.__clicks = [];
+    w.__pickerAt = [];
+    window.addEventListener(
+      "click",
+      (e) => {
+        if (!e.isTrusted) return;
+        const button = (e.target as Element | null)?.closest("button");
+        w.__clicks.push({ t: performance.now(), text: (button?.textContent ?? "").trim() });
+      },
+      true
+    );
+    const inner = (window as { showSaveFilePicker?: (...a: unknown[]) => unknown }).showSaveFilePicker;
+    if (typeof inner === "function") {
+      (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = function (this: unknown, ...a: unknown[]) {
+        w.__pickerAt.push(performance.now());
+        return inner.apply(this, a);
+      };
+    }
+  });
+}
+/** Milliseconds from the first press of Encrypt File to the first call of the save dialog, or null if it never opened. */
+const pressToDialogMs = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __clicks: { t: number; text: string }[]; __pickerAt: number[] };
+    const press = w.__clicks.find((c) => c.text === "Encrypt File");
+    if (!press || w.__pickerAt.length === 0) return null;
+    return w.__pickerAt[0]! - press.t;
+  });
+
 async function open(page: Page) {
   await page.addInitScript(() => {
     try {
@@ -159,6 +248,16 @@ async function pressUntilRefused(page: Page, timeout = 5_000) {
       { timeout, intervals: [300], message: "the page never refused the file as too large" }
     )
     .toBeGreaterThan(0);
+}
+
+/**
+ * The toast is not on screen *now*. A retrying `toHaveCount(0)` is not that:
+ * it passes the moment a toast that was wrongly shown times out, which is how
+ * a negative control once failed to bite. Read the count once, at the instant
+ * that matters.
+ */
+async function expectNoToast(page: Page, text: string | RegExp, message?: string) {
+  expect(await toast(page, text).count(), message ?? `a toast that should not have been shown is on screen: ${text}`).toBe(0);
 }
 
 const opfsNames = (page: Page) =>
@@ -350,9 +449,10 @@ test.describe("a save dialog opens only for a worker that has answered", () => {
     }
   });
 
-  test("a healthy page is not held up: one press opens the dialog, no toast", async ({ page }, testInfo) => {
+  test("a healthy page is not held up: one press opens the dialog at once, no toast, no wait", async ({ page }, testInfo) => {
     const plain = writePlaintext(testInfo);
     await instrument(page);
+    await installClock(page);
     await countWorkers(page);
     await open(page);
     await expect(visible(page.getByText(LABEL_WORKER))).toBeVisible();
@@ -360,12 +460,17 @@ test.describe("a save dialog opens only for a worker that has answered", () => {
     await readyToEncrypt(page, plain);
     await encryptButton(page).click();
     await expect.poll(async () => (await picker(page)).calls.length).toBe(1);
+    // The default landing state has a proven worker, so there is nothing to
+    // wait for. Half the wait bound is generous for a click handler.
+    const took = await pressToDialogMs(page);
+    expect(took, "the dialog never opened").not.toBeNull();
+    expect(took!, "a press that needed no wait waited").toBeLessThan(SAVE_DIALOG_WAIT_MS / 2);
+    await expectNoToast(page, STILL_STARTING);
     await expect(visible(page.getByTestId("seal-receipt"))).toBeVisible({ timeout: 90_000 });
-    await expect(toast(page, STILL_STARTING)).toHaveCount(0);
     expect(await workerOps(page)).toContain("encrypt-stream");
   });
 
-  test("after an input switch and back, the first press asks and the next one goes through", async ({ page }, testInfo) => {
+  test("after an input switch and back, one press goes through", async ({ page }, testInfo) => {
     const plain = writePlaintext(testInfo);
     await instrument(page);
     await countWorkers(page);
@@ -376,18 +481,261 @@ test.describe("a save dialog opens only for a worker that has answered", () => {
     for (let i = 0; i < 3; i++) await switchInputTypeAndBack(page);
     await readyToEncrypt(page, plain);
 
-    // The worker was thrown away and nothing has asked again: this press says so and starts the probe.
+    // The worker was thrown away and nothing has asked again: the press starts
+    // the probe, waits for it, and goes on to the dialog.
     await encryptButton(page).click();
-    await expect(toast(page, STILL_STARTING)).toBeVisible();
-    expect((await picker(page)).calls).toHaveLength(0);
-    await expect
-      .poll(async () => (await counts(page)).pongs, { message: "the press did not start a probe" })
-      .toBeGreaterThan(before);
-
-    await encryptButton(page).click();
-    await expect.poll(async () => (await picker(page)).calls.length).toBe(1);
+    await expect.poll(async () => (await picker(page)).calls.length, { message: "the press opened no dialog" }).toBe(1);
+    await expectNoToast(page, STILL_STARTING);
+    expect((await counts(page)).pongs, "the press did not start a probe").toBeGreaterThan(before);
     await expect(visible(page.getByTestId("seal-receipt"))).toBeVisible({ timeout: 90_000 });
     expect(await workerOps(page)).toContain("encrypt-stream");
+  });
+});
+
+test.describe("a press waits briefly for a worker, then decides", () => {
+  /** A page whose worker has answered once, then been thrown away by a tab round trip; pings held from here. */
+  async function afterTabRoundTrip(page: Page, plain: string, opts: { hold?: boolean } = {}) {
+    await instrument(page);
+    await installClock(page);
+    await countWorkers(page);
+    await installPingHold(page);
+    await open(page);
+    await expect(visible(page.getByText(LABEL_WORKER))).toBeVisible();
+    await expect.poll(async () => (await counts(page)).pongs, { message: "the probe was never answered" }).toBeGreaterThan(0);
+    await decryptTab(page).click();
+    await visible(page.getByRole("tab", { name: "Encrypt", exact: true })).click();
+    await readyToEncrypt(page, plain);
+    if (opts.hold) await holdPingsFromNow(page);
+  }
+
+  test("after a tab round trip the first press opens the dialog: no toast, one press", async ({ page }, testInfo) => {
+    // Any cancelAllCryptoWork() throws away a healthy idle worker. A tab round
+    // trip is the commonest way there, and used to cost two presses.
+    const plain = writePlaintext(testInfo);
+    await afterTabRoundTrip(page, plain);
+
+    await encryptButton(page).click();
+    await expect.poll(async () => (await picker(page)).calls.length, { message: "the first press opened no dialog" }).toBe(1);
+    expect((await picker(page)).calls[0]!.activation).toBe(true);
+    await expectNoToast(page, STILL_STARTING);
+    await expect(visible(page.getByTestId("seal-receipt"))).toBeVisible({ timeout: 90_000 });
+    expect(await workerOps(page)).toContain("encrypt-stream");
+  });
+
+  test("after a Wipe now the first press opens the dialog", async ({ page }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    await afterTabRoundTrip(page, plain);
+    await visible(page.getByRole("button", { name: /Wipe now/i })).click();
+    await readyToEncrypt(page, plain);
+
+    await encryptButton(page).click();
+    await expect.poll(async () => (await picker(page)).calls.length, { message: "the first press after a wipe opened no dialog" }).toBe(1);
+    await expectNoToast(page, STILL_STARTING);
+    await expect(visible(page.getByTestId("seal-receipt"))).toBeVisible({ timeout: 90_000 });
+  });
+
+  test("a worker that answers late in the wait still gets its dialog, on the same press and the same click's activation", async ({ page }, testInfo) => {
+    // The probe is held and released 800 ms after the press, so the dialog is
+    // called about 0.8 s after the click. The stand-in refuses without
+    // transient activation, as the real dialog does; this is the test that
+    // the wait does not spend it.
+    const plain = writePlaintext(testInfo);
+    await afterTabRoundTrip(page, plain, { hold: true });
+    await releasePingsAfterPress(page, 800);
+
+    await encryptButton(page).click();
+    await expect.poll(async () => (await picker(page)).calls.length, { message: "the press opened no dialog after the wait" }).toBe(1);
+    const calls = (await picker(page)).calls;
+    expect(calls[0]!.activation, "the dialog was called without the click's activation").toBe(true);
+    const took = await pressToDialogMs(page);
+    expect(took!, "the dialog did not wait for the worker").toBeGreaterThanOrEqual(700);
+    expect(took!).toBeLessThan(SAVE_DIALOG_WAIT_MS + 500);
+    await expectNoToast(page, STILL_STARTING);
+    await expect(visible(page.getByTestId("seal-receipt"))).toBeVisible({ timeout: 90_000 });
+    expect(await workerOps(page)).toContain("encrypt-stream");
+    expect((await chosenFile(page)).size).toBeGreaterThan(0);
+  });
+
+  test("a second press during the wait starts no second job and no second dialog", async ({ page }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    await afterTabRoundTrip(page, plain, { hold: true });
+    await releasePingsAfterPress(page, 700);
+
+    await encryptButton(page).click();
+    await page.waitForTimeout(150);
+    await encryptButton(page).click({ timeout: 2_000 }).catch(() => {});
+    await page.waitForTimeout(150);
+    await visible(page.getByPlaceholder("Enter a strong password")).press("Enter").catch(() => {});
+    await expect.poll(async () => (await picker(page)).calls.length).toBeGreaterThan(0);
+    await expectNoToast(page, STILL_STARTING);
+    await expect(visible(page.getByTestId("seal-receipt"))).toBeVisible({ timeout: 90_000 });
+    // Past the end of any second wait there might have been.
+    await page.waitForTimeout(SAVE_DIALOG_WAIT_MS + 500);
+    expect((await picker(page)).calls, "a second press opened a second dialog").toHaveLength(1);
+    const ops = await workerOps(page);
+    expect(ops.filter((op) => op === "encrypt-stream"), "a second press started a second job").toHaveLength(1);
+  });
+
+  test("a second press cannot extend the first one's wait", async ({ page }, testInfo) => {
+    // Press at 0, press again at about 0.5 s, and the worker answers at 1.2 s:
+    // after the first press gave up (1.0 s) and before a second wait would
+    // have (about 1.5 s). The first press says so and nothing opens.
+    const plain = writePlaintext(testInfo);
+    await afterTabRoundTrip(page, plain, { hold: true });
+    await releasePingsAfterPress(page, 1_200);
+
+    await encryptButton(page).click();
+    await page.waitForTimeout(500);
+    await encryptButton(page).click({ timeout: 2_000 }).catch(() => {});
+    await expect(toast(page, STILL_STARTING), "the press that waited gave no answer when its wait ran out").toBeVisible();
+    await page.waitForTimeout(2_000);
+    expect(
+      (await picker(page)).calls,
+      "a second press carried the first one's wait past its bound, and a dialog opened"
+    ).toHaveLength(0);
+    expect(await workerOps(page)).not.toContain("encrypt-stream");
+  });
+
+  for (const change of ["input switch", "tab switch", "wipe"] as const) {
+    test(`${change} during the wait: nothing opens and the stale press says nothing`, async ({ page }, testInfo) => {
+      const plain = writePlaintext(testInfo);
+      await afterTabRoundTrip(page, plain, { hold: true });
+
+      await encryptButton(page).click();
+      if (change === "input switch") await switchInputTypeAndBack(page);
+      else if (change === "tab switch") {
+        await decryptTab(page).click();
+        await visible(page.getByRole("tab", { name: "Encrypt", exact: true })).click();
+      } else await visible(page.getByRole("button", { name: /Wipe now/i })).click();
+      await releasePings(page);
+      // Past the press's own deadline too.
+      await page.waitForTimeout(SAVE_DIALOG_WAIT_MS + 800);
+      expect((await picker(page)).calls, "a dialog opened for a press the person had moved on from").toHaveLength(0);
+      await expectNoToast(page, STILL_STARTING, "a press the person had moved on from still told them to press again");
+      await expectNoToast(page, FORM_CHANGED);
+      expect(await workerOps(page)).not.toContain("encrypt-stream");
+    });
+  }
+
+  for (const change of ["file", "password"] as const) {
+    test(`the ${change} changed during the wait: the worker answers, and nothing opens on the old one`, async ({ page }, testInfo) => {
+      const plain = writePlaintext(testInfo);
+      const small = writePlaintextAt(testInfo.outputPath("other.bin"), 1 * MIB);
+      await afterTabRoundTrip(page, plain, { hold: true });
+
+      await encryptButton(page).click();
+      if (change === "file") await page.locator("#encrypt-file").setInputFiles(small);
+      else await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD + "y");
+      await releasePings(page);
+      await expect(
+        toast(page, FORM_CHANGED),
+        "the press neither opened a dialog nor said why it did not"
+      ).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(
+        (await picker(page)).calls,
+        `a dialog opened for the ${change} the person had already replaced`
+      ).toHaveLength(0);
+      expect(await workerOps(page)).not.toContain("encrypt-stream");
+    });
+  }
+
+  test("a probe that never answers: the press gives up inside the bound with the toast, and a late answer opens nothing", async ({ page }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    await afterTabRoundTrip(page, plain, { hold: true });
+
+    await encryptButton(page).click();
+    // Bounded: the probe's own timeout is PROBE_TIMEOUT_MS, an order of magnitude longer.
+    await expect(
+      toast(page, STILL_STARTING),
+      "the press was still waiting well after its bound"
+    ).toBeVisible({ timeout: SAVE_DIALOG_WAIT_MS + 1_500 });
+    await expectNoToast(page, TOO_LARGE, "one unanswered probe was reported as a missing worker");
+    expect((await picker(page)).calls).toHaveLength(0);
+    await releasePings(page);
+    await page.waitForTimeout(1_000);
+    expect((await picker(page)).calls, "a press that had given up opened a dialog when the answer came").toHaveLength(0);
+    await expect(visible(page.getByPlaceholder("Enter a strong password"))).toHaveValue(STRONG_PASSWORD);
+    // The next press finds the answer.
+    await encryptButton(page).click();
+    await expect.poll(async () => (await picker(page)).calls.length).toBe(1);
+  });
+
+  test("the probe fails during the wait: the same press refuses the file as too large, no dialog", async ({ browser }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    const context = await blockedContext(browser);
+    const page = await context.newPage();
+    try {
+      await instrument(page);
+      const script = await holdWorkerScript(page, "abort");
+      await open(page);
+      await expect.poll(script.requests).toBeGreaterThan(0);
+      await expect(visible(page.getByText(LABEL_WORKER))).toBeVisible();
+      await readyToEncrypt(page, plain);
+
+      await encryptButton(page).click();
+      await page.waitForTimeout(200);
+      script.release();
+      await expect(
+        toast(page, TOO_LARGE),
+        "the probe failed inside the wait and the press showed something else"
+      ).toBeVisible();
+      await expectNoToast(page, STILL_STARTING);
+      expect((await picker(page)).calls).toHaveLength(0);
+      expect(await opfsNames(page)).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a probe cancelled while it is out is not reported as a missing worker: the 1 GB label stays and a large file goes through", async ({ browser }, testInfo) => {
+    // Cancelling a probe resolves nothing true or false for the page: a client
+    // that took the cancellation for "no worker" would flip the label to
+    // 100 MB and refuse the file. Cancel the probe, let the replacement load.
+    const plain = writePlaintext(testInfo);
+    const context = await blockedContext(browser);
+    const page = await context.newPage();
+    try {
+      await instrument(page);
+      await countWorkers(page);
+      const script = await holdWorkerScript(page, "continue");
+      await open(page);
+      await expect.poll(script.requests).toBeGreaterThan(0);
+      await expect(visible(page.getByText(LABEL_WORKER))).toBeVisible();
+      await switchInputTypeAndBack(page);
+      script.release();
+      await page.waitForTimeout(1_500);
+      await expect(page.getByText(LABEL_NO_WORKER), "a cancelled probe was reported as no worker").toHaveCount(0);
+      await readyToEncrypt(page, plain);
+      await expectNoToast(page, TOO_LARGE);
+      await encryptButton(page).click();
+      await expect.poll(async () => (await picker(page)).calls.length, { timeout: 20_000 }).toBe(1);
+      await expectNoToast(page, TOO_LARGE);
+      await expect(visible(page.getByTestId("seal-receipt"))).toBeVisible({ timeout: 90_000 });
+      expect(await workerOps(page)).toContain("encrypt-stream");
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("Enter in the password field while the probe is out opens no dialog until the worker answers", async ({ browser }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    const context = await blockedContext(browser);
+    const page = await context.newPage();
+    try {
+      await instrument(page);
+      const script = await holdWorkerScript(page, "abort");
+      await open(page);
+      await expect.poll(script.requests).toBeGreaterThan(0);
+      await expect(visible(page.getByText(LABEL_WORKER))).toBeVisible();
+      await readyToEncrypt(page, plain);
+      await visible(page.getByPlaceholder("Enter a strong password")).press("Enter");
+      await expect(toast(page, STILL_STARTING)).toBeVisible();
+      expect((await picker(page)).calls).toHaveLength(0);
+      script.release();
+    } finally {
+      await context.close();
+    }
   });
 });
 

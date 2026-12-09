@@ -46,15 +46,25 @@
   job was refused afterwards, so the file you chose got no backup. If you had
   chosen an existing file to overwrite, it may have been emptied. Encrypt now
   opens the dialog for a file above 100 MB only once the worker has answered a
-  check. Before that it opens nothing, reads nothing, starts the check and
+  check. If it has not (the page has just thrown its worker away, which Stop, a
+  switch of tab, of File and Text, Wipe now and the auto-lock all do, or the
+  first check is still out), the press starts the check and waits up to one
+  second for it, then goes on to the save dialog in the same press. If the
+  worker has not answered within that second it opens nothing, reads nothing and
   says "Nothing was saved ... Press Encrypt File again in a moment"; your
-  password and file stay where they are. The page now changes to "100 MB max"
-  when the worker stops (an error in it, a browser that refuses to start one,
-  or two checks that got no answer), whenever that happens. One check that
-  merely times out no longer changes it. After a Stop the limit can still read
-  1 GB until the next press of Encrypt File, which then shows the message above
-  and, once the check fails, the "too large" one. No dialog opens and no file is
-  touched meanwhile. The container format and the bytes written are unchanged.
+  password and file stay where they are. That message is still what you see if
+  no worker has answered within the second, so a worker that takes longer than
+  that to start still costs a second press each time the page discards it. If the
+  check fails inside the second, the press says the file is too large for this
+  browser instead. A second press during the wait is ignored. If you stop,
+  wipe, switch tab or input, or change the file or the password during the
+  wait, nothing opens: the press says nothing after a stop, wipe or switch, and
+  says the form changed after an edit. A page whose worker answered at load,
+  the usual case, opens the dialog at once with no wait. The page now changes
+  to "100 MB max" when the worker stops (an error in it, a browser that refuses
+  to start one, or two checks that got no answer), whenever that happens. One
+  check that merely times out, or is cancelled, no longer changes it. The
+  container format and the bytes written are unchanged.
 - **"Check this printout" no longer calls the strips of a backup whose strips
   need the password too a different backup.** A backup made with "The strips
   need the password too" has recovery strips like any other, but the check

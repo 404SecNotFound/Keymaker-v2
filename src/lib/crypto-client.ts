@@ -168,6 +168,40 @@ export function workerProvenNow(): boolean {
   return worker !== null && workerProven && !workerUnavailable;
 }
 
+/**
+ * Start (or join) the probe and wait up to `maxMs` for the current worker to
+ * answer it. Resolves true only if that worker has answered when it resolves,
+ * which is to say `workerProvenNow()` is true at that moment.
+ *
+ * Resolves false, and never rejects, when:
+ *   - the wait runs out (the probe keeps going; this only stops listening),
+ *   - the probe settles negative,
+ *   - or the probe is cancelled, by a Stop, a wipe or a switch of input. The
+ *     caller tells these apart from its own state, not from this answer.
+ *
+ * It does not report anything to `onWorkerUnavailable`: a wait that ran out
+ * or a cancelled probe is not a verdict on the worker.
+ */
+export function waitForWorkerProven(maxMs: number): Promise<boolean> {
+  if (workerProvenNow()) return Promise.resolve(true);
+  if (workerKnownUnavailable()) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(false), maxMs);
+    ready().then(
+      (answered) => {
+        clearTimeout(timer);
+        // The probe answered, but for the worker it was posted to: ask again
+        // whether that is the worker that exists now.
+        resolve(answered && workerProvenNow());
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(false);
+      }
+    );
+  });
+}
+
 const unavailableListeners = new Set<() => void>();
 /**
  * Be told when the client has given up on workers for good: the worker's
