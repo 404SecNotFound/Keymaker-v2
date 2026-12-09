@@ -609,6 +609,12 @@ export function useEncryptorState() {
    * it started with: a different one means the form it was acting on is gone.
    */
   const formVersionRef = useRef(0);
+  /**
+   * The sidebar view as last committed. The Workspace, Recovery and Docs items
+   * change it without touching the operation counter, so a press that waited
+   * reads it here to learn that the Encrypt view is no longer on screen.
+   */
+  const workspacePageRef = useRef<"workbench" | "workspace" | "recovery" | "docs">("workbench");
 
   // Decrypted-result QR modal state. This is purely a display-side concern —
   // the QR is generated from the already-decrypted `outputText`. It does not
@@ -2663,10 +2669,25 @@ export function useEncryptorState() {
       } finally {
         gateWaitRef.current = false;
       }
-      // Stop, a wipe, the auto-lock, a tab or an input switch moved the
-      // counter while this waited. Each says its own piece; this press, and
+      // A wipe, the auto-lock, a tab or an input switch moved the counter
+      // while this waited (Stop is not on screen until a job runs). Each says its own piece; this press, and
       // above all its toast, belong to a screen that is no longer there.
-      if (isStale()) return;
+      // Or the person left the Encrypt view for Workspace, Recovery or Docs.
+      // A dialog over that page would answer a press they can no longer see.
+      if (isStale() || workspacePageRef.current !== "workbench") return;
+      // The file, the password or another setting changed while this waited,
+      // and everything below reads the old ones. Checked before the worker's
+      // answer, because it is true whatever the worker did, and the toast
+      // below says the password and file are still here.
+      if (formVersionRef.current !== formVersion) {
+        toast({
+          title: "Nothing was saved",
+          description:
+            "The form changed while Encrypt File was waiting for the background worker, so nothing was " +
+            "chosen and nothing was read. Press Encrypt File again.",
+        });
+        return;
+      }
       if (!proven || !workerProvenNow()) {
         if (workerKnownUnavailable()) {
           // The probe settled against the worker during the wait: the page's
@@ -2684,17 +2705,6 @@ export function useEncryptorState() {
               "Your password and file are still here.",
           });
         }
-        return;
-      }
-      // The worker answered, but the file, the password or another setting
-      // changed while this waited, and everything below reads the old ones.
-      if (formVersionRef.current !== formVersion) {
-        toast({
-          title: "Nothing was saved",
-          description:
-            "The form changed while Encrypt File was waiting for the background worker, so nothing was " +
-            "chosen and nothing was read. Press Encrypt File again.",
-        });
         return;
       }
     }
@@ -3672,6 +3682,9 @@ export function useEncryptorState() {
   useEffect(() => {
     formVersionRef.current++;
   }, [processData]);
+  useEffect(() => {
+    workspacePageRef.current = workspacePage;
+  }, [workspacePage]);
 
   /**
    * Phase 2 of a streamed decrypt: "Save decrypted file…".

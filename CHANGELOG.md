@@ -56,10 +56,11 @@
   no worker has answered within the second, so a worker that takes longer than
   that to start still costs a second press each time the page discards it. If the
   check fails inside the second, the press says the file is too large for this
-  browser instead. A second press during the wait is ignored. If you stop,
-  wipe, switch tab or input, or change the file or the password during the
-  wait, nothing opens: the press says nothing after a stop, wipe or switch, and
-  says the form changed after an edit. A page whose worker answered at load,
+  browser instead. A second press during the wait is ignored. If you wipe,
+  the page locks, you switch tab, input or sidebar view, or you change a
+  setting during the wait, nothing opens: the press says nothing after a wipe,
+  lock or switch, and says the form changed after an edit, whatever the worker
+  did. A page whose worker answered at load,
   the usual case, opens the dialog at once with no wait. The page now changes
   to "100 MB max" when the worker stops (an error in it, a browser that refuses
   to start one, or two checks that got no answer), whenever that happens. One

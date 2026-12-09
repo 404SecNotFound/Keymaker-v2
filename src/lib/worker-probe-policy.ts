@@ -52,7 +52,8 @@ export const PROBE_TIMEOUT_MS = 10_000;
  * activation, and the wait is spent *before* the dialog is called. Chromium
  * keeps that activation for about five seconds (an inference from its
  * documented behaviour, not something this repository measures; the browser
- * test asserts the dialog still opens after a wait of this length). One second
+ * test asserts the dialog still opens, with activation, for an answer that
+ * arrives 800 ms into the wait). One second
  * leaves four-fifths of it for the rest of the click, and still covers the
  * ordinary cost of starting a worker and getting its first answer, which is
  * tens to a few hundred milliseconds from a warm cache. It is also about as

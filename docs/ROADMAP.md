@@ -1539,8 +1539,8 @@ streaming protocol already existed. This part puts them on the page.
   same press. If no worker has answered by then it opens nothing, reads nothing
   and shows a toast, "Nothing was saved", asking for another press; a check that
   fails in that second gives the "too large" refusal instead. The press decides
-  on what is true after the wait: a Stop, wipe, lock or switch, or a changed
-  file or password, opens nothing, and a second press during the wait is
+  on what is true after the wait: a wipe, lock, switch of tab or input, a move
+  to another sidebar view, or a changed setting opens nothing, and a second press during the wait is
   ignored. The worker streams the container to that file, and the page shows
   progress from the chunks written. Closing the file is what saves it. Only
   after the close resolves does the page show a receipt, record the backup's

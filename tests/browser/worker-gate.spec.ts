@@ -883,3 +883,103 @@ test.describe("the page is told when the client gives up on workers", () => {
     await expect(toast(page, TOO_LARGE)).toHaveCount(0);
   });
 });
+
+test.describe("a press that waited acts on what is true after the wait", () => {
+  async function setup(page: Page, plain: string) {
+    await instrument(page);
+    await installClock(page);
+    await countWorkers(page);
+    await installPingHold(page);
+    await open(page);
+    await expect(visible(page.getByText(LABEL_WORKER))).toBeVisible();
+    await expect.poll(async () => (await counts(page)).pongs).toBeGreaterThan(0);
+    await decryptTab(page).click();
+    await visible(page.getByRole("tab", { name: "Encrypt", exact: true })).click();
+    await readyToEncrypt(page, plain);
+    await holdPingsFromNow(page);
+  }
+
+  for (const nav of ["Docs", "Recovery", "Workspace"] as const) {
+    test(`moving to ${nav} during the wait: the worker answers, and no dialog opens over that view`, async ({ page }, testInfo) => {
+      const plain = writePlaintext(testInfo);
+      await setup(page, plain);
+      await encryptButton(page).click();
+      await visible(page.getByRole("tab", { name: nav, exact: true })).click();
+      await releasePings(page);
+      await page.waitForTimeout(SAVE_DIALOG_WAIT_MS + 800);
+      const calls = (await picker(page)).calls;
+      const encryptPanelVisible = await page.getByRole("button", { name: /^Encrypt File$/ }).filter({ visible: true }).count();
+      expect(calls, `a dialog opened after the person navigated to ${nav}`).toHaveLength(0);
+    });
+  }
+
+
+
+  test("the password cleared during a wait that times out: the toast says the form changed, not that the password is still here", async ({ page }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    await setup(page, plain);
+    await encryptButton(page).click();
+    await visible(page.getByPlaceholder("Enter a strong password")).fill("");
+    await expect(toast(page, FORM_CHANGED)).toBeVisible({ timeout: SAVE_DIALOG_WAIT_MS + 1500 });
+    await expect(toast(page, STILL_STARTING), "the toast said the password is still here, but it was cleared").toHaveCount(0);
+    expect((await picker(page)).calls).toHaveLength(0);
+  });
+
+  test("the file removed during a wait that times out: the toast says the form changed, not that the file is still here", async ({ page }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    await setup(page, plain);
+    await encryptButton(page).click();
+    await visible(page.getByRole("button", { name: "Remove file" })).first().click();
+    await expect(toast(page, FORM_CHANGED)).toBeVisible({ timeout: SAVE_DIALOG_WAIT_MS + 1500 });
+    await expect(toast(page, STILL_STARTING), "the toast said the file is still here, but it was removed").toHaveCount(0);
+    expect((await picker(page)).calls).toHaveLength(0);
+  });
+
+  test("the KDF switched during the wait: the worker answers, and nothing opens on the old setting", async ({ page }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    await setup(page, plain);
+    await encryptButton(page).click();
+    await visible(page.getByRole("button").filter({ hasText: "Argon2id" })).click();
+    await releasePings(page);
+    await page.waitForTimeout(SAVE_DIALOG_WAIT_MS + 500);
+    const calls = (await picker(page)).calls;
+    expect(calls).toHaveLength(0);
+    await expect(toast(page, FORM_CHANGED)).toBeVisible();
+  });
+
+  test("a key file turned on during the wait: the worker answers, and nothing opens on the old setting", async ({ page }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    await setup(page, plain);
+    await encryptButton(page).click();
+    await visible(page.locator("#use-keyfile")).click();
+    await releasePings(page);
+    await page.waitForTimeout(SAVE_DIALOG_WAIT_MS + 500);
+    const calls = (await picker(page)).calls;
+    expect(calls).toHaveLength(0);
+  });
+
+});
+
+test.describe("a stale press does not block the next one", () => {
+  test("after a press made stale by an input switch, the next press still opens the dialog", async ({ page }, testInfo) => {
+    const plain = writePlaintext(testInfo);
+    await instrument(page);
+    await countWorkers(page);
+    await installPingHold(page);
+    await open(page);
+    await expect(visible(page.getByText(LABEL_WORKER))).toBeVisible();
+    await expect.poll(async () => (await counts(page)).pongs).toBeGreaterThan(0);
+    await readyToEncrypt(page, plain);
+    await switchInputTypeAndBack(page);
+    await holdPingsFromNow(page);
+    await encryptButton(page).click();
+    await page.locator("#encrypt-file").setInputFiles([]).catch(() => {});
+    await textTab(page).click();
+    await fileTab(page).click();
+    await releasePings(page);
+    await page.waitForTimeout(SAVE_DIALOG_WAIT_MS + 500);
+    await readyToEncrypt(page, plain);
+    await encryptButton(page).click();
+    await expect.poll(async () => (await picker(page)).calls.length, { message: "the press after a stale one was ignored", timeout: 5_000 }).toBe(1);
+  });
+});
