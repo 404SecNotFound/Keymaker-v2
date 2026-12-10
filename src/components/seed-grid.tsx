@@ -303,6 +303,40 @@ function scanSeedText(raw: string): {
 }
 
 /**
+ * True when the text's order and its labels cannot disagree: nothing between
+ * the words varies, no word is broken, and every number stands before the word
+ * that sits at that position in the text ("1. a b c 4. d"). Then the words in
+ * the order they stand are the words in the order the labels state, and reading
+ * them off in that order cannot put them in the wrong cells. A number that
+ * names any other position, or has no word after it, is a label that may say a
+ * different order, and this is false.
+ *
+ * Used by `seedWordsFromText` only, for a text the paste reader refused for
+ * having some of its words numbered and not others.
+ */
+function labelsAgreeWithOrder(text: string): boolean {
+  const { items, slips, broken, varies } = scanSeedText(text);
+  if (slips > 0 || broken > 0 || varies > 0) return false;
+  let words = 0;
+  let waiting = false;
+  for (const it of items) {
+    if (it.kind === "number") {
+      if (waiting || it.value !== words + 1) return false;
+      waiting = true;
+    } else {
+      waiting = false;
+      words++;
+    }
+  }
+  return !waiting;
+}
+
+/** The words of the text in the order they stand, as `scanSeedText` reads them. */
+function scannedWords(text: string): string[] {
+  return scanSeedText(text).items.flatMap((it) => (it.kind === "word" ? [it.word] : []));
+}
+
+/**
  * What a paste says to do.
  *
  * `plain`: no numbering, so the words go in clipboard order from the cell
@@ -440,13 +474,71 @@ export function parseSeedPaste(text: string): SeedPaste {
 }
 
 /**
- * Free text as grid words: split on whitespace, cleaned, sized to a valid
- * length. Numbering ("1." / "7)") falls away with the other non-letters, so a
- * phrase copied from a numbered list lands in the right cells.
+ * What entering Seed Phrase mode from text makes of the text: the words for
+ * the cells, or a refusal that places nothing.
  */
-export function seedWordsFromText(text: string): string[] {
-  const parts = text.split(/\s+/).map(cleanSeedWord).filter(Boolean).slice(0, 24);
-  return resizeSeedWords(parts, seedCountFor(Math.max(parts.length, 12)));
+export type SeedText =
+  | { kind: "words"; words: string[] }
+  | { kind: "refused"; message: string };
+
+/**
+ * Free text as grid words, sized to a valid length. This asks `parseSeedPaste`,
+ * the one reader of text for this grid, so a list is placed in the order its
+ * numbers state, or refused with nothing placed, exactly as the same text
+ * pasted into a cell would be.
+ *
+ * Numbered, each word is put in the cell its number names (a list that starts
+ * at 13 leaves cells 1 to 12 empty). Unnumbered, the words go in the order they
+ * stand and only the first 24 are kept, as they always were. A text with one
+ * word or none is cleaned a word at a time, as a cell cleans what it is given,
+ * because there is no order in it to get wrong.
+ *
+ * One case is not decided by the reader. Text the reader refuses, because
+ * numbering it cannot read or a label that differs from word to word could be
+ * carrying an order, is refused here only when it holds 12 to 24 words once
+ * cleaned, the size at which a grid can be a phrase. Reading its letters alone
+ * would put a two-column list copied row by row in the wrong cells, and for
+ * some phrases the wrong order passes the checksum. Below 12 words, or above
+ * 24, it is not a phrase, and it is cleaned into the grid as it always was,
+ * with the original text kept and given back when the mode is left unedited
+ * (S-05: a note such as "Vault PIN 4471, Safe combo 12-34-56 Upper" is a
+ * secret the grid cannot hold and must not rewrite). The limit of that rule:
+ * a list of 11 words, or 13, that states an order the reader cannot read is
+ * placed in clipboard order, and the grid cannot say its checksum matches until
+ * the person has typed the rest.
+ *
+ * Nor is it refused when its labels can only agree with the order it stands in
+ * (`labelsAgreeWithOrder`): "1. abandon abandon ... about", a phrase typed with
+ * a stray "1." on its first word. The paste reader refuses that for its mixed
+ * numbering, which is right for a paste, but a number that names the position
+ * its word is already in states no order to get wrong. Its words are the ones
+ * the reader's scan found, in the order it checked, not the text split on
+ * whitespace: a heading in fullwidth letters is not a word of the phrase, and
+ * words joined by a comma are two.
+ */
+export function seedWordsFromText(text: string): SeedText {
+  const paste = parseSeedPaste(text);
+  if (paste.kind === "numbered") {
+    const offset = paste.start - 1;
+    const placed = [...Array.from({ length: offset }, () => ""), ...paste.words];
+    return { kind: "words", words: resizeSeedWords(placed, seedCountFor(Math.max(placed.length, 12))) };
+  }
+  const cleaned = text.split(/\s+/).map(cleanSeedWord).filter(Boolean);
+  let parts: string[];
+  if (paste.kind === "plain" && paste.words.length >= 2) {
+    parts = paste.words;
+  } else if (paste.kind === "refused" && cleaned.length >= 12 && cleaned.length <= 24) {
+    if (!labelsAgreeWithOrder(text)) return { kind: "refused", message: paste.message };
+    // The words `labelsAgreeWithOrder` checked, in the order it checked them,
+    // and not the whitespace split of the text: a heading in fullwidth letters,
+    // or words joined by commas, are cut differently by the two, and the cells
+    // must get the words whose order was vouched for.
+    parts = scannedWords(text);
+  } else {
+    parts = cleaned;
+  }
+  const kept = parts.slice(0, 24);
+  return { kind: "words", words: resizeSeedWords(kept, seedCountFor(Math.max(kept.length, 12))) };
 }
 
 /**
@@ -545,6 +637,65 @@ export function decidePaste(words: readonly string[], i: number, text: string): 
   if (parts.length === 0) return { kind: "refuse", message: `Nothing was placed. ${NO_PLAIN_LETTERS}` };
   const { next, focus } = placeWords(words, i, parts);
   return { kind: "place", words: next, focus };
+}
+
+/**
+ * The inputTypes of an `input` event that put text of someone else's choosing
+ * into a cell, a whole one: a drop, a paste the browser carried out itself, a
+ * spell-checker or keyboard replacing a word.
+ */
+const INSERTING = new Set([
+  "insertFromDrop",
+  "insertFromPaste",
+  "insertFromPasteAsQuotation",
+  "insertFromYank",
+  "insertReplacementText",
+]);
+
+const codePoints = (s: string) => Array.from(s).length;
+
+/**
+ * The text an `input` event on a cell inserted, when it was inserted and not
+ * typed; null when it was typed, deleted or composed.
+ *
+ * A key press is one character, so a keystroke, Backspace, a Space after a
+ * word, and an IME composition (which is the input method's, a piece at a
+ * time) are all typed, and a cell has always cleaned what is typed: digits
+ * typed in it are dropped, one at a time. Anything bigger arrives whole and is
+ * a paste in everything but name, and is read as one (`handleInput`). What
+ * tells them apart, in the order it is trusted:
+ *
+ * - `inputType`. A drop, a browser-side paste, a yank or a replacement is
+ *   inserted, with `data` as the text; a deletion, undo or composition is
+ *   typed; `insertText` is typed when its `data` is one character, and
+ *   inserted when it is more (a clipboard chip on a phone, a keyboard's
+ *   suggestion, a scripted insertion).
+ * - With no `inputType` (or an `insertText` that carries no `data`), as an
+ *   autofill or a script sets a value and fires a bare `input` event: the size
+ *   of the change against the value the cell held.
+ *   One character in or out of it is typing; more is inserted, and the text is
+ *   the whole new value.
+ */
+export function insertedText(before: string, raw: string, event: unknown): string | null {
+  const e = (event ?? {}) as { inputType?: unknown; data?: unknown; isComposing?: unknown };
+  const type = typeof e.inputType === "string" ? e.inputType : "";
+  const data = typeof e.data === "string" && e.data !== "" ? e.data : null;
+  if (e.isComposing === true || type === "insertCompositionText") return null;
+  if (type.startsWith("delete") || type.startsWith("history")) return null;
+  if (INSERTING.has(type)) return data ?? raw;
+  if (type === "insertText" && data !== null) return codePoints(data) > 1 ? data : null;
+  if (type !== "" && type !== "insertText") return null;
+  let head = 0;
+  while (head < before.length && head < raw.length && before[head] === raw[head]) head++;
+  let tail = 0;
+  while (
+    tail < before.length - head &&
+    tail < raw.length - head &&
+    before[before.length - 1 - tail] === raw[raw.length - 1 - tail]
+  ) {
+    tail++;
+  }
+  return codePoints(raw.slice(head, raw.length - tail)) > 1 ? raw : null;
 }
 
 type Tone = "muted" | "danger" | "success";
@@ -742,23 +893,63 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   };
 
   /**
-   * Several words at once — a paste, or a phrase typed with spaces faster
-   * than the key handler saw them. Filled from this cell on, growing the grid
-   * to the next valid length when they do not fit and dropping what would not
-   * fit in 24. Focus lands after the last word placed.
+   * Say why text was not placed. The grid is left exactly as it was; the
+   * status line carries the message beside the grid's usual verdict.
    */
-  const distribute = (i: number, parts: string[]) => {
-    const { next, focus } = placeWords(words, i, parts);
-    onChange(next);
-    pendingFocus.current = focus;
+  const refuse = (message: string) => {
+    refusals.current += 1;
+    setRefusal({ text: message, cells: cellsKey, seq: refusals.current });
   };
 
-  const handleInput = (i: number, raw: string) => {
+  /**
+   * What a cell is given when it is changed. Text that was inserted, not typed
+   * (`insertedText`: a drop, an autofill, a clipboard chip on a phone), is
+   * read by `parseSeedPaste` and decided by `decidePaste`, exactly as a paste
+   * of the same text is. No paste event comes with those, and the value used
+   * to be split on whitespace with its digits stripped, which put a numbered
+   * list in clipboard order, and a "7.absent" with no whitespace in it never
+   * reached the reader at all. So here too a list is placed by its numbers or
+   * refused, a numbered one or two words that would replace a different word
+   * are refused as a paste of them is, and text with no a to z letters is
+   * refused with the same reason. A refusal leaves the cell and the grid as
+   * they were: the value is not written back, and the controlled input shows
+   * the old one again.
+   *
+   * What is typed is the cell's own: a character at a time, the digits among
+   * them cleaned away, and a word followed by a space completed. One word,
+   * however it is spaced and however it arrived, is the keyboard's too: a
+   * completion, a mobile keyboard's trailing space, a word replaced by the
+   * spell-checker. A typed value with whitespace and letters in it (an input
+   * method composing "ab cd") is still read as it was.
+   */
+  const handleInput = (i: number, raw: string, event?: unknown) => {
+    const inserted = insertedText(words[i] ?? "", raw, event);
+    let one: string | null = null;
+    if (inserted !== null || (/\s/.test(raw) && /[A-Za-z]/.test(raw))) {
+      setRefusal(null);
+      const text = inserted ?? raw;
+      const paste = parseSeedPaste(text);
+      if (paste.kind === "plain" && paste.words.length === 1) {
+        // The word the reader found, which is the one a paste of it places.
+        if (text === raw) one = paste.words[0]!;
+      } else {
+        const action = decidePaste(words, i, text);
+        if (action.kind === "refuse") {
+          refuse(action.message);
+          return;
+        }
+        if (action.kind === "place") {
+          onChange(action.words);
+          pendingFocus.current = action.focus;
+          return;
+        }
+        // "browser": nothing to split, and the cell cleans what it is given.
+      }
+    }
     if (/\s/.test(raw)) {
-      const parts = raw.split(/\s+/).map(cleanSeedWord).filter(Boolean);
-      if (parts.length === 0) setWord(i, "");
-      else if (parts.length === 1) commit(i, parts[0]!);
-      else distribute(i, parts);
+      const word = one ?? raw.split(/\s+/).map(cleanSeedWord).filter(Boolean)[0];
+      if (word === undefined) setWord(i, "");
+      else commit(i, word);
       return;
     }
     setWord(i, cleanSeedWord(raw));
@@ -931,7 +1122,7 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
                 aria-activedescendant={open ? optionId(activeIndex) : undefined}
                 aria-invalid={state === "flagged" || undefined}
                 value={w}
-                onChange={(e) => handleInput(i, e.target.value)}
+                onChange={(e) => handleInput(i, e.target.value, e.nativeEvent)}
                 onPaste={(e) => handlePaste(i, e)}
                 onKeyDown={(e) => handleKeyDown(i, e)}
                 onFocus={() => setFocused(i)}
