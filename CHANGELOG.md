@@ -66,6 +66,38 @@
   to start one, or two checks that got no answer), whenever that happens. One
   check that merely times out, or is cancelled, no longer changes it. The
   container format and the bytes written are unchanged.
+- **A numbered list reaches the seed phrase grid in its numbered order by every
+  route, or is refused.** A phrase copied from a two-column list row by row
+  reads "1. a 7. g 2. b 8. h", and a paste into a cell was already placed by
+  its numbers or refused. Two other routes still threw the numbers away and
+  filled the cells in clipboard order: pasting the list into the Text box and
+  then pressing Seed phrase, and text that reaches a cell without a paste, such
+  as a list dragged into it. For some phrases the wrong order passes the
+  checksum, so the grid said "Checksum matches" about a phrase that was not the
+  one on the page, and from the Text box the text was rewritten to it and that
+  was sealed. Both routes now read the text the way a paste is read. A list
+  that states its order goes in that order. One whose order cannot be told is
+  refused with nothing placed. From the Text box, pressing Seed phrase (or the
+  Seed phrase door) stays on Text, leaves the text as it was and says why under
+  the box; nothing else moves, so a seal in progress and a backup on screen are
+  left alone, no question about losing the backup is asked, and the door does
+  not turn on recovery shares. In a cell the grid is left as it was and the
+  status line gives the same reason.
+  Text that is inserted into a cell is told from text that is typed: a drop, an
+  autofill or a clipboard chip is read as a paste of the same text would be
+  (numbers with no space after them such as "7.absent", words joined by commas,
+  and text with no a to z letters included), and a numbered one or two words
+  that would replace a different word are held to the rule a paste of them is
+  (nothing is placed and the status line names the box). Typing, Backspace, a
+  word followed by a space, and a spell-checker replacing one word are as they
+  were. Words with no numbering go in the order they stand, as before; a comma
+  with no space after it now separates two words, as it does in a paste, where
+  it used to glue them into one. From the Text box, a text that is
+  not the size of a phrase (fewer than 12 words or more than 24, such as a note
+  with digits and punctuation) still goes into the grid cleaned and comes back
+  as typed when the grid is left unedited. A notice about the text is taken
+  down by whatever changes or empties it: a seal, a wipe, the lock, a change of
+  tab, an edit, or a switch that is made.
 - **"Check this printout" no longer calls the strips of a backup whose strips
   need the password too a different backup.** A backup made with "The strips
   need the password too" has recovery strips like any other, but the check
