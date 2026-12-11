@@ -72,7 +72,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
+          # No dependency cache. A cache is written by whichever job saved
+          # it first under this key, including a job with no token at all, and
+          # restoring it here would put that job's files into one that signs,
+          # attests, publishes or is compared for reproducibility.
+          package-manager-cache: false
 
       - run: npm ci
 
@@ -125,7 +129,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
+          # No dependency cache. A cache is written by whichever job saved
+          # it first under this key, including a job with no token at all, and
+          # restoring it here would put that job's files into one that signs,
+          # attests, publishes or is compared for reproducibility.
+          package-manager-cache: false
 
       # No lifecycle scripts, for the reason above. The signer needs the
       # `sigstore` package and nothing else to have executed.

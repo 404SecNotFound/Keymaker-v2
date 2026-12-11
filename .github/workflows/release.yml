@@ -208,7 +208,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
+          # No dependency cache. A cache is written by whichever job saved
+          # it first under this key, including a job with no token at all, and
+          # restoring it here would put that job's files into one that signs,
+          # attests, publishes or is compared for reproducibility.
+          package-manager-cache: false
 
       - run: npm ci
 
@@ -258,7 +262,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
+          # No dependency cache. A cache is written by whichever job saved
+          # it first under this key, including a job with no token at all, and
+          # restoring it here would put that job's files into one that signs,
+          # attests, publishes or is compared for reproducibility.
+          package-manager-cache: false
 
       # No lifecycle scripts: this job holds the token, so nothing it installs
       # is allowed to run code.
@@ -348,6 +356,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/unpack && cd /tmp/unpack
           tar -xzf "$GITHUB_WORKSPACE/keymaker-$TAG.tar.gz"
+          test "$(ls -A)" = "keymaker-$TAG"
           cd "keymaker-$TAG"
           sha256sum -c SHA256SUMS
 
@@ -393,6 +402,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          # No dependency cache. A cache is written by whichever job saved
+          # it first under this key, including a job with no token at all, and
+          # restoring it here would put that job's files into one that signs,
+          # attests, publishes or is compared for reproducibility.
+          package-manager-cache: false
 
       # Deliberately no `npm ci`. scripts/release-notes.mjs reads two files and
       # writes text; it has no dependencies. This job can write to the
