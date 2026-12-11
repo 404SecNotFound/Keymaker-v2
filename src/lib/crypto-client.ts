@@ -49,7 +49,34 @@ export interface DecryptOutcome {
 interface Pending {
   resolve: (value: never) => void;
   reject: (reason: unknown) => void;
+  /** The `op` a successful answer to this request must carry. */
+  expect: Extract<CryptoResponse, { ok: true }>["op"];
 }
+
+/**
+ * The `op` a successful answer carries, for each request `op`. An answer with
+ * any other `op` came from a worker that read the request differently, such as
+ * an older one that took a `verify` for a `decrypt` and handed back the
+ * plaintext, and is refused.
+ */
+const ANSWER_OP: Record<Exclude<CryptoRequest["op"], "ack">, Extract<CryptoResponse, { ok: true }>["op"]> = {
+  ping: "ping",
+  encrypt: "encrypt",
+  decrypt: "decrypt",
+  verify: "verify",
+  calibrate: "calibrate",
+  "encrypt-stream": "encrypt-stream",
+  "open-stream": "opened",
+  drain: "drain",
+  "close-stream": "close-stream",
+};
+
+/**
+ * The worker bundle this page was built beside (scripts/build-crypto-worker.mjs
+ * via next.config.js). Empty when the worker was not bundled by that script,
+ * which turns the check off.
+ */
+const EXPECTED_WORKER_BUILD = process.env.KEYMAKER_WORKER_BUILD || "";
 
 let worker: Worker | null = null;
 /** Set once the worker has proven unusable, so we stop retrying on every call. */
@@ -176,6 +203,25 @@ function spawn(): Worker | null {
       const entry = pending.get(res.id);
       if (!entry) return;
       pending.delete(res.id);
+
+      if (res.ok === true && res.op !== entry.expect) {
+        // Not the answer to the question asked. Whatever it carries is erased
+        // rather than handed on, and the worker is not trusted again.
+        const carried = (res as { data?: unknown }).data;
+        if (carried instanceof ArrayBuffer) secureErase(carried);
+        workerUnavailable = true;
+        readiness = Promise.resolve(false);
+        entry.reject(
+          new KeymakerError(
+            "worker-failed",
+            "The background worker answered a different request than the one sent, so its " +
+              "answer was discarded. Reload the page to load a matching copy and try again."
+          )
+        );
+        failAllPending(new KeymakerError("worker-failed", "The background worker was stopped after a mismatched answer."));
+        terminate();
+        return;
+      }
 
       if (res.ok === false) {
         // Rebuild the typed error. Without this the Phase 1 distinction is lost
@@ -305,11 +351,22 @@ function ready(): Promise<boolean> {
       resolve(false);
     }, PROBE_TIMEOUT_MS);
     pending.set(id, {
-      resolve: (() => {
+      expect: "ping",
+      resolve: ((answer: { build?: unknown }) => {
         clearTimeout(timer);
         // A late answer clears the slate: the earlier timeout was the slow link
         // it was assumed to be, and should not count against a later hiccup.
         probes.onAnswer();
+        if (EXPECTED_WORKER_BUILD && answer?.build !== EXPECTED_WORKER_BUILD) {
+          // A worker from another build, typically an older crypto-worker.js
+          // kept by the service worker under newer HTML. It would run, and
+          // ignore every request field it does not know. Not a transient
+          // fault: the page uses its in-thread code for the rest of the visit.
+          workerUnavailable = true;
+          terminate();
+          resolve(false);
+          return;
+        }
         resolve(true);
       }) as unknown as (v: never) => void,
       reject: (reason) => {
@@ -386,7 +443,13 @@ function post<T extends CryptoResponse>(
     postEpoch++;
   }
   return new Promise<T>((resolve, reject) => {
-    pending.set(request.id, { resolve: resolve as (v: never) => void, reject });
+    // A streamed verify is an `open-stream` whose purpose is "verify", and it
+    // is answered as a verify.
+    const expect =
+      request.op === "open-stream" && (request as { purpose?: string }).purpose === "verify"
+        ? "verify"
+        : ANSWER_OP[request.op as keyof typeof ANSWER_OP];
+    pending.set(request.id, { resolve: resolve as (v: never) => void, reject, expect });
     w.postMessage(request, transfer);
   });
 }

@@ -89,6 +89,13 @@ test("a cipher that cannot be loaded is named, and the password is not blamed", 
   }
 });
 
+/**
+ * The page uses a worker only when its probe answer carries the id of the
+ * worker built beside it (scripts/build-crypto-worker.mjs), so a stub has to
+ * claim that id to be used at all.
+ */
+const WORKER_BUILD = readFileSync(join(process.cwd(), ".crypto-worker-build-id"), "utf8").trim();
+
 test("a worker that dies mid-operation is named, and the password is not blamed", async ({ browser }) => {
   const fixture = JSON.parse(
     readFileSync(join(process.cwd(), "tests/browser/fixtures/expensive-pbkdf2.json"), "utf8")
@@ -104,7 +111,7 @@ test("a worker that dies mid-operation is named, and the password is not blamed"
         contentType: "application/javascript",
         body:
           'self.onmessage = (e) => { const r = e.data;' +
-          ' if (r.op === "ping") { self.postMessage({ id: r.id, ok: true, op: "ping" }); return; }' +
+          ` if (r.op === "ping") { self.postMessage({ id: r.id, ok: true, op: "ping", build: ${JSON.stringify(WORKER_BUILD)} }); return; }` +
           ' throw new Error("simulated worker crash"); };',
       })
     );

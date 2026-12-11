@@ -72,6 +72,15 @@ const appVersion = require('./package.json').version;
  * and this is the same rule applied to the artifact.
  */
 const releaseTag = process.env.KEYMAKER_RELEASE_TAG || '';
+
+// The id scripts/build-crypto-worker.mjs stamped into public/crypto-worker.js.
+// The page uses the worker only when its ping answer carries this id, so a
+// cached worker from another build runs nothing. Empty when the worker was not
+// bundled first (`next dev` on its own), which turns the check off.
+const workerBuildFile = require('path').join(__dirname, '.crypto-worker-build-id');
+const workerBuild = require('fs').existsSync(workerBuildFile)
+  ? require('fs').readFileSync(workerBuildFile, 'utf8').trim()
+  : '';
 const isTaggedRelease = releaseTag === `v${appVersion}`;
 
 /**
@@ -110,6 +119,7 @@ const nextConfig = {
     KEYMAKER_APP_VERSION: appVersion,
     KEYMAKER_RELEASE_CHANNEL: isTaggedRelease ? 'release' : 'development',
     KEYMAKER_COMMIT: resolveBuildId(),
+    KEYMAKER_WORKER_BUILD: workerBuild,
     KEYMAKER_VERIFY_FETCH: verifyCommands.fetch,
     KEYMAKER_VERIFY_COSIGN: verifyCommands.cosign,
     KEYMAKER_VERIFY_SHA256SUM: verifyCommands.sums,
