@@ -36,6 +36,36 @@
   dialog.
 
 ### Fixed
+- **Encrypt for a file above 100 MB no longer opens the save dialog before the
+  background worker has answered, and the file limit now follows the worker.**
+  The page asked once, at load, whether a worker could run, and kept that
+  answer. If the worker's script then failed to load after Stop or a switch of
+  input had already ended the first check, nothing told the page, so in a
+  browser limited to 100 MB without a worker the file box said "1 GB max", a
+  file above 100 MB was accepted, Encrypt File opened the save dialog, and the
+  job was refused afterwards, so the file you chose got no backup. If you had
+  chosen an existing file to overwrite, it may have been emptied. Encrypt now
+  opens the dialog for a file above 100 MB only once the worker has answered a
+  check. If it has not (the page has just thrown its worker away, which Stop, a
+  switch of tab, of File and Text, Wipe now and the auto-lock all do, or the
+  first check is still out), the press starts the check and waits up to one
+  second for it, then goes on to the save dialog in the same press. If the
+  worker has not answered within that second it opens nothing, reads nothing and
+  says "Nothing was saved ... Press Encrypt File again in a moment"; your
+  password and file stay where they are. That message is still what you see if
+  no worker has answered within the second, so a worker that takes longer than
+  that to start still costs a second press each time the page discards it. If the
+  check fails inside the second, the press says the file is too large for this
+  browser instead. A second press during the wait is ignored. If you wipe,
+  the page locks, you switch tab, input or sidebar view, or you change a
+  setting during the wait, nothing opens: the press says nothing after a wipe,
+  lock or switch, and says the form changed after an edit, whatever the worker
+  did. A page whose worker answered at load,
+  the usual case, opens the dialog at once with no wait. The page now changes
+  to "100 MB max" when the worker stops (an error in it, a browser that refuses
+  to start one, or two checks that got no answer), whenever that happens. One
+  check that merely times out, or is cancelled, no longer changes it. The
+  container format and the bytes written are unchanged.
 - **A numbered list reaches the seed phrase grid in its numbered order by every
   route, or is refused.** A phrase copied from a two-column list row by row
   reads "1. a 7. g 2. b 8. h", and a paste into a cell was already placed by

@@ -98,9 +98,12 @@ import {
   openedFileHeld,
   cancelAllCryptoWork,
   warmCryptoWorker,
+  waitForWorkerProven,
   workerKnownUnavailable,
-  workerWillBeUsed,
+  workerProvenNow,
+  onWorkerUnavailable,
 } from "@/lib/crypto-client";
+import { SAVE_DIALOG_WAIT_MS } from "@/lib/worker-probe-policy";
 import {
   canSaveToDisk,
   chooseSaveTarget,
@@ -408,10 +411,14 @@ export function useEncryptorState() {
    * What this browser can do with a large file: save straight to a file the
    * user chooses (`canSaveToDisk`), and run the crypto in a worker. Both are
    * decided after mount, because the page is prerendered and neither is known
-   * until it runs in a browser. The worker is assumed until the warm-up probe
-   * says otherwise, so the first paint does not flash a smaller limit on the
-   * browsers that have one; a streamed operation still refuses with a typed
-   * error if the worker turns out to be missing.
+   * until it runs in a browser. The worker is assumed until the client gives up
+   * on it, so the first paint does not flash a smaller limit on the browsers
+   * that have one. A streamed encrypt additionally needs a worker that has
+   * answered before it opens the save dialog: when none has (the page has just
+   * thrown the last one away, or is still starting it) the press starts the
+   * probe and waits up to `SAVE_DIALOG_WAIT_MS` for it, then either goes on to
+   * the dialog or says nothing was chosen. A streamed operation still refuses
+   * with a typed error if the worker turns out to be missing.
    */
   const [saveToDisk, setSaveToDisk] = useState(false);
   const [workerAvailable, setWorkerAvailable] = useState(true);
@@ -421,17 +428,11 @@ export function useEncryptorState() {
       setWorkerAvailable(false);
       return;
     }
-    let live = true;
-    workerWillBeUsed()
-      .then((ok) => {
-        if (live) setWorkerAvailable(ok);
-      })
-      .catch(() => {
-        // A Stop during the probe. Not a verdict on the worker.
-      });
-    return () => {
-      live = false;
-    };
+    // Told, not asked: the state starts optimistic and moves to false only
+    // when the client gives up on workers (a worker that died, a constructor
+    // that threw, two probes that timed out), whenever that happens. One
+    // timed-out or cancelled probe is not that.
+    return onWorkerUnavailable(() => setWorkerAvailable(false));
   }, []);
   /** How large a file each action takes in this browser. See `fileLimits`. */
   const limits = useMemo(() => fileLimits({ toDisk: saveToDisk, worker: workerAvailable }), [saveToDisk, workerAvailable]);
@@ -594,6 +595,26 @@ export function useEncryptorState() {
    * trigger a render.
    */
   const opSeqRef = useRef(0);
+  /**
+   * True while a press of Encrypt File is waiting for the worker to answer,
+   * before the save dialog. A second press in that window is ignored: it
+   * would otherwise take over the first one's operation number and run its own
+   * wait, and the person would get one dialog from whichever press survived
+   * rather than from the one they were waiting on.
+   */
+  const gateWaitRef = useRef(false);
+  /**
+   * Counts every committed change to what a press reads (`processData`
+   * changes whenever any of it does). A press that waits compares the number
+   * it started with: a different one means the form it was acting on is gone.
+   */
+  const formVersionRef = useRef(0);
+  /**
+   * The sidebar view as last committed. The Workspace, Recovery and Docs items
+   * change it without touching the operation counter, so a press that waited
+   * reads it here to learn that the Encrypt view is no longer on screen.
+   */
+  const workspacePageRef = useRef<"workbench" | "workspace" | "recovery" | "docs">("workbench");
 
   // Decrypted-result QR modal state. This is purely a display-side concern —
   // the QR is generated from the already-decrypted `outputText`. It does not
@@ -2540,7 +2561,7 @@ export function useEncryptorState() {
     // reaches this function directly, and a second derivation racing the first
     // produces exactly the state corruption the sequence guard below exists to
     // prevent — so refuse at the door as well.
-    if (isLoading) return;
+    if (isLoading || gateWaitRef.current) return;
 
     // Claim this operation's sequence number.
     //
@@ -2674,7 +2695,11 @@ export function useEncryptorState() {
     // the chosen action cannot take is refused, before anything is cleared,
     // read or derived. Asked again here rather than read from state, so a
     // worker that has since failed is not offered a stream.
-    const caps = { toDisk: canSaveToDisk(), worker: workerAvailable && !workerKnownUnavailable() };
+    // (`workerAvailable` is not asked: it only ever turns false after the
+    // client has given up, which `workerKnownUnavailable` already says, and
+    // reading the state here would change this callback every time a verdict
+    // arrives, which the wait below reads as the form having changed.)
+    const caps = { toDisk: canSaveToDisk(), worker: !workerKnownUnavailable() };
     const actionLimits = fileLimits(caps);
     const fileSize = inputType === 'file' && file ? file.size : 0;
     // Chromium streams only above the in-memory cap. At or below it the
@@ -2683,6 +2708,70 @@ export function useEncryptorState() {
     if (mode === 'encrypt' && fileSize > actionLimits.encrypt) {
       toast({ ...encryptTooLarge(caps), variant: "destructive" });
       return;
+    }
+    // A streamed encrypt opens the save dialog next, and a file chosen there
+    // may be emptied before a job that cannot run is refused. So only a worker
+    // that has answered a probe gets that far.
+    //
+    // Where none has (the page threw its idle worker away on a tab round trip,
+    // a File/Text switch, a Stop or an auto-lock, or it is still starting one)
+    // this press starts or joins the probe and waits up to SAVE_DIALOG_WAIT_MS
+    // for it. That is the only await before the dialog, and it is bounded
+    // because the dialog needs this click's transient activation (see the
+    // constant). A page that proved its worker at load, the usual case, takes
+    // no wait at all: `workerProvenNow()` is already true.
+    //
+    // Whatever happens during the wait, the press decides on what is true
+    // after it, not on what was true when it began, and opens nothing and
+    // reads nothing unless the worker has answered and the form is the one
+    // that was pressed.
+    if (streamEncrypt && !workerProvenNow()) {
+      const formVersion = formVersionRef.current;
+      gateWaitRef.current = true;
+      let proven = false;
+      try {
+        proven = await waitForWorkerProven(SAVE_DIALOG_WAIT_MS);
+      } finally {
+        gateWaitRef.current = false;
+      }
+      // A wipe, the auto-lock, a tab or an input switch moved the counter
+      // while this waited (Stop is not on screen until a job runs). Each says its own piece; this press, and
+      // above all its toast, belong to a screen that is no longer there.
+      // Or the person left the Encrypt view for Workspace, Recovery or Docs.
+      // A dialog over that page would answer a press they can no longer see.
+      if (isStale() || workspacePageRef.current !== "workbench") return;
+      // The file, the password or another setting changed while this waited,
+      // and everything below reads the old ones. Checked before the worker's
+      // answer, because it is true whatever the worker did, and the toast
+      // below says the password and file are still here.
+      if (formVersionRef.current !== formVersion) {
+        toast({
+          title: "Nothing was saved",
+          description:
+            "The form changed while Encrypt File was waiting for the background worker, so nothing was " +
+            "chosen and nothing was read. Press Encrypt File again.",
+        });
+        return;
+      }
+      if (!proven || !workerProvenNow()) {
+        if (workerKnownUnavailable()) {
+          // The probe settled against the worker during the wait: the page's
+          // refusal is the true answer, with the limits it now has.
+          toast({
+            ...encryptTooLarge({ toDisk: canSaveToDisk(), worker: false }),
+            variant: "destructive",
+          });
+        } else {
+          toast({
+            title: "Nothing was saved",
+            description:
+              "This page is starting the background worker that large files need, " +
+              "so nothing was chosen and nothing was read. Press Encrypt File again in a moment. " +
+              "Your password and file are still here.",
+          });
+        }
+        return;
+      }
     }
     if (mode === 'decrypt' && fileSize > actionLimits.decryptOpen) {
       const refusal = !verifyOnly
@@ -3654,7 +3743,15 @@ export function useEncryptorState() {
     // the render before the user touched any of them, so the share path took
     // the no-credential exit while every control leading to it looked live —
     // a click that did nothing at all, with no error to explain it.
-  }, [file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, workerAvailable, setPending]);
+  }, [file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
+  // After the commit in which `processData` changed: a press waiting on the
+  // worker reads this to learn that what it was acting on has changed.
+  useEffect(() => {
+    formVersionRef.current++;
+  }, [processData]);
+  useEffect(() => {
+    workspacePageRef.current = workspacePage;
+  }, [workspacePage]);
 
   /**
    * Phase 2 of a streamed decrypt: "Save decrypted file…".
