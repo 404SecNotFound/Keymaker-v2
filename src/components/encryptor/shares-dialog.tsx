@@ -318,6 +318,7 @@ export function SharesDialog() {
               ) : null}
               <Textarea
                 id="rehearsal-input"
+                autoComplete="off"
                 value={rehearsalInput}
                 onChange={(e) => handleRehearsalInputChange(e.target.value)}
                 placeholder={"KMSHARE2:...\nKMSHARE2:...\nOne strip per line"}
