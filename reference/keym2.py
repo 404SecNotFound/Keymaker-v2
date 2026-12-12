@@ -4135,15 +4135,27 @@ def _selftest() -> int:
           build_kdf_input("", b"k") != build_kdf_input("\x00", b"k"))
 
     # --- checklist: does the final-chunk rule reject every truncation? ---
+    #
+    # Measured from the payload offset of the version actually written. These
+    # cuts once used the v2 offset against a v3 container, so "on a chunk
+    # boundary" landed 48 bytes short of one and only proved that a tag check
+    # refuses a torn chunk. A reader that accepted either final flag on the
+    # chunks after the first passed every case. Each cut is asserted to land on
+    # the boundary it names, for v2 and v3 (v4's length prefix sits inside the
+    # AEAD and is covered by its own cases).
     msg = b"z" * (2 * CHUNK_SIZE + 500)
-    blob = encrypt(msg, pw, kdf_id=KDF_PBKDF2, cipher_id=CIPHER_AES, **fast)
-    for label, cut in (
-        ("truncated mid-chunk", len(blob) - 100),
-        ("truncated on a chunk boundary", one_slot_aes + 2 * (CHUNK_SIZE + TAG_LEN)),
-        ("truncated to one chunk", one_slot_aes + CHUNK_SIZE + TAG_LEN),
-        ("payload removed entirely", one_slot_aes),
-    ):
-        rejects(label, lambda c=cut: decrypt(blob[:c], pw))
+    for ver in (VERSION_V2, VERSION_V3):
+        blob = encrypt(msg, pw, kdf_id=KDF_PBKDF2, cipher_id=CIPHER_AES, version=ver, **fast)
+        start = slot_table_offset(ver) + slot_len(CIPHER_AES)
+        check(f"v{ver}: the payload is three chunks after the slot table",
+              len(blob) == start + 2 * (CHUNK_SIZE + TAG_LEN) + 500 + TAG_LEN)
+        for label, cut in (
+            ("truncated mid-chunk", len(blob) - 100),
+            ("truncated on a chunk boundary, two whole chunks left", start + 2 * (CHUNK_SIZE + TAG_LEN)),
+            ("truncated to one chunk", start + CHUNK_SIZE + TAG_LEN),
+            ("payload removed entirely", start),
+        ):
+            rejects(f"v{ver}: {label}", lambda c=cut, b=blob: decrypt(b[:c], pw))
 
     # Appending a plausible extra chunk must fail too — the previously-final
     # chunk was sealed with final_flag = 1 and is now opened with 0.
@@ -4159,11 +4171,14 @@ def _selftest() -> int:
     b = encrypt(b"B" * 64, pw, kdf_id=KDF_PBKDF2, cipher_id=CIPHER_AES, **fast)
     check("two containers share a core header",
           a[:CORE_HEADER_LEN] == b[:CORE_HEADER_LEN])
+    # At the offsets of the version written (these once used v2's against
+    # these v3 containers, so neither splice was the splice it named).
+    _slots = slot_table_offset(VERSION)
     rejects("payload spliced between containers",
-            lambda: decrypt(b[:one_slot_aes] + a[one_slot_aes:], pw))
+            lambda: decrypt(b[:one_slot_written] + a[one_slot_written:], pw))
     rejects("slot table spliced between containers",
-            lambda: decrypt(a[:SLOT_TABLE_OFFSET] + b[SLOT_TABLE_OFFSET:one_slot_aes]
-                            + a[one_slot_aes:], pw))
+            lambda: decrypt(a[:_slots] + b[_slots:one_slot_written]
+                            + a[one_slot_written:], pw))
 
     # --- §4.4: a master key is recovered only when it opens the payload ---
     #
@@ -5333,7 +5348,7 @@ def _selftest() -> int:
         for _ in range(2)
     ]
     check("a reused salt does not reuse the payload key",
-          same_salt[0][one_slot_aes:] != same_salt[1][one_slot_aes:])
+          same_salt[0][one_slot_written:] != same_salt[1][one_slot_written:])
 
     # =========================================================================
     # §4.6 — Shamir share sets

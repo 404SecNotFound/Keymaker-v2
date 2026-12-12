@@ -402,14 +402,33 @@ you — is a compromise of every future session, not only the one it happened in
 Verifying today says nothing about tomorrow's visit.
 
 **Downloaded-and-verified is the real upgrade**, and it is why releases exist.
-Fetch the tarball, check `SHA256SUMS` against its Sigstore signature, extract,
-and serve the folder locally. The archive holds one `keymaker-<tag>/` folder,
-which `--strip-components=1` removes so the app sits where the URL points:
+Unpack the tarball into a new, empty folder, check it, and serve **the folder you
+checked**. Do not extract the archive a second time to serve it. The check
+covers one folder, and a second extraction can write files the check never saw.
 
 ```bash
-mkdir -p keymaker-local/Keymaker-v2
-tar -xzf keymaker-<tag>.tar.gz --strip-components=1 -C keymaker-local/Keymaker-v2
-cd keymaker-local && python3 -m http.server 8000
+mkdir keymaker-local &&
+tar -xzf keymaker-<tag>.tar.gz -C keymaker-local &&
+[ "$(ls -A keymaker-local)" = "keymaker-<tag>" ] &&
+[ -z "$(find keymaker-local -type l -print -quit)" ] &&
+cd keymaker-local/keymaker-<tag> &&
+[ "$(find . -type f | sed 's|^\./||' | LC_ALL=C grep -vxE 'SHA256SUMS(\.sigstore)?|\.nojekyll' | LC_ALL=C sort)" = \
+  "$(sed 's/^[0-9a-f]\{64\}  //' SHA256SUMS | LC_ALL=C sort)" ] &&
+sha256sum -c --quiet SHA256SUMS
+```
+
+Each line must succeed, and the `&&` chain stops at the first one that does not.
+The archive must hold exactly one `keymaker-<tag>/` folder and no symbolic link,
+the folder must hold exactly the files `SHA256SUMS` lists (plus the manifest, its
+signature and `.nojekyll`), and every file must match its hash. Those
+tests prove the folder agrees with the manifest inside it. They do not prove the
+manifest is ours. The `cosign verify-blob` command printed in the release's
+notes does that. **Run it now, in this same folder, and stop if it fails.**
+Only then serve it:
+
+```bash
+cd .. && mv keymaker-<tag> Keymaker-v2
+python3 -m http.server 8000
 # then open http://localhost:8000/Keymaker-v2/
 ```
 
@@ -685,6 +704,7 @@ npm run test:audio-wav-depths     # a WAV carrier at any common depth, at its ow
 npm run test:sw-precache          # the service worker precaches a fresh shell and the whole kit
 npm run test:camera-progress      # the camera scanner's rule for when enough has been read
 npm run test:worker-protocol      # the crypto worker answers every message, malformed ones included
+npm run test:worker-build         # the page uses only the crypto worker built beside it, and only the answer to the request it sent
 npm run test:printout-check       # "Check this printout" says whether each code is from this backup
 npm run test:seal-verdict         # "sealed" needs the whole egress directive set, not connect-src
 npm run test:csp-egress           # the build refuses a page whose CSP leaves an egress path open

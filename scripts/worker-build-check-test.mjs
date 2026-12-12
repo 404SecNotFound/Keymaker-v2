@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+/**
+ * The page uses a crypto worker only if it is the one built beside it, and
+ * only accepts the answer to the request it sent.
+ *
+ * The service worker serves crypto-worker.js from its cache while it fetches
+ * the HTML from the network, so a new page can run beside an old worker. A
+ * worker from before 2026-09-23 ignored request fields it did not know: it
+ * wrote a backup that the password alone or the strips alone could open after
+ * the page had asked for "the password and the strips together", and it
+ * dropped "hide size", while the page reported both applied. A worker from
+ * before 2026-09-28 took a `verify` for a `decrypt` and sent the plaintext
+ * back (WORKER-STREAMING-01 in the 2026-12-11 review).
+ *
+ * This bundles src/lib/crypto-client.ts with a page build id, the way
+ * next.config.js does, and drives it against a stand-in Worker that answers
+ * the probe with a chosen id and answers a request with a chosen `op`.
+ */
+import { build } from "esbuild";
+import { webcrypto } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PAGE_BUILD = "0123456789abcdef0123456789abcdef";
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+let failures = 0;
+function check(ok, label, detail = "") {
+  console.log(`  ${ok ? "ok  " : "FAIL"} ${label}${ok || !detail ? "" : ` — ${detail}`}`);
+  if (!ok) failures++;
+}
+
+const work = mkdtempSync(join(tmpdir(), "keymaker-worker-build-"));
+const outfile = join(work, "client.mjs");
+await build({
+  entryPoints: [join(ROOT, "src", "lib", "crypto-client.ts")],
+  outfile,
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node20",
+  logLevel: "warning",
+  define: {
+    "process.env.KEYMAKER_WORKER_BUILD": JSON.stringify(PAGE_BUILD),
+    "process.env.KEYMAKER_BASE_PATH": '""',
+  },
+});
+
+/**
+ * A stand-in Worker. `pingBuild` is what its probe answer carries (undefined:
+ * no field, as before the check); `answerOp` maps a request op to the op its
+ * answer carries.
+ */
+function installWorker({ pingBuild, answerOp = {} }) {
+  const seen = [];
+  globalThis.Worker = class {
+    constructor() {
+      this.listeners = { message: [], error: [] };
+      this.terminated = false;
+    }
+    addEventListener(type, fn) {
+      this.listeners[type]?.push(fn);
+    }
+    terminate() {
+      this.terminated = true;
+    }
+    postMessage(req) {
+      seen.push(req.op);
+      const reply = (data) =>
+        setTimeout(() => {
+          if (!this.terminated) for (const fn of this.listeners.message) fn({ data });
+        }, 1);
+      if (req.op === "ping") {
+        reply(pingBuild === undefined ? { id: req.id, ok: true, op: "ping" } : { id: req.id, ok: true, op: "ping", build: pingBuild });
+        return;
+      }
+      const op = answerOp[req.op] ?? req.op;
+      reply({ id: req.id, ok: true, op, data: new TextEncoder().encode("PLAINTEXT").buffer, bytes: 9 });
+    }
+  };
+  return seen;
+}
+
+let n = 0;
+const freshClient = () => import(`${pathToFileURL(outfile).href}?instance=${++n}`);
+
+try {
+  {
+    installWorker({ pingBuild: PAGE_BUILD });
+    const client = await freshClient();
+    check((await client.workerWillBeUsed()) === true, "a worker carrying the page's build id is used");
+  }
+  {
+    const seen = installWorker({ pingBuild: "ffffffffffffffffffffffffffffffff" });
+    const client = await freshClient();
+    check((await client.workerWillBeUsed()) === false, "a worker from another build is not used");
+    check(client.workerKnownUnavailable() === true, "and the verdict is settled, not retried per call");
+    check(seen.every((op) => op === "ping"), "and it is sent nothing but the probe", seen.join(","));
+  }
+  {
+    installWorker({ pingBuild: undefined });
+    const client = await freshClient();
+    check((await client.workerWillBeUsed()) === false, "a worker older than the check (no build id) is not used");
+  }
+  {
+    // A worker that answers a verify with a decrypt, as one from before
+    // 2026-09-28 did. Its build id is faked to match so that this checks the
+    // second line of defence on its own.
+    installWorker({ pingBuild: PAGE_BUILD, answerOp: { verify: "decrypt" } });
+    const client = await freshClient();
+    let error = null;
+    let result = null;
+    try {
+      result = await client.verifyViaWorker(new ArrayBuffer(8), "pw", null);
+    } catch (e) {
+      error = e;
+    }
+    check(error !== null && result === null, "an answer with the wrong op is refused", JSON.stringify(result));
+    check(error?.code === "worker-failed", "as a worker failure", String(error?.code ?? error));
+    check(client.workerKnownUnavailable() === true, "and that worker is not used again");
+  }
+  {
+    // A streamed verify is an open-stream answered as a verify; that pairing
+    // is the right one and must still be accepted.
+    installWorker({ pingBuild: PAGE_BUILD, answerOp: { "open-stream": "verify" } });
+    const client = await freshClient();
+    let error = null;
+    try {
+      await client.verifyFileViaWorker(new Blob([new Uint8Array(8)]), "pw", null);
+    } catch (e) {
+      error = e;
+    }
+    check(error === null, "a streamed verify answered as a verify is accepted", String(error));
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+
+console.log(failures === 0 ? "\nThe page uses only its own worker, and only the answer it asked for." : `\n${failures} check(s) FAILED.`);
+process.exit(failures === 0 ? 0 : 1);

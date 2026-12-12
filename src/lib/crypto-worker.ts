@@ -75,6 +75,20 @@ export const STREAM_WINDOW = 4;
  */
 export type OpenStreamPurpose = "verify" | "decrypt";
 
+/**
+ * The id of this worker bundle, written in by scripts/build-crypto-worker.mjs
+ * (a hash of the bundle itself) and given to the page's build as
+ * KEYMAKER_WORKER_BUILD. A service worker that kept an older
+ * crypto-worker.js under newer HTML once ran the two together: the old worker
+ * ignored request fields it did not know, so "strips need the password too"
+ * and "hide size" were dropped while the page reported them applied. The page
+ * now refuses a worker whose id is not its own. Empty when the module is
+ * bundled without the script (the node test harnesses).
+ */
+declare const __KEYMAKER_WORKER_BUILD__: string | undefined;
+const WORKER_BUILD: string =
+  typeof __KEYMAKER_WORKER_BUILD__ === "string" ? __KEYMAKER_WORKER_BUILD__ : "";
+
 export type CryptoRequest =
   /**
    * Readiness probe. The client sends one before trusting the worker with real
@@ -187,7 +201,13 @@ export type CryptoRequest =
   | { id: number; op: "close-stream" };
 
 export type CryptoResponse =
-  | { id: number; ok: true; op: "ping" }
+  /**
+   * `build` names the worker bundle this answer came from (WORKER_BUILD
+   * below). The page compares it with the bundle it was built beside and uses
+   * the worker only on a match. Absent from workers older than the check,
+   * which the page treats as a mismatch.
+   */
+  | { id: number; ok: true; op: "ping"; build?: string }
   /**
    * `shares` is present only when the request asked for them, and this is the
    * only moment they will ever exist: §4.6 discards the share secret once the
@@ -594,7 +614,7 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
 
   try {
     if (req.op === "ping") {
-      ctx.postMessage({ id: req.id, ok: true, op: "ping" } satisfies CryptoResponse);
+      ctx.postMessage({ id: req.id, ok: true, op: "ping", build: WORKER_BUILD } satisfies CryptoResponse);
       return;
     }
 

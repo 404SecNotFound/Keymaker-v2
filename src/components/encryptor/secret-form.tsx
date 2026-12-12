@@ -591,6 +591,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
               <div className="mb-3 space-y-2">
                 <Textarea
                   id="share-input"
+                  autoComplete="off"
                   value={shareInput}
                   onChange={(e) => handleShareInputChange(e.target.value)}
                   placeholder={"KMSHARE2:...\nKMSHARE2:...\nOne share per line"}
@@ -1690,6 +1691,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
           <div className="relative">
             <Textarea
               id="output-text"
+              autoComplete="off"
               value={outputText}
               readOnly
               rows={5}

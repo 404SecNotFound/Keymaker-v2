@@ -139,7 +139,9 @@ trust this project's own tooling.
 **1. The files are the ones this tag produced.**
 
 \`\`\`bash
-tar -xzf keymaker-${tag}.tar.gz && cd keymaker-${tag}
+mkdir keymaker-local && tar -xzf keymaker-${tag}.tar.gz -C keymaker-local &&
+[ "$(ls -A keymaker-local)" = "keymaker-${tag}" ] &&
+cd keymaker-local/keymaker-${tag} &&
 ${sums[0]}
 \`\`\`
 

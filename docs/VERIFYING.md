@@ -163,13 +163,25 @@ filled in, and those notes are **generated from this file** by
 repository, and `scripts/release-notes-test.mjs` fails the build if a second one
 appears or if the two drift.
 
-From a clone, the same substitution works for the script:
+From a clone, the same substitution works for the script. Unpack the archive
+into a new, empty folder **outside** the clone, never into it. The archive
+chooses its own member names, and one named `scripts/verify-manifest.mjs`
+unpacked into the clone replaces the verifier you are about to run with a copy
+that prints whatever it likes:
 
 ```bash
-tar -xzf keymaker-v2.0.0.tar.gz
+# In your clone of this repository. The archive goes into a new folder outside it.
+cd /path/to/your/clone &&
+unpacked=$(mktemp -d) &&
+tar -xzf /path/to/keymaker-v2.0.0.tar.gz -C "$unpacked" &&
+[ "$(ls -A "$unpacked")" = "keymaker-v2.0.0" ] &&
 KEYMAKER_CERT_IDENTITY='https://github.com/404SecNotFound/Keymaker-v2/.github/workflows/release.yml@refs/tags/v2.0.0' \
-  node scripts/verify-manifest.mjs ./keymaker-v2.0.0
+  node scripts/verify-manifest.mjs "$unpacked/keymaker-v2.0.0"
 ```
+
+The `ls -A` line refuses an archive holding anything beside the one
+`keymaker-v2.0.0/` folder. `scripts/verify-recipe-test.mjs` runs this block
+against an archive that carries its own `scripts/verify-manifest.mjs`.
 
 A release is built with the Pages base path, which is why it is not a drop-in
 for hosting somewhere else, and it is labelled as the tagged release: the

@@ -672,7 +672,26 @@ const secureEraseLocal = (v) => v && v.fill(0);
     ok(survivingDraws(run.seen, run.drawn).length === 0,
        `${k}-of-${n}: no copy of the coefficients survives the split`, survivingDraws(run.seen, run.drawn).join("; "));
     ok(same(secret, before), `${k}-of-${n}: the secret being split is the caller's and is not modified`);
+    // The draw is what was used. Zeroed above, so recompute from the census's
+    // copy taken at draw time. A split that drew coefficients and then used
+    // something else (zeros, a constant, a reused block) passed every suite
+    // while one strip and the container opened a 3-of-5 backup (MUTATION-02 in
+    // the 2026-12-11 review).
+    if (coeffDraws.length === 1 && run.value) {
+      const replay = s.shamirSplit(secret, k, n, U8.from(Buffer.from(coeffDraws[0].copy, "hex")));
+      ok(run.value.length === n && run.value.every((p, i) => p.index === replay[i].index && same(p.value, replay[i].value)),
+         `${k}-of-${n}: the parts are the split under the coefficients that were drawn`);
+      const zeros = s.shamirSplit(secret, k, n, new U8((k - 1) * 32));
+      ok(!run.value.some((p, i) => same(p.value, zeros[i].value)),
+         `${k}-of-${n}: no part equals the zero-coefficient part (which is the secret itself)`);
+    }
     for (const part of run.value ?? []) secureEraseLocal(part.value);
+  }
+  {
+    const secret = U8.from({ length: 32 }, (_, i) => (i * 9 + 2) & 0xff);
+    const a = s.shamirSplit(secret, 3, 5);
+    const b = s.shamirSplit(secret, 3, 5);
+    ok(a.every((p, i) => !same(p.value, b[i].value)), "two default splits of one secret share no part");
   }
 
   // -- shamirSplit, conformance path: caller-supplied coefficients ------------
@@ -806,6 +825,19 @@ const secureEraseLocal = (v) => v && v.fill(0);
       const leftParts = parts.flatMap((p) => holders(run.seen, p.value, { exact: true }));
       ok(leftParts.length === 0, `after ${label} no share value survives outside the strings returned`, none(leftParts));
     }
+    if (!inject && draws3.length === 3 && run.value) {
+      // The draws are what was used: replaying them through the explicit path
+      // writes the same container and the same strips. A writer that drew the
+      // master key or share secret and then used something else passed every
+      // suite, and a container-only holder read the plaintext (MUTATION-03 in
+      // the 2026-12-11 review).
+      const replay = await s.encryptKeym2WithSharesRequired(PLAIN, PASSWORD, null, OPTIONS, 3, 5, s.KEYM2_VERSION_V3, {
+        salt: SALT, containerId: CID,
+        masterKey: hex(draws3[0].copy), shareSecret: hex(draws3[1].copy), coefficients: hex(draws3[2].copy),
+      });
+      ok(same(replay.container, run.value.container), "a §4.8 write uses the master key and share secret it drew");
+      ok(replay.shares.every((t, i) => t === run.value.shares[i]), "a §4.8 write's strips are the split of the share secret it drew");
+    }
   }
 
   // -- encryptKeym2WithSlots (roadmap 9.3): every way in, in one write ---------
@@ -836,6 +868,18 @@ const secureEraseLocal = (v) => v && v.fill(0);
       const parts = s.shamirSplit(hex(drawn[1].copy), 3, 5, hex(drawn[2].copy));
       const leftParts = parts.flatMap((p) => holders(run.seen, p.value, { exact: true }));
       ok(leftParts.length === 0, `after ${label} no share value survives outside the strings returned`, none(leftParts));
+    }
+    if (!inject && drawn.length === 3 && run.value) {
+      // As for §4.8 above: the draws replayed write the same bytes.
+      const replay = await s.encryptKeym2WithSlots(PLAIN, PASSWORD, null, OPTIONS,
+        { shamir: { threshold: 3, count: 5 }, passkey: { prfOutput: U8.from(prfBefore), salt: SALT2 } },
+        s.KEYM2_VERSION_V3, {
+          salt: SALT, containerId: CID, shareSalt: SALT2,
+          masterKey: hex(drawn[0].copy), shareSecret: hex(drawn[1].copy), coefficients: hex(drawn[2].copy),
+        });
+      ok(same(replay.container, run.value.container), "a one-operation write uses the master key and share secret it drew");
+      ok((replay.shares ?? []).every((t, i) => t === run.value.shares[i]),
+         "a one-operation write's strips are the split of the share secret it drew");
     }
     ok(same(prf, prfBefore), `${label} leaves the caller's PRF output unchanged`);
   }
