@@ -688,6 +688,7 @@ npm run test:access-policy        # every way in the form describes opens a real
 npm run test:verify-transport     # a verify sends back a byte count, never the plaintext, for every format
 npm run test:worker-stream        # a file streamed through the worker: chunks in order, at most 4 un-acked; a decrypt's drain never ends in success for a bad or cut backup
 npm run test:save-target          # each browser's file limits, and a streamed save is never reported saved before it is
+npm run test:self-test            # the startup self-tests run every published primitive vector, and each primitive corrupted fails them by name
 npm run test:slot-transaction     # a new backup's ways in are written in one operation, deriving the password once
 npm run test:kdf-memory           # an Argon2id slot the device cannot allocate is reported as that, never as a wrong password; a write says nothing was written
 npm run test:backup-workflow      # a stale job cannot restore a success state; no step is shown done without evidence

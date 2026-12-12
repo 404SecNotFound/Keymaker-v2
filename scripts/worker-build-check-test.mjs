@@ -55,7 +55,7 @@ await build({
  * no field, as before the check); `answerOp` maps a request op to the op its
  * answer carries.
  */
-function installWorker({ pingBuild, answerOp = {} }) {
+function installWorker({ pingBuild, answerOp = {}, selfTest = { ok: true, ran: [], ms: 0 } }) {
   const seen = [];
   globalThis.Worker = class {
     constructor() {
@@ -75,7 +75,10 @@ function installWorker({ pingBuild, answerOp = {} }) {
           if (!this.terminated) for (const fn of this.listeners.message) fn({ data });
         }, 1);
       if (req.op === "ping") {
-        reply(pingBuild === undefined ? { id: req.id, ok: true, op: "ping" } : { id: req.id, ok: true, op: "ping", build: pingBuild });
+        // A worker of this build always reports its startup self-test
+        // (roadmap 10.2); `selfTest` overrides the passing report, and null
+        // leaves the field out.
+        reply(pingBuild === undefined ? { id: req.id, ok: true, op: "ping" } : { id: req.id, ok: true, op: "ping", build: pingBuild, ...(selfTest === null ? {} : { selfTest }) });
         return;
       }
       const op = answerOp[req.op] ?? req.op;
@@ -100,6 +103,37 @@ try {
     check((await client.workerWillBeUsed()) === false, "a worker from another build is not used");
     check(client.workerKnownUnavailable() === true, "and the verdict is settled, not retried per call");
     check(seen.every((op) => op === "ping"), "and it is sent nothing but the probe", seen.join(","));
+  }
+  {
+    // Roadmap 10.2. A worker of this build whose self-test failed is not used,
+    // and is not fallen back from either: the probe is refused with the
+    // self-test's error naming the check, and the worker is sent nothing else.
+    const seen = installWorker({
+      pingBuild: PAGE_BUILD,
+      selfTest: { ok: false, ran: [], ms: 0, failures: [{ check: "aes256gcm-nist-cavp", primitive: "aes-256-gcm", reason: "x" }] },
+    });
+    const client = await freshClient();
+    let refused = null;
+    try {
+      await client.workerWillBeUsed();
+    } catch (e) {
+      refused = e;
+    }
+    check(refused?.code === "self-test-failed" && /aes256gcm-nist-cavp/.test(refused.message),
+      "a worker of this build that failed its self-test is refused, naming the check", String(refused));
+    check(seen.every((op) => op === "ping"), "and it is sent nothing but the probe", seen.join(","));
+  }
+  {
+    // A probe answer from this build with no report is a failure, not a pass.
+    installWorker({ pingBuild: PAGE_BUILD, selfTest: null });
+    const client = await freshClient();
+    let refused = null;
+    try {
+      await client.workerWillBeUsed();
+    } catch (e) {
+      refused = e;
+    }
+    check(refused?.code === "self-test-failed", "a worker of this build whose probe carries no self-test is refused", String(refused));
   }
   {
     installWorker({ pingBuild: undefined });

@@ -89,7 +89,7 @@ class FakeWorker {
     }
     queueMicrotask(() => {
       let res;
-      if (req.op === "ping") res = { id: req.id, op: "ping", ok: true };
+      if (req.op === "ping") res = { id: req.id, op: "ping", ok: true, selfTest: { ok: true, ran: [], ms: 0 } };
       else if (req.op === "encrypt") {
         res = {
           id: req.id, op: "encrypt", ok: true,
