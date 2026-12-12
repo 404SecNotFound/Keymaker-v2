@@ -34,11 +34,7 @@ receives patches.
 
 Keymaker is a **client-side** browser encryption PWA. In scope:
 
-- The cryptographic core (`src/lib/crypto.ts` — frozen legacy format;
-  `src/lib/keymaker-crypto.ts` — KEYM v1; `src/lib/keym-v2.ts` and
-  `src/lib/keym-v2-shamir.ts` — KEYM v2 and v3; the app writes v3) and
-  its wire formats (IBTZ v0/v1, KEYM v1, KEYM v2, KEYM v3). See `docs/FORMAT.md`,
-  `docs/FORMAT-V2-DESIGN.md` and `docs/FORMAT-V3-DESIGN.md`.
+- The cryptographic core and its wire formats. `src/lib/crypto.ts` is the frozen legacy IttyBitz reader (IBTZ v0 and v1). `src/lib/keymaker-crypto.ts` holds KEYM v1 and the format dispatch. `src/lib/keym-v2.ts` and `src/lib/keym-v2-shamir.ts` hold KEYM v2, v3 and v4, and `src/lib/webauthn-prf.ts` the passkey slot. The app writes v3 by default and v4 on request. See `docs/FORMAT.md`, `docs/FORMAT-V2-DESIGN.md`, `docs/FORMAT-V3-DESIGN.md` and `docs/FORMAT-V4-DESIGN.md`.
 - Key derivation, nonce/salt generation, memory handling (`secureErase`),
   and authentication of ciphertext and header metadata (AAD).
 - The static export's content security policy and supply-chain (dependency)
@@ -91,8 +87,12 @@ Out of scope / known limitations:
 | PBKDF2-HMAC-SHA-256 | WebCrypto |
 | HKDF-SHA-256 | WebCrypto |
 | CSPRNG | `crypto.getRandomValues` |
+| HMAC-SHA-256 | WebCrypto (the v3 and v4 slot-table MAC) |
+| SHA-256 | WebCrypto (the key-file digest) |
+| Shamir secret sharing over GF(2^8) | in this repository, `src/lib/keym-v2-shamir.ts` |
+| WebAuthn PRF (passkey slots) | the browser's WebAuthn API and the authenticator |
 
-Format details and AAD rules: see `docs/FORMAT.md`.
+Format details and AAD rules are in `docs/FORMAT.md` for KEYM v1 and in `docs/FORMAT-V2-DESIGN.md`, `docs/FORMAT-V3-DESIGN.md` and `docs/FORMAT-V4-DESIGN.md` for v2 to v4.
 Historical audit notes: see `SECURITY-AUDIT.md`.
 
 ## Known CSP trade-off: `wasm-unsafe-eval`

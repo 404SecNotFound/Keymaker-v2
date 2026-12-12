@@ -1,4 +1,6 @@
-# KEYM v1 reference implementation
+# Python reference implementations
+
+This directory holds two independent implementations. `keym2.py` reads and writes KEYM v2, v3 and v4. It was written from `docs/FORMAT-V2-DESIGN.md` and its v3 and v4 deltas, it is the recovery tool for everything the app writes today (see `docs/RECOVERY.md`), and `crosstest2.py` holds it to the app byte for byte. `keym.py` reads and writes KEYM v1 and was written from `docs/FORMAT.md`. The rest of this page is about `keym.py`.
 
 An independent implementation of the KEYM v1 container format, written in
 Python from [`../docs/FORMAT.md`](../docs/FORMAT.md) alone.
@@ -59,6 +61,8 @@ The conformance test covers:
 5. Tamper rejection agreeing across both, with an untampered control
 
 ## Scope
+
+This scope note is about `keym.py`.
 
 This is a specification oracle, not a product. It is not hardened, not
 constant-time beyond what its libraries provide, and not intended for

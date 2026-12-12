@@ -1,11 +1,6 @@
 # Post-quantum release signature (design note)
 
-Status. Draft, not implemented, and **not approved to implement as written**.
-An independent review found that sections 3 to 6 do not deliver the security
-they claim. The findings and the required changes are in section 10, which
-overrides anything earlier that contradicts it. Nothing in this note changes
-the container format, so `FORMAT-V2-DESIGN.md` and the fixture corpus are
-untouched.
+Status. Approved, and partly built. Section 11 is the approved design and is normative. Sections 3 to 9 are the first draft, kept for the record, and section 10 says why they were overridden. Stages S1 (the statement tools, the section 11.4 verifier, vectors and controls) and S2 (the owner's runbook, [PQ-SIGNING-RUNBOOK.md](PQ-SIGNING-RUNBOOK.md)) are done. S3, the key ceremony, has not happened, so no key exists and nothing signs a release with SLH-DSA. S4 and S5 wait on it. Nothing in this note changes the container format, so `FORMAT-V2-DESIGN.md` and the fixture corpus are untouched.
 
 This note covers two items.
 
@@ -241,9 +236,7 @@ ships alone with the SLH-DSA sentence reading "is the planned use".
 
 The wording above was not what shipped. The audit found that the project
 produces more than one signature and that "planned" overstated the position.
-The README now names the deployment signature, the release signature and the
-build attestation, and says the SLH-DSA signature is proposed and that nothing
-signs a release with it. The README is the text of record.
+The README now names the deployment signature, the release signature and the build attestation, and says the SLH-DSA design is approved, that its verifier exists, and that nothing signs a release with it yet. The README is the text of record.
 
 ---
 
