@@ -1728,7 +1728,10 @@ served from and every script reference 404s from a `file://` URL (README, "Three
 ways to run this"). One file is something a person can verify once and carry to
 an air-gapped machine on a USB stick, with no server and no command line on the
 far side. The header control would then point at it. It needs a design note
-before any code.
+before any code. That note is [`SINGLE-FILE-BUILD.md`](SINGLE-FILE-BUILD.md).
+It answers the questions below with measurements taken in Chromium, and names
+what is still open (Firefox, WebKit and other operating systems). Whether to
+build it is the owner's decision.
 
 Open questions, none of them settled:
 
