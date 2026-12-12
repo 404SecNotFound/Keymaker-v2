@@ -103,15 +103,16 @@ test("a worker that dies mid-operation is named, and the password is not blamed"
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   try {
-    // A worker that passes the readiness probe and dies on the first real
-    // request. An uncaught throw in a worker fires `error` on the page's
+    // A worker that passes the readiness probe (and claims a passing
+    // self-test, which a real worker of this build always reports) and dies
+    // on the first real request. An uncaught throw in a worker fires `error` on the page's
     // Worker object, which is the event the client handles.
     await page.route("**/crypto-worker.js", (route) =>
       route.fulfill({
         contentType: "application/javascript",
         body:
           'self.onmessage = (e) => { const r = e.data;' +
-          ` if (r.op === "ping") { self.postMessage({ id: r.id, ok: true, op: "ping", build: ${JSON.stringify(WORKER_BUILD)} }); return; }` +
+          ` if (r.op === "ping") { self.postMessage({ id: r.id, ok: true, op: "ping", build: ${JSON.stringify(WORKER_BUILD)}, selfTest: { ok: true, ran: [], ms: 0 } }); return; }` +
           ' throw new Error("simulated worker crash"); };',
       })
     );

@@ -21,6 +21,12 @@
  * The control bites: with the shape guard removed, `null` gets no response
  * and the check for it fails; with the unknown-op throw removed, "bogus" is
  * answered as a failed decrypt rather than as an unknown operation.
+ *
+ * The ping answer also carries the worker's startup self-test (roadmap 10.2).
+ * The same bundle in a realm whose AES-GCM writes one wrong bit must report
+ * the failure by the vector's id and refuse real work with `self-test-failed`.
+ * With the refusal removed from the worker, or the report left out of the
+ * ping, those checks fail.
  */
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
@@ -53,52 +59,56 @@ const ok = (cond, msg, detail = "") => {
 
 // A stand-in worker scope: the bundle registers its listener on `self`, and
 // answers through `postMessage`. Everything else it reaches for is the
-// platform's.
-const listeners = [];
-const posted = [];
-const scope = {
-  addEventListener: (type, fn) => listeners.push([type, fn]),
-  postMessage: (message) => posted.push(message),
-  crypto: globalThis.crypto,
-  performance: globalThis.performance,
-  TextEncoder,
-  TextDecoder,
-  Uint8Array,
-  ArrayBuffer,
-  Promise,
-  setTimeout,
-  console,
-  WebAssembly: globalThis.WebAssembly,
-  atob,
-  btoa,
-  Error,
-  RangeError,
-  TypeError,
-  Object,
-  Array,
-  Math,
-  Number,
-  Symbol,
-  Map,
-  Set,
-  DataView,
-  Uint32Array,
-  Int32Array,
-  Uint16Array,
-  BigInt,
-  JSON,
-  String,
-  Reflect,
-  Proxy,
-  Blob,
-  File,
-  navigator: {},
-};
-scope.self = scope;
-scope.globalThis = scope;
-vm.createContext(scope);
-vm.runInContext(readFileSync(out, "utf8"), scope);
+// platform's, unless a control hands it a different `crypto`.
+function loadWorker(cryptoImpl = globalThis.crypto) {
+  const listeners = [];
+  const posted = [];
+  const scope = {
+    addEventListener: (type, fn) => listeners.push([type, fn]),
+    postMessage: (message) => posted.push(message),
+    crypto: cryptoImpl,
+    performance: globalThis.performance,
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    ArrayBuffer,
+    Promise,
+    setTimeout,
+    console,
+    WebAssembly: globalThis.WebAssembly,
+    atob,
+    btoa,
+    Error,
+    RangeError,
+    TypeError,
+    Object,
+    Array,
+    Math,
+    Number,
+    Symbol,
+    Map,
+    Set,
+    DataView,
+    Uint32Array,
+    Int32Array,
+    Uint16Array,
+    BigInt,
+    JSON,
+    String,
+    Reflect,
+    Proxy,
+    Blob,
+    File,
+    navigator: {},
+  };
+  scope.self = scope;
+  scope.globalThis = scope;
+  vm.createContext(scope);
+  vm.runInContext(readFileSync(out, "utf8"), scope);
+  return { listeners, posted };
+}
 
+const { listeners, posted } = loadWorker();
 const onMessage = listeners.find(([type]) => type === "message")?.[1];
 ok(typeof onMessage === "function", "the worker registered a message listener");
 
@@ -194,6 +204,54 @@ for (const purpose of ["Decrypt", "bogus", undefined]) {
   const { threw, responses } = await send({ id: 4, op: "decrypt" });
   ok(threw === null && responses.length === 1 && responses[0].ok === false && responses[0].id === 4,
     "a decrypt with no buffer is refused as a response, not a crash", JSON.stringify(responses[0]));
+}
+
+// Roadmap 10.2. The ping answer carries this worker's own run of the startup
+// self-tests, and it ran every published primitive vector the TypeScript
+// takes.
+{
+  const pack = JSON.parse(readFileSync(join(HERE, "..", "docs", "vectors", "primitives.json"), "utf8"));
+  const expected = pack.vectors.filter((v) => v.erratum === undefined && v.typescript !== false).map((v) => v.id);
+  const { responses } = await send({ id: 5, op: "ping" });
+  const st = responses[0]?.selfTest;
+  ok(st && st.ok === true, "the ping answer reports a passing self-test", JSON.stringify(st));
+  ok(st && JSON.stringify([...st.ran].sort()) === JSON.stringify([...expected].sort()),
+    `the worker ran exactly the ${expected.length} published vectors`, JSON.stringify(st?.ran));
+}
+
+// The control: the same bundle in a realm whose AES-GCM writes one wrong bit.
+// The ping must report the failure by the vector's id, and real work must be
+// refused with the self-test's code rather than done with the broken cipher.
+{
+  const subtle = globalThis.crypto.subtle;
+  const corrupted = {
+    getRandomValues: (a) => globalThis.crypto.getRandomValues(a),
+    randomUUID: () => globalThis.crypto.randomUUID(),
+    subtle: new Proxy(subtle, {
+      get(target, prop) {
+        if (prop === "encrypt") {
+          return async (alg, key, data) => {
+            const outBuf = new Uint8Array(await target.encrypt(alg, key, data));
+            if (alg?.name === "AES-GCM") outBuf[0] ^= 0x01;
+            return outBuf.buffer;
+          };
+        }
+        const v = Reflect.get(target, prop);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }),
+  };
+  const bad = loadWorker(corrupted);
+  const badMessage = bad.listeners.find(([type]) => type === "message")?.[1];
+  await badMessage({ data: { id: 6, op: "ping" } });
+  const pong = bad.posted.splice(0)[0];
+  ok(pong?.ok === true && pong.selfTest?.ok === false &&
+    pong.selfTest.failures.map((f) => f.check).join() === "aes256gcm-nist-cavp",
+    "with AES-GCM corrupted, the ping reports the failure by the vector's id", JSON.stringify(pong?.selfTest));
+  await badMessage({ data: { id: 7, op: "encrypt", data: new Uint8Array(8).buffer, password: "correct horse battery staple", keyFile: null, options: {} } });
+  const refused = bad.posted.splice(0)[0];
+  ok(refused?.ok === false && refused.code === "self-test-failed" && /aes256gcm-nist-cavp/.test(refused.message),
+    "with AES-GCM corrupted, an encrypt is refused naming the failed check", JSON.stringify(refused));
 }
 
 await new Promise((resolve) => setTimeout(resolve, 50));

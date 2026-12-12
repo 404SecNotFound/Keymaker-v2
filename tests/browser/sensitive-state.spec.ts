@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { visible, useTextMode } from "./helpers";
+import { visible, useTextMode, appReady } from "./helpers";
 
 /**
  * Review items 3 and 4: one definition of "secret", one definition of
@@ -65,6 +65,7 @@ test.describe("one predicate for what counts as a secret", () => {
     // This label belongs to the *switch* — `<Label htmlFor="use-keyfile">Use
     // key file</Label>` — not to the input. Worth being explicit, because the
     // obvious repair for the line below is to reuse this locator for
+    await appReady(page); // setInputFiles does not wait for the self-test gate
     // setInputFiles, and it would resolve to the switch and fail.
     await visible(page.getByLabel(/use key file/i)).click();
 

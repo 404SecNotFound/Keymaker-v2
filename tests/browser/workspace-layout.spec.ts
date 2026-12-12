@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { useTextMode, encryptText, STRONG_PASSWORD, visible } from "./helpers";
+import { useTextMode, encryptText, STRONG_PASSWORD, visible, appReady } from "./helpers";
 import { dearmorKeym2, keym2SlotTableOffset, keym2SlotCountOffset, keym2SlotLen, parseKeym2CoreHeader } from "../../src/lib/keym-v2";
 
 test.beforeEach(async ({ page }) => { await page.goto("/"); });
@@ -189,6 +189,7 @@ test("Advanced option copy stays inside its cards at narrow desktop and phone wi
 });
 
 test("selected file is compact, replace cancellation preserves it, remove clears it", async ({ page }) => {
+  await appReady(page); // setInputFiles does not wait for the self-test gate
   await page.locator("#encrypt-file").setInputFiles({ name: "example.txt", mimeType: "text/plain", buffer: Buffer.from("test file") });
   await expect(page.getByTestId("selected-file")).toContainText("example.txt");
   await expect(page.getByTestId("selected-file")).toContainText("9 bytes");

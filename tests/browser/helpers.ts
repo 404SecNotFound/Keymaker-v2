@@ -35,6 +35,15 @@ export const CIPHER_LABEL: Record<Cipher, string | RegExp> = {
   chained: "AES → ChaCha (chained)",
 };
 
+/**
+ * Wait until the startup self-test has passed and the tool is no longer inert
+ * (roadmap 10.2). Locator actions wait for this on their own; a bare
+ * `element.focus()` or a key press straight after `goto` does not.
+ */
+export async function appReady(page: Page): Promise<void> {
+  await expect(page.getByTestId("self-test-gate")).toHaveAttribute("data-self-test", "passed");
+}
+
 /** Switch the visible panel from File mode to Text mode. */
 export async function useTextMode(page: Page): Promise<void> {
   await visible(page.getByRole("button", { name: "Text", exact: true })).click();
