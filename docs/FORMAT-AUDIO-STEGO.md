@@ -1,10 +1,7 @@
 # KAUD1: the encrypted audio carrier layout
 
 This note defines how Keymaker packs a KEYM container into an audio file. It is
-the audio analogue of a paper vault (§7.1): a **carrier**, not a cipher. The
-bytes packed into the audio are an ordinary KEYM v2/v3 container, so every
-protection the container already has (Argon2id, AES-256-GCM, Shamir, the
-independent Python decryptor) applies unchanged. Nothing here parses or weakens
+the audio analogue of a paper vault (§7.1): a **carrier**, not a cipher. The bytes packed into the audio are an ordinary KEYM container. The Audio tab writes KEYM v3 with one password slot, Argon2id and AES-256-GCM, and the independent Python decryptor opens it unchanged. Nothing here parses or weakens
 that container.
 
 **This is a carrier, not steganography.** It does not meaningfully hide *that* a

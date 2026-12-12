@@ -1,7 +1,6 @@
 # Keymaker roadmap
 
-Derived from two inputs — a four-agent self-review and a competitive feature
-blueprint — reconciled against the code at `d48019f` and cut down hard.
+Derived from two inputs, a four-agent self-review and a competitive feature blueprint, first reconciled against the code at `d48019f` and cut down hard. Later sections carry their own dates and commits, and those are what each was checked against.
 
 The blueprint proposes 25 features. **Nine survive.** The rest are cut or
 deferred below, with reasons, because a tool whose entire moat is trust
@@ -591,13 +590,11 @@ verifiability property nobody can find is not a verifiability property.
 **Sequenced first among what remains**, ahead of Phase 4's features, and that is
 a deliberate reversal of the usual order. Phase 4 makes the tool do more for
 people already using it; Phase 6 is what lets anyone establish that it is worth
-using at all. With zero stars, zero forks and no release, the second is the
-binding constraint.
+using at all. With zero stars, zero forks and no release at the time of that review, the second was the binding constraint.
 
 ### 6.1 Version coherence — do this before anything with a version number in it
 
-`package.json` says `1.0.0`, the footer says `Keymaker v1`, the container format
-is KEYM v2, and there are **zero git tags**. Three different numbers and no
+At the time of the review, `package.json` said `1.0.0`, the footer said `Keymaker v1`, the container format was KEYM v2, and there were **zero git tags**. Three different numbers and no
 release to pin any of them to.
 
 The fix is a decision, not a rename: **the application version and the container
@@ -637,8 +634,7 @@ ambiguity this item exists to remove.
 
 ### 6.2 A tagged release, with the verification path attached
 
-No release exists, which makes `SHA256SUMS` and the Sigstore signature
-unreachable in practice: there is nothing to download and verify *against*.
+At the time no release existed, which made `SHA256SUMS` and the Sigstore signature unreachable in practice.
 
 Release notes should say what the container format is, what changed, and how to
 check the artefact — in that order, because the third is the differentiator and
@@ -1743,9 +1739,7 @@ Open questions, none of them settled:
   running files against the manifest (`sealed-status.tsx`) do not apply there.
   What replaces the in-place check, if anything, is open.
 - **Signing and verification.** The release workflow signs `SHA256SUMS` and
-  attests the tarball. A post-quantum signature bound to the tarball is designed
-  and its verifier is merged (`docs/PQ-RELEASE-SIGNATURE.md` section 11, S-03),
-  but no release carries one until the owner's key ceremony (stage S3) is done.
+  attests the tarball. A post-quantum signature bound to the tarball is designed and its verifier is merged (`docs/PQ-RELEASE-SIGNATURE.md` section 11, with the tarball binding from finding S-03 in `docs/reports/SECURITY-SCAN-2026-12-03.md`), but no release carries one until the owner's key ceremony (stage S3) is done.
   How a single file is signed and verified, whether it joins the manifest or is
   a second asset with its own signature, and what a tarball-bound signature
   would bind to when the thing a user holds is not the tarball, all need a
@@ -1883,6 +1877,7 @@ outstanding across every session and each one costs minutes.
 | O2 | **Two stale `claude/*` branches** on the old repo | Force-push was permission-denied |
 | O3 | **The live site has never been opened on a phone** | Several rounds of UI change have shipped; this container is egress-blocked from the deployed site, so it cannot be checked here. It is also 6.5's gate |
 | O5 | **`v2.0.0` is tagged on `origin`, but lightweight** — the ref points straight at `3251b1b`, and the annotated tag object carrying the release message exists only locally | 6.2 wanted an *annotated* tag because the message becomes the "What changed" section; a lightweight ref has no message for it to read. Moving a published tag is an owner decision, not a step — it rewrites a ref other people may already have fetched |
+| O6 | **No review of the current format has been engaged** | docs/AUDIT-BRIEF.md is the brief for one. Choosing and paying a reviewer is the owner's decision |
 
 ---
 
@@ -1960,14 +1955,11 @@ Phase 8   Outreach                     ──────    owner-only · draft
 
 **Phase 6 goes before the rest of Phase 4, and that reverses the usual order.**
 Phase 4 makes the tool do more for people already using it. Phase 6 is what lets
-anyone decide it is worth using. At zero stars, zero forks and no tagged
-release, the second is the binding constraint — and every trust property that
-would answer a sceptical visitor is already built and simply cannot be found.
+anyone decide it is worth using. When this order was set the repository had zero stars, zero forks and no tagged release, so the second was the binding constraint, and every trust property that would answer a sceptical visitor was already built and could not be found.
 
 The one exception inside Phase 4 is the **paper vault print kit**, which is the
 natural next feature regardless: it composes directly with the share sets that
-just shipped, and the share modal's Print button is currently `window.print()`
-against a screen layout, which is the weakest thing in that feature.
+just shipped, and the share modal's Print button was then `window.print()` against a screen layout, the weakest thing in that feature. The print kit (4.2) replaced it.
 
 The order is not negotiable in two respects now.
 

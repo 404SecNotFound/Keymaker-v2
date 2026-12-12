@@ -368,9 +368,9 @@ New work happens in `src/lib/keymaker-crypto.ts`. The two coexist:
 
 ```mermaid
 flowchart LR
-    ui["Encryptor UI"] --> km["keymaker-crypto.ts<br/>KEYM v1 — active development"]
+    ui["Encryptor UI"] --> km["keymaker-crypto.ts and keym-v2.ts<br/>KEYM v1 to v4"]
     km -->|"legacy input detected"| frozen["crypto.ts<br/>IBTZ v0/v1 — frozen"]
-    km --- kmt["test:keymaker<br/>78 checks"]
+    km --- kmt["test:keymaker<br/>container suite and frozen corpus"]
     frozen --- ft["test:crypto<br/>45 checks, no dependencies"]
 ```
 
@@ -386,7 +386,7 @@ script.
 ```mermaid
 flowchart TD
     subgraph corpus["Fixture corpus — append-only"]
-        f1[".keym vectors<br/>6 KDF x cipher combos"]
+        f1[".keym vectors<br/>KEYM v1 to v4"]
         f2[".ibitz vectors<br/>from shipped releases"]
     end
 
