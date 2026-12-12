@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { visible, useTextMode, selectCrypto, encryptText, decryptText, ARMOR_PREFIXES, STRONG_PASSWORD } from "./helpers";
+import { visible, useTextMode, selectCrypto, encryptText, decryptText, ARMOR_PREFIXES, STRONG_PASSWORD, appReady } from "./helpers";
 import { findSwappable } from "./seed-synthetic";
 
 /**
@@ -374,6 +374,7 @@ test("no backup, no question: every switch is instant", async ({ page }) => {
 });
 
 test("a File seal leaves nothing on screen to lose, so the switch is instant", async ({ page }) => {
+  await appReady(page); // setInputFiles does not wait for the self-test gate
   await page.locator("#encrypt-file").setInputFiles({
     name: "scan.bin",
     mimeType: "application/octet-stream",

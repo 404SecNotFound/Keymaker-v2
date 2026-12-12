@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { STRONG_PASSWORD, visible, useTextMode, encryptText } from "./helpers";
+import { STRONG_PASSWORD, visible, useTextMode, encryptText, appReady } from "./helpers";
 
 /*
  * Regression checks for the UI refinement rounds recorded in
@@ -452,6 +452,7 @@ test("round 25: hover fills apply where a pointer hovers, not after a tap", asyn
 test("round 26: pressing Encrypt keeps keyboard focus, says it is working, and a second press does nothing", async ({ page }) => {
   let downloads = 0;
   page.on("download", () => { downloads++; });
+  await appReady(page); // setInputFiles does not wait for the self-test gate
   await page.locator("#encrypt-file").setInputFiles({ name: "demo.txt", mimeType: "text/plain", buffer: Buffer.from("public demonstration") });
   await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
   const button = page.getByTestId("process-button");
@@ -666,6 +667,7 @@ test("round 36: encrypt, verify and decrypt with the keyboard alone", async ({ p
 test("round 37: Stop during a slow encryption keeps focus, names what stopped, writes nothing", async ({ page }) => {
   let downloads = 0;
   page.on("download", () => { downloads++; });
+  await appReady(page); // setInputFiles does not wait for the self-test gate
   await page.locator("#encrypt-file").setInputFiles({ name: "demo.txt", mimeType: "text/plain", buffer: Buffer.from("public demonstration") });
   await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
   await visible(page.getByRole("button", { name: /^Advanced/ })).click();
