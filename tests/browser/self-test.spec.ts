@@ -39,12 +39,41 @@ async function toolInputs(page: Page): Promise<number> {
 
 test("the page runs exactly the published primitive vectors, then opens the tool", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("guide-toggle")).toBeVisible();
+  await expect(page.getByTestId("self-test-gate")).toHaveAttribute("data-self-test", "passed");
   const ran = await page.evaluate(() => document.documentElement.dataset.selfTestRan ?? "");
   expect(ran.split(" ").sort(), "the page ran a different set of vectors from docs/vectors/primitives.json").toEqual(
     [...PUBLISHED].sort()
   );
   await expect(page.getByTestId("self-test-refusal")).toHaveCount(0);
+});
+
+test("until the page's run has passed, the tool is on the page but cannot be used", async ({ page }) => {
+  // Hold the self-test at its first HKDF vector until the test lets it go.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __release?: () => void };
+    const held = new Promise<void>((resolve) => { w.__release = resolve; });
+    const subtle = self.crypto.subtle;
+    const importKey = subtle.importKey.bind(subtle) as (...a: unknown[]) => Promise<CryptoKey>;
+    (subtle as unknown as { importKey: (...a: unknown[]) => Promise<CryptoKey> }).importKey = async (...args) => {
+      if (args[2] === "HKDF") await held;
+      return importKey(...args);
+    };
+  });
+  await page.goto("/");
+  const gate = page.getByTestId("self-test-gate");
+  await expect(gate).toHaveAttribute("data-self-test", "checking");
+  await expect(gate).toHaveAttribute("inert", "");
+  // The markup is there (the prerendered page is unchanged), and inert.
+  const guide = page.getByTestId("guide-toggle");
+  await expect(guide).toBeAttached();
+  const before = await guide.getAttribute("aria-checked");
+  await guide.click({ force: true });
+  await expect(guide, "a control inside the gate took focus before the self-test passed").not.toBeFocused();
+  expect(await guide.getAttribute("aria-checked"), "a control inside the gate took a click before the self-test passed").toBe(before);
+
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+  await expect(gate).toHaveAttribute("data-self-test", "passed");
+  await expect(gate).not.toHaveAttribute("inert");
 });
 
 test("a corrupted AES-GCM in the page: the app refuses and names the check", async ({ page }) => {

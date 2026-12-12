@@ -38,6 +38,7 @@ import { calibrateArgon2, type Calibration } from "./kdf-calibration";
 import {
   describeSelfTestFailure,
   recordSelfTest,
+  runPageSelfTests,
   selfTestFailed,
   selfTestState,
   type SelfTestReport,
@@ -415,6 +416,11 @@ function ready(): Promise<boolean> {
   // and the in-thread fallback alike. The page does not render the tool after
   // a failure, so this is the second wall, for anything that still calls in.
   if (selfTestFailed()) return Promise.reject(selfTestRefusal());
+  // Nothing is sent anywhere, worker or in-thread fallback, before this page's
+  // own run has passed. It is the run the gate already started, so this only
+  // waits; then it asks again, and lands on one of the two lines above or the
+  // probe below.
+  if (selfTestState().status !== "passed") return runPageSelfTests().then(() => ready());
   if (readiness) return readiness;
   const w = spawn();
   if (!w) {

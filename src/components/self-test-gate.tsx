@@ -3,12 +3,15 @@
 /**
  * The startup self-test's gate (roadmap 10.2, docs/design/STARTUP-SELF-TESTS.md).
  *
- * The tool is not rendered, so no input is wired, until this page's own run of
- * the published primitive vectors has passed. A failure in the page, or later
- * in the crypto worker's own run, replaces the tool with a refusal that names
- * the failed check. A refusal that looks like a broken site is its own kind of
- * misleading error, so it says what was checked, which check failed, what that
- * means for the person's backups and what to do next.
+ * The tool is rendered from the first paint, so the prerendered page is the
+ * same as before, but it is `inert` until this page's own run of the published
+ * primitive vectors has passed: nothing in it can be clicked, focused or typed
+ * into. Every operation that reaches crypto-client.ts also waits for that run.
+ * A failure in the page, or later in the crypto worker's own run, replaces the
+ * tool with a refusal that names the failed check. A refusal that looks like a
+ * broken site is its own kind of misleading error, so it says what was
+ * checked, which check failed, what that means for the person's backups and
+ * what to do next.
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { ShieldAlert } from "lucide-react";
@@ -41,13 +44,18 @@ export function SelfTestGate({ children }: { children: ReactNode }) {
     return off;
   }, []);
 
-  if (state.status === "passed") return <>{children}</>;
-  if (state.status === "checking") {
+  if (state.status !== "failed") {
+    // One element in both states, so passing does not remount the tool.
+    const checking = state.status === "checking";
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <p role="status" data-testid="self-test-checking" className="text-sm text-muted-foreground">
-          Checking this browser&rsquo;s encryption against published test values&hellip;
-        </p>
+      <div
+        className="contents"
+        data-testid="self-test-gate"
+        data-self-test={state.status}
+        inert={checking}
+        aria-busy={checking || undefined}
+      >
+        {children}
       </div>
     );
   }

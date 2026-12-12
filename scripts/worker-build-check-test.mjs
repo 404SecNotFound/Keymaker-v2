@@ -124,6 +124,33 @@ try {
     check(seen.every((op) => op === "ping"), "and it is sent nothing but the probe", seen.join(","));
   }
   {
+    // The page's own run comes first. With AES-GCM corrupted in this realm,
+    // nothing is sent to any worker, not even the probe, and the refusal names
+    // the check.
+    const seen = installWorker({ pingBuild: PAGE_BUILD });
+    const subtle = globalThis.crypto.subtle;
+    const realEncrypt = subtle.encrypt;
+    subtle.encrypt = async (alg, key, data) => {
+      const out = new Uint8Array(await realEncrypt.call(subtle, alg, key, data));
+      if (alg?.name === "AES-GCM") out[0] ^= 0x01;
+      return out.buffer;
+    };
+    try {
+      const client = await freshClient();
+      let refused = null;
+      try {
+        await client.workerWillBeUsed();
+      } catch (e) {
+        refused = e;
+      }
+      check(refused?.code === "self-test-failed" && /aes256gcm-nist-cavp \(page\)/.test(refused.message),
+        "with the page's AES-GCM corrupted, the client refuses, naming the page's check", String(refused));
+      check(seen.length === 0, "and no worker is sent anything, not even the probe", seen.join(","));
+    } finally {
+      subtle.encrypt = realEncrypt;
+    }
+  }
+  {
     // A probe answer from this build with no report is a failure, not a pass.
     installWorker({ pingBuild: PAGE_BUILD, selfTest: null });
     const client = await freshClient();

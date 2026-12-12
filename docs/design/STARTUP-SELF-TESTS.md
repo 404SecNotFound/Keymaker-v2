@@ -53,10 +53,18 @@ know all fail by name.
 inlines its own copy of `hash-wasm` and `@noble/ciphers` and has its own WASM
 instance, so a pass in one says nothing about the other.
 
-- **The page.** `SelfTestGate` (`src/components/self-test-gate.tsx`) renders
-  no part of the tool until the page's run has passed. No input is wired
-  before then. The in-thread fallback uses the page's primitives, so this run
-  covers it.
+- **The page.** `SelfTestGate` (`src/components/self-test-gate.tsx`) keeps the
+  tool `inert` until the page's run has passed, so nothing in it can be
+  clicked, focused or typed into. `ready()` in `crypto-client.ts` also waits
+  for that run before it probes a worker or falls back to the page's own code,
+  so no operation is started before it either. The in-thread fallback uses the
+  page's primitives, so this run covers it.
+
+  The tool's markup is rendered from the first paint rather than held back.
+  Holding it back was tried first. It changed the prerendered page and left
+  existing browser tests asserting the absence of something on a page that
+  did not yet exist, which passes for the wrong reason. Fourteen of them
+  failed outright on the first full run.
 - **The worker.** The worker runs the vectors once and sends the report in its
   answer to the page's readiness probe. The page sends no work to a worker
   before that answer, so no operation reaches a worker that has not passed. A
@@ -100,19 +108,21 @@ is no second copy to drift. Three tests hold this.
 ## Time cost
 
 Measured on the production build in Chromium, page run only, three runs each.
-The time includes loading the ChaCha20 and Argon2id chunks. CPU throttling is
+The time includes loading the ChaCha20 and Argon2id chunks, and it overlaps
+the tool's own first render, which runs at the same time. CPU throttling is
 Chromium's DevTools emulation on a cloud container.
 
-| CPU | Page self-test | Tool visible after navigation |
+| CPU | Page self-test | Tool usable (gate passed) after navigation |
 |---|---|---|
-| No throttling | 28 to 32 ms | 241 to 304 ms |
-| 4x slower | 102 to 112 ms | 941 to 1,053 ms |
-| 6x slower | 131 to 162 ms | 1,258 to 1,582 ms |
+| No throttling | 47 to 59 ms | 294 to 352 ms |
+| 4x slower | 227 to 236 ms | 1,108 to 1,129 ms |
+| 6x slower | 347 to 379 ms | 1,926 to 1,998 ms |
 
-In node the same run takes about 20 ms.
+In node the same run, with nothing else on the thread, takes about 20 ms.
 
 [Inference] A 4x to 6x throttle approximates a low-end phone. Lighthouse's
-mobile preset uses 4x. No real low-end phone was measured.
+mobile preset uses 4x. No real low-end phone was measured, and the time the
+same page took to become usable before this change was not measured.
 
 The worker's run was not timed separately. It runs the same code off the main
 thread and delays only the first probe answer.
@@ -138,8 +148,8 @@ The same names are written to the console. Every operation that still reaches
 `crypto-client.ts` after a failure is refused with the typed error
 `self-test-failed`, which names the check.
 
-While the page's run is in progress, a single status line says the browser's
-encryption is being checked.
+While the page's run is in progress the tool is shown but `inert`, and marked
+`aria-busy`.
 
 ## Controls
 
@@ -157,6 +167,8 @@ Each check is shown to fail when its target is removed.
 | AES-GCM corrupted in the worker realm | `self-test.spec.ts`, refusal names `aes256gcm-nist-cavp (background worker)` |
 | The gate removed from `page.tsx` | `self-test.spec.ts`, both refusal tests |
 | The page ignoring the worker's failing report | `self-test.spec.ts`, the worker test |
+| `inert` removed from the gate | `self-test.spec.ts`, the test that holds the run part-way |
+| `ready()` not waiting for the page's run | `test:worker-build`, AES-GCM corrupted in the page |
 
 The browser controls corrupt the primitive from outside the build, with an init
 script in the page and a prefix on the served worker script. The shipping code

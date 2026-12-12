@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { visible, useTextMode, selectCrypto, STRONG_PASSWORD } from "./helpers";
+import { visible, useTextMode, selectCrypto, STRONG_PASSWORD, appReady } from "./helpers";
 
 /**
  * UAT-2026-08-14, the correctness-and-polish set: U15, U16, U18, U21, U22,
@@ -161,6 +161,10 @@ test.describe("U18 — the dropzone honours its own role", () => {
 
   test("Space does not also scroll the page", async ({ page }) => {
     await page.goto("/");
+    // `focus()` does not wait for a control to be focusable. Until the startup
+    // self-test passes the tool is inert, focus does not move, and Space
+    // scrolls the page as it would anywhere else.
+    await appReady(page);
     // Enough content to make scrolling possible, or the assertion is vacuous.
     await page.setViewportSize({ width: 800, height: 400 });
 

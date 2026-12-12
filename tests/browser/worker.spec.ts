@@ -378,6 +378,25 @@ test("a derivation that will freeze the tab says so before it starts", async ({ 
   const workers: string[] = [];
   page.on("worker", (w) => workers.push(w.url()));
 
+  // The notice is recorded by the page itself, the moment it enters the DOM.
+  // Playwright can only query the page between tasks, and the derivation that
+  // follows the notice owns the event loop until it ends, when the notice goes
+  // with the spinner. This test used to see it only because the Argon2id chunk
+  // was still being fetched after the notice, which left the page responsive
+  // for a moment. The startup self-test (roadmap 10.2) loads that chunk before
+  // the tool opens, so the derivation now starts on the next frame, and a
+  // query sent after the notice arrives once it is gone. The page's own
+  // record does not depend on that gap.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __freezeNoticeSeen?: boolean };
+    w.__freezeNoticeSeen = false;
+    new MutationObserver(() => {
+      if (!w.__freezeNoticeSeen && /stop responding until it finishes/i.test(document.body?.textContent ?? "")) {
+        w.__freezeNoticeSeen = true;
+      }
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+
   await page.goto("/");
   await useTextMode(page);
   await maxOutArgon2id(page);
@@ -408,11 +427,17 @@ test("a derivation that will freeze the tab says so before it starts", async ({ 
   // healthy worker and correctly declined to warn. Widening a deadline made a
   // green run more likely without making the premise true. The premise
   // assertion above is what actually closes it.
-  await expect(
-    page.getByText(/stop responding until it finishes/i).first(),
-    "no warning before a derivation that blocks the event loop — the tab freezes " +
-      "with no spinner and no Stop button, and nothing said it would"
-  ).toBeVisible({ timeout: WORST_CASE_PROBE_MS + 15_000 });
+  await expect
+    .poll(
+      () => page.evaluate(() => (window as unknown as { __freezeNoticeSeen?: boolean }).__freezeNoticeSeen),
+      {
+        message:
+          "no warning before a derivation that blocks the event loop — the tab freezes " +
+          "with no spinner and no Stop button, and nothing said it would",
+        timeout: WORST_CASE_PROBE_MS + 15_000,
+      }
+    )
+    .toBe(true);
 
   await running;
 });
