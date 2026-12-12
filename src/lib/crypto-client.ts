@@ -66,6 +66,13 @@ let workerUnavailable = false;
  * The probe costs one round-trip at warm-up, off the critical path.
  */
 let readiness: Promise<boolean> | null = null;
+/**
+ * True only while the worker that will run the next job has answered a probe.
+ * Set when the answer arrives (and only if that worker is still the current
+ * one), cleared by `terminate`, so it is never true of a worker that is gone or
+ * has not yet proved itself. See `workerProvenNow`.
+ */
+let workerProven = false;
 let nextId = 1;
 const pending = new Map<number, Pending>();
 
@@ -147,6 +154,72 @@ export function workerKnownUnavailable(): boolean {
   return workerUnavailable || typeof Worker === "undefined";
 }
 
+/**
+ * Has the current worker answered a probe? Synchronous.
+ *
+ * `workerKnownUnavailable` answers "has it failed", and a probe still in
+ * flight, or a worker just thrown away by Stop, is neither. For a streamed
+ * encrypt that gap is the dangerous one: the save dialog is opened first, on
+ * the click's activation, and a dialog opened for a worker that then turns out
+ * not to load may leave the file the person chose empty before the job is
+ * refused. That decision asks this instead, and cannot await it.
+ */
+export function workerProvenNow(): boolean {
+  return worker !== null && workerProven && !workerUnavailable;
+}
+
+/**
+ * Start (or join) the probe and wait up to `maxMs` for the current worker to
+ * answer it. Resolves true only if that worker has answered when it resolves,
+ * which is to say `workerProvenNow()` is true at that moment.
+ *
+ * Resolves false, and never rejects, when:
+ *   - the wait runs out (the probe keeps going; this only stops listening),
+ *   - the probe settles negative,
+ *   - or the probe is cancelled, by a Stop, a wipe or a switch of input. The
+ *     caller tells these apart from its own state, not from this answer.
+ *
+ * It does not report anything to `onWorkerUnavailable`: a wait that ran out
+ * or a cancelled probe is not a verdict on the worker.
+ */
+export function waitForWorkerProven(maxMs: number): Promise<boolean> {
+  if (workerProvenNow()) return Promise.resolve(true);
+  if (workerKnownUnavailable()) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(false), maxMs);
+    ready().then(
+      (answered) => {
+        clearTimeout(timer);
+        // The probe answered, but for the worker it was posted to: ask again
+        // whether that is the worker that exists now.
+        resolve(answered && workerProvenNow());
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(false);
+      }
+    );
+  });
+}
+
+const unavailableListeners = new Set<() => void>();
+/**
+ * Be told when the client has given up on workers for good: the worker's
+ * `error` event, a constructor that threw, or the second probe timeout. Never
+ * told about one timeout, which the policy retries, or about a cancelled probe,
+ * which is not a verdict. There is nothing to be told the other way: a
+ * worker that has answered is `workerProvenNow`, and the page asks that.
+ */
+export function onWorkerUnavailable(listener: () => void): () => void {
+  unavailableListeners.add(listener);
+  return () => {
+    unavailableListeners.delete(listener);
+  };
+}
+function reportUnavailable() {
+  for (const listener of [...unavailableListeners]) listener();
+}
+
 function spawn(): Worker | null {
   if (workerUnavailable) return null;
   if (worker) return worker;
@@ -199,6 +272,7 @@ function spawn(): Worker | null {
     worker.addEventListener("error", () => {
       workerUnavailable = true;
       readiness = Promise.resolve(false);
+      reportUnavailable();
       // Typed, so it survives the UI's "is this message safe to show"
       // filter. As a plain Error it fell through to the generic decrypt
       // string, "the password or key file may be incorrect", for a
@@ -220,6 +294,7 @@ function spawn(): Worker | null {
   } catch {
     workerUnavailable = true;
     worker = null;
+    reportUnavailable();
     return null;
   }
 }
@@ -257,9 +332,11 @@ const probes = new ProbePolicy();
  * re-probed because the likeliest cause is a script fetch that has not landed:
  * pinging the same half-loaded worker a second time waits for the same thing.
  *
- * ## Not covered by a browser test, and why
+ * ## Testing a timeout
  *
- * Driving a probe *timeout* from Playwright did not work, and the attempts are
+ * A timeout is driven by swallowing the `ping` the page posts, which leaves a
+ * real worker that never answers (`tests/browser/worker-gate.spec.ts`).
+ * Driving it by delaying the script from Playwright did not work, and the attempts are
  * recorded so nobody repeats them. Delaying `crypto-worker.js` with
  * `page.route` intercepts the warm-up request and then never sees the one the
  * next `new Worker()` makes — a worker starts executing while the intercepted
@@ -295,6 +372,7 @@ function ready(): Promise<boolean> {
         // Twice is a pattern. Stop paying the probe on every call.
         workerUnavailable = true;
         terminate();
+        reportUnavailable();
       } else {
         // Throw away the worker that did not answer and let the next call try
         // a fresh one. Assigning null here is safe: this runs on a later task,
@@ -310,6 +388,9 @@ function ready(): Promise<boolean> {
         // A late answer clears the slate: the earlier timeout was the slow link
         // it was assumed to be, and should not count against a later hiccup.
         probes.onAnswer();
+        // Only the worker that is still current. An answer that arrives after
+        // its worker was thrown away must not vouch for the next one.
+        if (worker === w) workerProven = true;
         resolve(true);
       }) as unknown as (v: never) => void,
       reject: (reason) => {
@@ -342,6 +423,7 @@ function failAllPending(reason: unknown) {
 function terminate() {
   // A terminated worker's heap is gone, and an opened backup with it.
   openedIn = null;
+  workerProven = false;
   if (worker) {
     worker.terminate();
     worker = null;
