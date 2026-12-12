@@ -305,6 +305,50 @@ const longEntries = Array.from({ length: SWAP_ENTRIES }, (_, i) =>
   line([`d${String(i).padStart(3, "0")}`, ...Array(4).fill(`c${i}${"x".repeat(190)}`)].join("/"))).join("");
 await scenario("a manifest rewritten mid-loop", longEntries, { swap: line("../../pwned-swap.txt").repeat(4000) });
 
+// ---- The tagged-release block runs the clone's verifier, not the archive's ----
+//
+// It once unpacked the tarball into the clone and then ran
+// scripts/verify-manifest.mjs from the clone, so an archive member with that
+// name replaced the verifier before it ran (REL-2 in the 2026-12-11 review).
+// The block runs here verbatim apart from the two placeholder paths, against
+// a stand-in clone whose verifier only prints the folder it was given, and an
+// archive that carries an attacker's copy of that file.
+{
+  const releaseBlock = bashBlock("node scripts/verify-manifest.mjs \"$unpacked/").text;
+  const run = (members) => {
+    const work = mkdtempSync(join(tmpdir(), "keymaker-release-block-"));
+    try {
+      const clone = join(work, "clone");
+      mkdirSync(join(clone, "scripts"), { recursive: true });
+      writeFileSync(join(clone, "scripts", "verify-manifest.mjs"), 'console.log("GENUINE " + process.argv[2]);\n');
+      const src = join(work, "src");
+      mkdirSync(join(src, "keymaker-v2.0.0"), { recursive: true });
+      writeFileSync(join(src, "keymaker-v2.0.0", "index.html"), "<!doctype html>");
+      mkdirSync(join(src, "scripts"), { recursive: true });
+      writeFileSync(join(src, "scripts", "verify-manifest.mjs"), 'console.log("ATTACKER");\n');
+      spawnSync("tar", ["-czf", join(work, "keymaker-v2.0.0.tar.gz"), ...members], { cwd: src });
+      const script = releaseBlock
+        .replaceAll("/path/to/your/clone", clone)
+        .replaceAll("/path/to/keymaker-v2.0.0.tar.gz", join(work, "keymaker-v2.0.0.tar.gz"));
+      const r = spawnSync("bash", ["-c", script], { cwd: work, encoding: "utf8" });
+      const cloneVerifier = readFileSync(join(clone, "scripts", "verify-manifest.mjs"), "utf8");
+      return { status: r.status, out: r.stdout + r.stderr, cloneIntact: cloneVerifier.includes("GENUINE") };
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  };
+  const tarLines = releaseBlock.split("\n").filter((l) => /\btar\b/.test(l));
+  check(tarLines.length === 1 && tarLines[0].includes('-C "$unpacked"') && /unpacked=\$\(mktemp -d\)/.test(releaseBlock),
+    "the release block extracts only into its own new folder", releaseBlock);
+  const honest = run(["keymaker-v2.0.0"]);
+  check(honest.status === 0 && /GENUINE \S+\/keymaker-v2\.0\.0\b/.test(honest.out),
+    "the release block runs the clone's verifier on the unpacked folder", honest.out);
+  const hostile = run(["keymaker-v2.0.0", "scripts"]);
+  check(!hostile.out.includes("ATTACKER") && hostile.cloneIntact,
+    "an archive carrying scripts/verify-manifest.mjs cannot replace the verifier", hostile.out);
+  check(hostile.status !== 0, "an archive with a second top-level entry is refused", hostile.out);
+}
+
 console.log(failures === 0
   ? "\nVERIFYING.md's mirroring recipe works against a real build and refuses a hostile manifest."
   : `\n${failures} check(s) FAILED.`);

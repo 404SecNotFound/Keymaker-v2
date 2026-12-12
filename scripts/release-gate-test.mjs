@@ -246,6 +246,53 @@ for (const [verifyJob, file] of Object.entries(SUITES)) {
   else bad("release.yml preflight does not check that the tagged commit is on main; a tag on a branch commit could be released");
 }
 
+// ---- No restored dependency cache where it could reach a signature ----
+//
+// actions/setup-node's `cache: npm` restores a cache written by whichever job
+// saved that key first, and a job with no token can save it. A job that signs,
+// attests, publishes or deploys, or whose output is the build those jobs ship
+// or the rebuild compared against it, must start from the registry instead
+// (REL-3 in the 2026-12-11 review). So in those jobs every setup-node step
+// sets `package-manager-cache: false` and none sets `cache:`. Any job holding
+// a write token, in any workflow, is held to the same rule.
+//
+// To watch the control bite: put `cache: npm` back under setup-node in the
+// sign job of deploy.yml.
+{
+  const NO_CACHE = {
+    "deploy.yml": ["build", "sign"],
+    "release.yml": ["build", "sign", "publish"],
+    "ci.yml": ["reproducible", "reproducible-elsewhere"],
+  };
+  const { readdirSync } = await import("node:fs");
+  const code = (block) => block.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  const setupSteps = (block) =>
+    code(block)
+      .split(/\n(?=\s*- )/)
+      .filter((step) => /uses:\s*actions\/setup-node@/.test(step));
+  const jobsIn = (src) => [...src.matchAll(/^  ([A-Za-z0-9_-]+):\s*$/gm)].map((m) => m[1]);
+  for (const file of readdirSync(WF).filter((f) => f.endsWith(".yml"))) {
+    const src = readFileSync(join(WF, file), "utf8");
+    for (const job of jobsIn(src)) {
+      const block = jobBlock(src, job) ?? "";
+      const writes = /^\s*(id-token|attestations|contents|pages|packages|actions):\s*write\s*$/m.test(code(block));
+      const listed = (NO_CACHE[file] ?? []).includes(job);
+      if (!writes && !listed) continue;
+      const steps = setupSteps(block);
+      if (listed && steps.length === 0) {
+        bad(`${file} ${job}: expected a setup-node step to check, found none`);
+        continue;
+      }
+      for (const step of steps) {
+        const cached = /^\s*cache:/m.test(step);
+        const off = /^\s*package-manager-cache:\s*false\s*$/m.test(step);
+        if (!cached && off) ok(`${file} ${job}: setup-node restores no dependency cache`);
+        else bad(`${file} ${job}: setup-node ${cached ? "restores the npm cache" : "does not set package-manager-cache: false"}`);
+      }
+    }
+  }
+}
+
 if (failures > 0) {
   console.log(`\n${failures} check(s) failed: a publish path is not gated on its tests.`);
   process.exit(1);

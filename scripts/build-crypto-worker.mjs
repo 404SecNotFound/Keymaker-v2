@@ -26,13 +26,22 @@
  * be missing a dependency when it runs offline — there is nothing to fetch.
  */
 import { build } from 'esbuild';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ENTRY = join(HERE, '..', 'src', 'lib', 'crypto-worker.ts');
 const OUT = join(HERE, '..', 'public', 'crypto-worker.js');
+
+// The bundle's id: a hash of the bundle as written with this placeholder in
+// it, so the same source gives the same id (the build is reproducible) and any
+// change to the worker gives a new one. The page is built with the same id
+// (next.config.js reads BUILD_ID_FILE) and uses the worker only when the ping
+// answer carries it.
+const BUILD_PLACEHOLDER = 'KEYMAKER-WORKER-BUILD-PLACEHOLDER';
+const BUILD_ID_FILE = join(HERE, '..', '.crypto-worker-build-id');
 
 const result = await build({
   entryPoints: [ENTRY],
@@ -44,14 +53,27 @@ const result = await build({
   target: ['es2022'],
   minify: true,
   // A worker has no `window`; some bundled dependencies feature-detect on it.
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    // Replaced below by a hash of the bundle. See WORKER_BUILD in the worker.
+    __KEYMAKER_WORKER_BUILD__: JSON.stringify(BUILD_PLACEHOLDER),
+  },
   legalComments: 'none',
   logLevel: 'warning',
   metafile: true,
 });
 
+let source = readFileSync(OUT, 'utf8');
+const quoted = JSON.stringify(BUILD_PLACEHOLDER);
+if (source.split(quoted).length !== 2) {
+  console.error('crypto-worker: ERROR — expected the build-id placeholder exactly once in the bundle.');
+  process.exit(1);
+}
+const buildId = createHash('sha256').update(source).digest('hex').slice(0, 32);
+source = source.replace(quoted, JSON.stringify(buildId));
+writeFileSync(OUT, source);
+writeFileSync(BUILD_ID_FILE, `${buildId}\n`);
 const bytes = statSync(OUT).size;
-const source = readFileSync(OUT, 'utf8');
 
 // Fail closed on the two ways this can silently produce a broken worker.
 if (!source.includes('addEventListener')) {
@@ -66,7 +88,7 @@ if (/\bimport\s*\(/.test(source) || /\bfrom\s*["']/.test(source)) {
   process.exit(1);
 }
 
-console.log(`crypto-worker: bundled ${(bytes / 1024).toFixed(0)} KB to public/crypto-worker.js`);
+console.log(`crypto-worker: bundled ${(bytes / 1024).toFixed(0)} KB to public/crypto-worker.js, build ${buildId}`);
 if (result.warnings.length) {
   for (const w of result.warnings) console.warn(`crypto-worker: warning — ${w.text}`);
 }
