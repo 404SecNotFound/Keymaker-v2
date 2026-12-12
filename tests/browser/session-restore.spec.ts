@@ -89,7 +89,15 @@ test("a decrypted secret and a typed strip do not reach the session files", asyn
   const CONTROL = `QCTL${id}ZQ`;
 
   const profile = mkdtempSync(join(tmpdir(), "keymaker-session-"));
-  const context = await playwright.chromium.launchPersistentContext(profile, { ...launchOptions, ...(baseURL ? { baseURL } : {}) });
+  // The full browser in its new headless mode, not Playwright's default
+  // chromium-headless-shell: the shell has no session service and writes no
+  // Session_* file at all, so on it the control below never appears (CI saw
+  // exactly that). A local KEYMAKER_BROWSER_PATH executable still wins.
+  const context = await playwright.chromium.launchPersistentContext(profile, {
+    ...launchOptions,
+    channel: "chromium",
+    ...(baseURL ? { baseURL } : {}),
+  });
   try {
     await context.addInitScript(() => {
       try {
