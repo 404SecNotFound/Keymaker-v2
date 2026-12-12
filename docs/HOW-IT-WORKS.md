@@ -128,6 +128,13 @@ the app genuinely needs to load its own images.
 
 One pass, from typed password to finished container.
 
+This section describes KEYM v1, the first container format, which the app still reads
+but no longer writes. The app writes KEYM v3, and KEYM v4 when asked to hide the size.
+In those, the key file is hashed with a domain label and length-prefixed beside the
+password, the KDF output unwraps a random 32-byte master key held in a slot, and the
+payload is sealed in 1 MiB chunks. FORMAT-V2-DESIGN.md sections 4 and 5 specify this,
+and RECOVERY.md lists the differences in one table.
+
 ```mermaid
 flowchart TD
     pw["Password"] --> nfc["NFC normalize, then UTF-8 encode"]
@@ -164,9 +171,11 @@ platform, and the file simply will not open. Keymaker normalizes to NFC before
 derivation. The legacy IttyBitz core does not — that gap is one of the reasons v2
 exists.
 
-**Key file concatenation.** The key file is appended *after* the password bytes,
-matching the legacy convention so the two formats reason about key material the same
-way. The key file is a second factor, not a replacement for a password.
+**Key file in v1.** In KEYM v1 the key file is appended after the password bytes,
+matching the legacy convention. That let two different password and key file pairs
+give the same KDF input (KM-05 in SECURITY-AUDIT.md). From v2 on the key file is
+hashed first and both inputs are length-prefixed, so that cannot happen. The key file
+is a second factor, not a replacement for a password.
 
 ---
 
