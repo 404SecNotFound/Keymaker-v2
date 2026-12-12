@@ -3,7 +3,7 @@
  * Regenerate src/lib/eff-wordlist.ts from upstream sources.
  *
  * This is a maintenance tool, not a build step and not a test. It needs the
- * network; nothing else in the project does. `npm run verify:wordlist` is the
+ * network; nothing else in the project does. `npm run test:wordlist` is the
  * offline check that runs in CI, and it re-derives the same checksum this
  * script records, so a hand-edited wordlist fails there without needing this.
  *
@@ -216,7 +216,7 @@ if (line) lines.push(line);
 const ts = `// GENERATED FILE — do not edit by hand.
 //
 // Regenerate with:  node scripts/generate-wordlist.mjs   (requires network)
-// Verify with:      npm run verify:wordlist              (offline, runs in CI)
+// Verify with:      npm run test:wordlist              (offline, runs in CI)
 //
 // The EFF Long Wordlist (2016), 7,776 entries in dice order, used by the
 // passphrase generator. Upstream:

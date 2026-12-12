@@ -62,12 +62,13 @@
  *  2. **The signature is 29,792 bytes**, the FIPS 205 size for this parameter
  *     set. A 128s signature (7,856 bytes) is named as such.
  *  3. **The signature verifies in pure mode with an empty context.** No
- *     pre-hash. The manifest bytes are signed as they are.
+ *     pre-hash. The message bytes (the release statement, in the CLI) are
+ *     signed as they are.
  *
- * The fingerprint printed on success is the SHA-256 of the DER
- * SubjectPublicKeyInfo, the value docs/PQ-RELEASE-SIGNATURE.md section 4.2
- * makes the anchor. Compare it with the published one; a valid signature from
- * a key you did not expect proves nothing.
+ * The fingerprint is the SHA-256 of the DER SubjectPublicKeyInfo, the value
+ * docs/PQ-RELEASE-SIGNATURE.md section 11.3 makes the anchor. The CLI compares
+ * it with the expected fingerprint, which is a required argument. A valid
+ * signature from a key you did not expect proves nothing.
  *
  * verifyPqSignature returns valid or not with a reason, and throws
  * MalformedInput for a key that is not exactly the expected form.

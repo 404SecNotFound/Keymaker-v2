@@ -415,8 +415,7 @@ should combine two secrets. Fixing it changes derivation and therefore the wire
 format, so it went into v2 alongside length-prefixed, domain-separated inputs
 and pre-hashing of key files. **KEYM v1 must remain readable exactly as-is**, so
 v1 containers keep the old derivation permanently — closing this was never going
-to mean changing how an existing file opens. The application writes v2 as of
-Phase 3, so nothing created from now on carries the ambiguity.
+to mean changing how an existing file opens. The application has written v2 or a later version since Phase 3, so nothing created from then on carries the ambiguity.
 
 One correction worth recording, because the obvious reading of this entry is
 wrong: for the specific `(password, key file)` pair above it is **v2 §4.2's
@@ -512,8 +511,7 @@ standing behind the word "offline".
 ## Remaining work
 
 **KEYM v2 — shipped.** Specified in
-[docs/FORMAT-V2-DESIGN.md](docs/FORMAT-V2-DESIGN.md), implemented twice, and
-written by the application as of Phase 3. It carries:
+[docs/FORMAT-V2-DESIGN.md](docs/FORMAT-V2-DESIGN.md), implemented twice, and written by the application from Phase 3 until later versions replaced it. It carries:
 
 - length-prefixed, domain-separated key material, closing KM-05
 - key files hashed to a fixed size before derivation, so a 100 MB key file is
@@ -541,9 +539,7 @@ KEYM v1 and legacy IttyBitz files are one block by format. These streamed paths
 are not among the findings above. What the real save dialog does on disk has
 not been observed, because the browser tests use a stand-in for it.
 
-Writing the specification, then two implementations against it, produced seven
-findings in the *document* rather than in the code (F1–F7, recorded in its
-§11). Two of those — F6 and F7 — arrived with the multi-slot amendment and are
+Writing the specification, then two implementations against it, produced findings in the *document* rather than in the code, eight by now (F1 to F8, recorded in its §11). Two of those — F6 and F7 — arrived with the multi-slot amendment and are
 the same shape as KM-14: rules that were unambiguous with one unlock path and
 stopped being so with several. Not wrong statements; statements whose scope
 stopped being obvious.

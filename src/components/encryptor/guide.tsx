@@ -81,7 +81,7 @@ const PAGE_GUIDE: Record<string, { title: string; steps: string[] }> = {
   audio: {
     title: "How Audio works",
     steps: [
-      "Choose a WAV file to carry the backup. The sound stays playable.",
+      "Choose an audio file to carry the backup. MP3, WAV, FLAC and Ogg all work, what you keep is a WAV, and the sound stays playable.",
       "Enter what to protect and a password, then pack it into the WAV.",
       "To get it back, load that WAV on this page and unpack it with the password. The recovery kit reads it too.",
     ],

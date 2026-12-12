@@ -519,8 +519,8 @@ jobs:
   #    `new URL('../out', import.meta.url).pathname` is percent-encoded, so
   #    the post-build scripts looked for `…/a%20checkout…/out`, which does not
   #    exist. That leg failing is the regression test for it;
-  #  - **the Node major**, because README.md tells people 22.22.2 *or newer* is
-  #    supported, and a verifier on a newer major who gets different bytes has
+  #  - **the Node major**, because README.md gives a supported range that spans
+  #    majors, and a verifier on a newer major who gets different bytes has
   #    been told to expect a match.
   #
   # Every job in every workflow names `ubuntu-24.04` rather than
