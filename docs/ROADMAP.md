@@ -648,7 +648,7 @@ it currently reads as an implementation detail buried in `docs/VERIFYING.md`.
 `cosign verify-blob` line in the notes is copied from `docs/VERIFYING.md` rather
 than retyped. A verification command that does not work is worse than none.
 
-**Shipped, except the tag itself.** `.github/workflows/release.yml` fires on a
+**Shipped.** `.github/workflows/release.yml` fires on a
 `v*` tag with `deploy.yml`'s three-way token split: `build` runs `npm ci` holding
 only `contents: read`, `sign` holds `id-token: write` and installs with
 `--ignore-scripts`, `publish` holds `contents: write` and installs nothing.
@@ -668,9 +668,7 @@ absolute URLs pinned at the tag; and a *lightweight* tag's `%(contents:subject)`
 falls through to the commit, which would have made a release announce "Merge
 pull request #29" as its changelog.
 
-**No tag is pushed.** A public release cannot be withdrawn, so cutting one is an
-owner action: `git tag -a v2.0.0` — annotated, because the message becomes the
-"What changed" section — and push it. That remains open in the register below.
+**Tags were pushed later.** `v2.0.0` was pushed as a lightweight ref (register row O5), and `v2.1.0` to `v2.4.0` are annotated. A public release cannot be withdrawn, so cutting one stays an owner action, made with `git tag -a` because the message becomes the "What changed" section.
 
 ### 6.3 "Verify this build" — in the app, not only in a doc
 
@@ -949,10 +947,7 @@ which the UAT already measured.
 **Drafts are written** — `docs/OUTREACH.md` carries posts for r/privacy, Show HN
 and r/crypto, a what-to-lead-with and a what-not-to-say list, and a note on how
 to answer the trust-anchor objection when it comes. Nothing is published, and
-nothing should be published by anyone but the owner's own account. The gate
-above still binds: **cut the release first**, because a visitor who arrives
-looking for something to check `SHA256SUMS` against and finds no release has
-been spent.
+nothing should be published by anyone but the owner's own account. The gate above is met. v2.4.0 was tagged and published on 30 September 2026 (docs/OUTREACH.md, precondition 1), so posting is now the owner's decision.
 
 **One recommendation is reframed rather than adopted.** The review suggests
 seeking independent audits *for publicity*. Commission an audit for findings;
@@ -1960,7 +1955,7 @@ Phase 9   Assurance work               ─ done ─  inheritance plan · claims 
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
 Phase 10  Offline and seed entry       ──────    ideas only · 10.1 single-file build first · design note before code
-Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · after v2.4.0 is tagged
+Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · release gate met by v2.4.0
 ```
 
 **Phase 6 goes before the rest of Phase 4, and that reverses the usual order.**

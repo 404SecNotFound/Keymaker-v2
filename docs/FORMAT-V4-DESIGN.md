@@ -1,6 +1,6 @@
 # KEYM v4 — Container Format Specification
 
-**Status: design.** This document specifies KEYM v4 as a **delta on v3**.
+**Status. Shipped.** This document specifies KEYM v4 as a **delta on v3**. The app writes v4 only when "Hide the size of what is inside" is on, and `keym2.py encrypt --pad` writes it too.
 Everything in [FORMAT-V3-DESIGN.md](FORMAT-V3-DESIGN.md), and through it
 everything in [FORMAT-V2-DESIGN.md](FORMAT-V2-DESIGN.md), applies unchanged
 unless a section here says otherwise. Where this document and v3 disagree

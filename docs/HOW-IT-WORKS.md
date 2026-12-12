@@ -1,8 +1,7 @@
 # How Keymaker Works
 
 A walkthrough of the architecture, the cryptographic pipeline, and the container
-format, with diagrams. For the normative byte-level specification, see
-[`FORMAT.md`](FORMAT.md). This document explains the *why*; that one is the contract.
+format, with diagrams. For the normative byte-level specification, see [`FORMAT.md`](FORMAT.md) for KEYM v1 and [`FORMAT-V2-DESIGN.md`](FORMAT-V2-DESIGN.md), [`FORMAT-V3-DESIGN.md`](FORMAT-V3-DESIGN.md) and [`FORMAT-V4-DESIGN.md`](FORMAT-V4-DESIGN.md) for what the app writes now. This document explains the why, and those are the contract.
 
 - [1. The trust boundary](#1-the-trust-boundary)
 - [2. The encryption pipeline](#2-the-encryption-pipeline)
@@ -245,6 +244,8 @@ at the outer layer without the inner key ever being applied.
 
 ## 5. The container on disk
 
+This section shows the KEYM v1 header. KEYM v2, v3 and v4 use a shorter core header followed by a slot table. The Docs chapter's wire diagram and FORMAT-V3-DESIGN.md section 3 show the v3 layout.
+
 Every KEYM file starts with a header that states exactly how it was made. Header
 length depends on the KDF, because Argon2id needs more parameter bytes and a longer
 salt.
@@ -277,8 +278,7 @@ All multi-byte integers are big-endian. `cc` is the cipher id: `00` AES-256-GCM,
 `01` ChaCha20-Poly1305, `02` chained. The flags byte currently carries one bit — a
 hint that a key file was used — with the rest reserved and required to be zero.
 
-Encrypted **text** is the same container, base64-encoded and prefixed `KEYM1:` so a
-pasted blob identifies itself. Encrypted **files** get the `.keym` extension.
+Encrypted **text** in KEYM v1 is base64 prefixed `KEYM1:`. From v2 on it is prefixed `keym2:`. Encrypted **files** get the `.keym` extension.
 
 ---
 
@@ -324,8 +324,7 @@ The same protection covers the salt, the nonces, and the key-file flag.
 
 ## 7. Decryption and format dispatch
 
-Keymaker reads three container generations. Detection is by magic bytes, and the
-result is reported to the interface so it can tell you what it opened.
+Keymaker reads six container formats, KEYM v1, v2, v3 and v4 and the legacy IttyBitz v1 and headerless v0. Detection is by magic bytes and the version byte, and the result is reported to the interface so it can tell you what it opened.
 
 ```mermaid
 flowchart TD
@@ -333,7 +332,8 @@ flowchart TD
 
     sniff -->|"'KEYM'"| v{"version byte"}
     v -->|"0x01"| keym["Parse KEYM v1 header<br/>keymaker-crypto.ts"]
-    v -->|"other"| err["Reject: newer format"]
+    v -->|"0x02, 0x03, 0x04"| keym2["Parse KEYM v2, v3 or v4<br/>keym-v2.ts"]
+    v -->|"other"| err["Reject an unknown version"]
 
     sniff -->|"'IBTZ'"| ibtz["Legacy IttyBitz v1<br/>frozen crypto.ts"]
     sniff -->|"anything else"| v0["Legacy headerless v0<br/>salt 16 B, IV 12 B, ciphertext<br/>frozen crypto.ts"]

@@ -1,7 +1,6 @@
 # KEYM v2 — Container Format Specification
 
-**Status: shipped and frozen.** This is the normative specification of the
-KEYM v2 container, and the application writes it. `encryptContainer()` in
+**Status. Shipped and frozen.** This is the normative specification of the KEYM v2 container. The application wrote v2 from Phase 3 until v3 replaced it, and it still reads v2. `encryptContainer()` in
 `src/lib/keymaker-crypto.ts` is the writer every UI path reaches, and it
 dispatches to `encryptKeym2()`; nothing under `src/components`,
 `crypto-worker.ts` or `crypto-client.ts` calls the v1 writer any more. The footer and `/verify` both name the format the build writes, which is

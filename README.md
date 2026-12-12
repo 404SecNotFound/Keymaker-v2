@@ -212,8 +212,7 @@ after that header has been verified as additional authenticated data by every AE
 layer. Flip one bit of it and decryption fails, rather than silently doing something
 weaker.
 
-See [`docs/FORMAT.md`](docs/FORMAT.md) for the byte-level specification and
-[`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md) for the diagrams.
+See [`docs/FORMAT-V2-DESIGN.md`](docs/FORMAT-V2-DESIGN.md), with its deltas [`FORMAT-V3-DESIGN.md`](docs/FORMAT-V3-DESIGN.md) and [`FORMAT-V4-DESIGN.md`](docs/FORMAT-V4-DESIGN.md), for the byte-level specification of what the app writes, [`docs/FORMAT.md`](docs/FORMAT.md) for KEYM v1, and [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md) for the diagrams.
 
 ---
 
@@ -629,9 +628,7 @@ where ML-KEM would enter. ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are
 signature schemes. There are no signatures in a container either. The
 signatures this project does produce are around it. Every deployment and every
 release signs its `SHA256SUMS` through Sigstore, and each release carries a
-build attestation. An SLH-DSA signature over the release manifest has been
-proposed, but that design is still under review and nothing signs a release
-with it (see [docs/PQ-RELEASE-SIGNATURE.md](docs/PQ-RELEASE-SIGNATURE.md)).
+build attestation. An SLH-DSA signature over a short release statement, which names the tag, the commit and the SHA-256 of both `SHA256SUMS` and the tarball, has been designed and approved, and its verifier is in this repository. No signing key exists yet, so nothing signs a release with it (see [docs/PQ-RELEASE-SIGNATURE.md](docs/PQ-RELEASE-SIGNATURE.md), section 11).
 FN-DSA is not used.
 
 One thing genuinely is quantum-vulnerable, and it is not the container:
@@ -863,8 +860,7 @@ which you have.
 printed and stored alongside your backups. `npm run test:recovery` executes
 those instructions on every push, so the page cannot quietly stop being true.
 
-This is the point of specifying the format in [`docs/FORMAT.md`](docs/FORMAT.md)
-and building a second implementation from that spec alone: your data depends on
+This is the point of specifying the format in writing (FORMAT.md for v1, FORMAT-V2-DESIGN.md and its v3 and v4 deltas for the rest) and building a second implementation from that text alone: your data depends on
 a documented format, not on one program continuing to exist.
 
 ---
