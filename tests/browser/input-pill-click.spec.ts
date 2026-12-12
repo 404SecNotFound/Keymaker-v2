@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { visible, useTextMode, encryptText, decryptText, ARMOR_PREFIXES, STRONG_PASSWORD } from "./helpers";
+import { visible, useTextMode, encryptText, decryptText, ARMOR_PREFIXES, STRONG_PASSWORD, appReady } from "./helpers";
 import { generatedPhrase } from "./generated-phrase";
 
 /**
@@ -115,6 +115,7 @@ test("clicking the already-selected Seed phrase pill after a seal keeps the cont
 });
 
 test("clicking the already-selected File pill after a seal keeps the receipt", async ({ page }) => {
+  await appReady(page); // setInputFiles does not wait for the self-test gate
   await page.locator("#encrypt-file").setInputFiles({
     name: "scan.bin",
     mimeType: "application/octet-stream",

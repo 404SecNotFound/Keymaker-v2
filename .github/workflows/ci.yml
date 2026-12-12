@@ -343,6 +343,11 @@ jobs:
       - name: File limits and the save target
         run: npm run test:save-target
 
+      # Roadmap 10.2. The startup self-tests run every published primitive
+      # vector, and each primitive corrupted in turn fails them by name.
+      - name: Startup self-tests
+        run: npm run test:self-test
+
       # Roadmap 9.3. Creating a backup with extra ways in derives the password
       # once, writes the same bytes as enrolling them one by one, and refuses
       # bad input before any derivation.

@@ -35,6 +35,14 @@ import {
 import type { CryptoRequest, CryptoResponse } from "./crypto-worker";
 import { ProbePolicy, PROBE_TIMEOUT_MS } from "./worker-probe-policy";
 import { calibrateArgon2, type Calibration } from "./kdf-calibration";
+import {
+  describeSelfTestFailure,
+  recordSelfTest,
+  runPageSelfTests,
+  selfTestFailed,
+  selfTestState,
+  type SelfTestReport,
+} from "./self-test";
 
 export interface DecryptOutcome {
   data: ArrayBuffer;
@@ -404,6 +412,15 @@ const probes = new ProbePolicy();
  * change" rather than "for the session".
  */
 function ready(): Promise<boolean> {
+  // A failed startup self-test, in either realm, closes every path: the worker
+  // and the in-thread fallback alike. The page does not render the tool after
+  // a failure, so this is the second wall, for anything that still calls in.
+  if (selfTestFailed()) return Promise.reject(selfTestRefusal());
+  // Nothing is sent anywhere, worker or in-thread fallback, before this page's
+  // own run has passed. It is the run the gate already started, so this only
+  // waits; then it asks again, and lands on one of the two lines above or the
+  // probe below.
+  if (selfTestState().status !== "passed") return runPageSelfTests().then(() => ready());
   if (readiness) return readiness;
   const w = spawn();
   if (!w) {
@@ -430,7 +447,7 @@ function ready(): Promise<boolean> {
     }, PROBE_TIMEOUT_MS);
     pending.set(id, {
       expect: "ping",
-      resolve: ((answer: { build?: unknown }) => {
+      resolve: ((answer: { build?: unknown; selfTest?: SelfTestReport }) => {
         clearTimeout(timer);
         // A late answer clears the slate: the earlier timeout was the slow link
         // it was assumed to be, and should not count against a later hiccup.
@@ -444,6 +461,24 @@ function ready(): Promise<boolean> {
           workerUnavailable = true;
           terminate();
           resolve(false);
+          return;
+        }
+        // The worker's own run of the startup self-tests. A worker of this
+        // build always sends one, so an answer without it is treated as a
+        // failure rather than as a pass nobody ran. Not a fallback case: the
+        // engine that failed may be the one the page would fall back to.
+        const report: SelfTestReport = answer?.selfTest ?? {
+          ok: false,
+          ran: [],
+          ms: 0,
+          failures: [{ check: "worker-self-test", primitive: "worker", reason: "the background worker did not report a self-test" }],
+        };
+        if (!report.ok) {
+          recordSelfTest("worker", report);
+          workerUnavailable = true;
+          terminate();
+          reportUnavailable();
+          reject(selfTestRefusal());
           return;
         }
         // Only the worker that is still current. An answer that arrives after
@@ -468,6 +503,16 @@ function ready(): Promise<boolean> {
     w.postMessage({ id, op: "ping" } satisfies CryptoRequest);
   });
   return readiness;
+}
+
+/** The typed refusal every operation gets after a failed self-test. */
+function selfTestRefusal(): KeymakerError {
+  const s = selfTestState();
+  const named = s.status === "failed" && s.failures[0] ? ` (${describeSelfTestFailure(s.failures[0], s.realm)})` : "";
+  return new KeymakerError(
+    "self-test-failed",
+    `This browser failed Keymaker's self-test${named}, so nothing was encrypted or decrypted.`
+  );
 }
 
 function failAllPending(reason: unknown) {

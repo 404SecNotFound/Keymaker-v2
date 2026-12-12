@@ -49,6 +49,7 @@ import {
   type OpenedContainer,
 } from "./keymaker-crypto";
 import type { Keym2ByteSink } from "./keym-v2";
+import { describeSelfTestFailure, runSelfTests, type SelfTestReport } from "./self-test";
 import type { Argon2Sample } from "./kdf-calibration";
 
 /**
@@ -207,7 +208,7 @@ export type CryptoResponse =
    * the worker only on a match. Absent from workers older than the check,
    * which the page treats as a mismatch.
    */
-  | { id: number; ok: true; op: "ping"; build?: string }
+  | { id: number; ok: true; op: "ping"; build?: string; selfTest?: SelfTestReport }
   /**
    * `shares` is present only when the request asked for them, and this is the
    * only moment they will ever exist: §4.6 discards the share secret once the
@@ -579,6 +580,25 @@ function containerHasher(hasher: { update(data: Uint8Array): unknown; digest(f: 
   };
 }
 
+/**
+ * This worker's own run of the startup self-tests (src/lib/self-test.ts), once
+ * per worker. The worker is a separate realm with its own WASM instance, so the
+ * page's run says nothing about it. The report rides the ping answer, which the
+ * page awaits before it sends any work, and every other operation refuses
+ * while it is a failure.
+ */
+let selfTestRun: Promise<SelfTestReport> | null = null;
+let selfTestReport: SelfTestReport | null = null;
+function workerSelfTest(): Promise<SelfTestReport> {
+  if (!selfTestRun) {
+    selfTestRun = runSelfTests().then((report) => {
+      selfTestReport = report;
+      return report;
+    });
+  }
+  return selfTestRun;
+}
+
 ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
   const req = event.data;
 
@@ -606,6 +626,12 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
     return;
   }
 
+  // The self-test, before anything that orders requests. Once it has settled
+  // this is synchronous, so a request still ends the session it overtakes in
+  // the order the requests arrived (`sessionEpoch`). Until then every request
+  // waits on the same promise and resumes in arrival order.
+  const selfTest = selfTestReport ?? (await workerSelfTest());
+
   // Every request but an ack and a drain ends the open session first, a
   // second open included. A session holds the payload keys and chunk 0's
   // plaintext; it must not outlive the page's interest in it, and the page
@@ -614,8 +640,15 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
 
   try {
     if (req.op === "ping") {
-      ctx.postMessage({ id: req.id, ok: true, op: "ping", build: WORKER_BUILD } satisfies CryptoResponse);
+      ctx.postMessage({ id: req.id, ok: true, op: "ping", build: WORKER_BUILD, selfTest } satisfies CryptoResponse);
       return;
+    }
+    if (!selfTest.ok) {
+      throw new KeymakerError(
+        "self-test-failed",
+        `This browser failed Keymaker's self-test (${describeSelfTestFailure(selfTest.failures[0]!, "worker")}), ` +
+          "so nothing was encrypted or decrypted."
+      );
     }
 
     if (req.op === "encrypt-stream") {

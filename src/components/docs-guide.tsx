@@ -537,7 +537,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
           <Table columns={["Tool", "What it gives you", "Its limit"]} rows={[
             ["Verify a way in", <>Proof that the backup opens with the password, or with the shares, without revealing the contents.</>, <>A passing password test says nothing about the shares. Test each method you plan to rely on.</>],
             ["Paper backup", <>A print kit designed for a drawer: the container as QR with instructions, and the share strips in a monospace face at a readable size.</>, <>Paper burns and fades. Two copies, two places.</>],
-            ["Recovery kit", <><code>keym2.py</code> and the printed procedure, bundled with the app under <code>/recovery/</code>. Python plus two mainstream libraries opens any container with no browser and no website.</>, <>Getting the two libraries onto a machine normally reaches a package index. Download the wheels now and store them beside the backup for a genuinely offline kit.</>],
+            ["Recovery kit", <><code>keym2.py</code>, <code>keym.py</code> and the printed procedure, bundled with the app under <code>/recovery/</code>. With Python and two mainstream libraries, <code>keym2.py</code> opens a KEYM v2, v3 or v4 container and <code>keym.py</code> opens a KEYM v1 container, with no browser and no website. Legacy IttyBitz files need the app.</>, <>Getting the two libraries onto a machine normally reaches a package index. Download the wheels now and store them beside the backup for a genuinely offline kit.</>],
             ["Self-opening page", <>One <code>.html</code> holding the container and a WebCrypto-only decryptor, for the person who inherits the backup and not the toolchain.</>, <>Only for AES-256-GCM with a PBKDF2 password slot. The app's default is Argon2id, so most containers cannot become a page, and the export says which change would allow it rather than hiding the option.</>],
             ["Inheritance plan", <>A guided order of the steps above for leaving a backup someone can open after you. It adds no cryptography; it tells you which existing controls to use and in what order.</>, <>It repeats the shares warning where you decide: any k strips open the container without the password.</>],
           ]} />
@@ -547,7 +547,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
             ["The password", "Without it, nothing else matters.", "Separately from the container. Two places, or it is one lost envelope from gone."],
             ["The key file, if any", "It counts as a second password.", "Backed up like the password. Not in a photo library or a folder that syncs."],
             ["The share strips, if any", "Any k open the container.", "Different places, different people."],
-            [<>A copy of <code>keym2.py</code></>, "So recovery works with no network and no site.", "Beside the backup, with the two library wheels."],
+            [<>A copy of <code>keym2.py</code> and <code>keym.py</code></>, "So recovery works with no network and no site.", "Beside the backup, with the two library wheels."],
             ["The printed procedure", "For when there is no working computer to read a repository on.", "With the paper backup."],
           ]} />
           <Scenario
@@ -590,8 +590,8 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
           <WireDiagram />
           <H3>Key derivation</H3>
           <p>
-            The password, normalised to NFC and encoded as UTF-8, with the key file's bytes appended if there is one,
-            goes through <strong>Argon2id</strong> (default 64 MiB, 3 passes, 4 lanes) or <strong>PBKDF2-HMAC-SHA-256</strong>
+            The password, normalised to NFC and encoded as UTF-8, and a SHA-256 digest of the key file if there is one,
+            are each length-prefixed and go through <strong>Argon2id</strong> (default 64 MiB, 3 passes, 4 lanes) or <strong>PBKDF2-HMAC-SHA-256</strong>
             at 1,000,000 iterations, with a 32-byte salt stored in the slot. The result unwraps the master key in
             that slot. Argon2id is memory-hard, so an attacker's parallelism is capped by memory bandwidth rather than
             by core count, and raising the memory setting raises their cost far more than yours: you pay it once, they
