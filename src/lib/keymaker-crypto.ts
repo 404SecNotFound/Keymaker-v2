@@ -423,7 +423,12 @@ export type KeymakerErrorCode =
    * person entered could not be fully checked here. Writing: nothing was made.
    * Never raised for a slot whose parameters were refused.
    */
-  | "kdf-memory-unavailable";
+  | "kdf-memory-unavailable"
+  /**
+   * A primitive in this browser disagreed with its published known answer at
+   * startup (src/lib/self-test.ts). Nothing was encrypted or decrypted.
+   */
+  | "self-test-failed";
 
 export class KeymakerError extends Error {
   readonly code: KeymakerErrorCode;
@@ -564,16 +569,50 @@ export function secureErase(buffer: ArrayBuffer | Uint8Array | null | undefined)
 let hashWasmPromise: Promise<typeof import("hash-wasm")> | null = null;
 export function loadHashWasm(): Promise<typeof import("hash-wasm")> {
   if (!hashWasmPromise) {
-    hashWasmPromise = import("hash-wasm").catch((cause) => {
-      // Forget the failure so the next call imports again: a chunk that was
-      // unreachable a moment ago (offline before the precache landed, a
-      // deploy mid-session) may be reachable now, and a cached rejection
-      // would make the cipher permanently unavailable for the session.
-      hashWasmPromise = null;
-      throw dependencyUnavailable("the Argon2id key derivation", cause);
-    });
+    hashWasmPromise = import("hash-wasm").then(
+      (mod) => checkLoaded("hash-wasm", mod),
+      (cause) => {
+        // Forget the failure so the next call imports again: a chunk that was
+        // unreachable a moment ago (offline before the precache landed, a
+        // deploy mid-session) may be reachable now, and a cached rejection
+        // would make the cipher permanently unavailable for the session.
+        hashWasmPromise = null;
+        throw dependencyUnavailable("the Argon2id key derivation", cause);
+      }
+    );
   }
   return hashWasmPromise;
+}
+
+/**
+ * The startup self-tests' hold on a lazily loaded primitive (src/lib/self-test.ts).
+ *
+ * A chunk that cannot be fetched at startup cannot be checked then, and the
+ * app is not refused for it: an AES-only backup still opens without the
+ * ChaCha20 chunk, and refusing the whole app over a missing chunk would read
+ * as a broken site. But the chunk may load later, and it must not then be used
+ * unchecked. So every load passes through the check the self-test registers
+ * here, which runs that primitive's published vectors on the module itself
+ * before any caller receives it. A module that fails is never handed out: the
+ * load rejects with the self-test's own error, and that rejection is kept, so
+ * the module is not fetched and tried again.
+ *
+ * Registered by self-test.ts when it is evaluated, which the page's gate and
+ * the crypto worker both do before any load. A bundle that never imports it
+ * (the node test harnesses) loads without the check.
+ */
+export type LoadedDependency = "noble" | "hash-wasm";
+let loadedCheck: ((which: LoadedDependency, mod: unknown) => Promise<void>) | null = null;
+export function setLoadedDependencyCheck(check: (which: LoadedDependency, mod: unknown) => Promise<void>): void {
+  loadedCheck = check;
+}
+/** The registered check, for the test that pins the registration. */
+export function loadedDependencyCheck(): ((which: LoadedDependency, mod: unknown) => Promise<void>) | null {
+  return loadedCheck;
+}
+async function checkLoaded<T>(which: LoadedDependency, mod: T): Promise<T> {
+  if (loadedCheck) await loadedCheck(which, mod);
+  return mod;
 }
 
 /**
@@ -825,10 +864,13 @@ export type NobleCiphers = typeof import("@noble/ciphers/chacha.js");
 let noblePromise: Promise<NobleCiphers> | null = null;
 export function loadNoble(): Promise<NobleCiphers> {
   if (!noblePromise) {
-    noblePromise = import("@noble/ciphers/chacha.js").catch((cause) => {
-      noblePromise = null;
-      throw dependencyUnavailable("the ChaCha20-Poly1305 cipher", cause);
-    });
+    noblePromise = import("@noble/ciphers/chacha.js").then(
+      (mod) => checkLoaded("noble", mod),
+      (cause) => {
+        noblePromise = null;
+        throw dependencyUnavailable("the ChaCha20-Poly1305 cipher", cause);
+      }
+    );
   }
   return noblePromise;
 }

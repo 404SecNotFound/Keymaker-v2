@@ -143,8 +143,12 @@ const ALLOWED_PACKAGES = new Set([
 /** Never allowed into the app, in the graph, the build or the production closure. */
 const FORBIDDEN_PACKAGES = ["@noble/curves", "@noble/post-quantum"];
 
-/** Imports that resolve to a stylesheet are assets, not code. */
-const ASSET_FILE = /\.css$/;
+/**
+ * Imports that resolve to a stylesheet, or to JSON data (the published vectors
+ * the startup self-test runs), are assets, not code: neither can carry an
+ * import or a call.
+ */
+const ASSET_FILE = /\.(css|json)$/;
 const CODE_FILE = /\.(tsx?|mts|jsx?|mjs)$/;
 
 /**

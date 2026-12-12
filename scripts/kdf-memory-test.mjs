@@ -147,6 +147,14 @@ async function send(req) {
   return posted[0];
 }
 
+// The page probes the worker before it sends any work, and the probe runs the
+// worker's startup self-test (roadmap 10.2). Its own Argon2id and HKDF calls
+// are not what this file is about, so probe first, as the page does.
+{
+  const pong = await send({ op: "ping" });
+  ok(pong?.ok === true && pong.selfTest?.ok === true, "the worker passed its startup self-test", JSON.stringify(pong?.selfTest));
+}
+
 const enc = new TextEncoder();
 const PASSWORD = "synthetic kdf-memory password 51c2";
 const PLAINTEXT = "synthetic kdf-memory payload: a slot the device could not try";

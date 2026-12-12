@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { visible, selectCrypto, STRONG_PASSWORD } from "./helpers";
+import { visible, selectCrypto, STRONG_PASSWORD, appReady } from "./helpers";
 import {
   PLAIN_BYTES,
   type PickerRecord,
@@ -252,6 +252,7 @@ test.describe("without a save dialog", () => {
   test("a file above 100 MB is refused for encrypt, with the alternatives", async ({ page }, testInfo) => {
     const plain = writePlaintext(testInfo);
     await page.goto("/");
+    await appReady(page); // setInputFiles does not wait for the self-test gate
     await page.locator("#encrypt-file").setInputFiles(plain);
     const refusal = toast(page, /This browser encrypts files up to 100 MB, because it cannot save straight to a file you choose\./);
     await expect(refusal).toBeVisible();
