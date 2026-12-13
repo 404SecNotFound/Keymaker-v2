@@ -596,6 +596,40 @@ function heldMessage(held: readonly number[]): string {
 }
 
 /**
+ * An unnumbered paste of this many words or more is refused when it would
+ * replace a different word and keep a word outside the boxes it is written to
+ * (see `decidePaste`). A pasted phrase of 12 words over a grid holding 24
+ * would otherwise replace words 1 to 12 and leave 13 to 24 standing, and 12
+ * words pasted into box 2 of a full 12-word grid would keep word 1: either
+ * way the words replaced are gone with no undo, and what remains is two
+ * phrases in one grid. Two words are left to replace what they land on, as a
+ * fix of two cells.
+ */
+const FULLER_GRID_RUN = SHORT_RUN + 1;
+
+/**
+ * How many words `parts`, written from cell `at`, would leave in cells they
+ * do not reach: before `at`, after the run, and under any of its words that
+ * would not fit in 24 and are dropped.
+ */
+function keptOutside(words: readonly string[], at: number, parts: readonly string[]): number {
+  const end = Math.min(at + parts.length, 24);
+  return words.filter((w, k) => (k < at || k >= end) && cleanSeedWord(w) !== "").length;
+}
+
+/**
+ * Said when an unnumbered paste would replace some of the words in the grid
+ * and keep `kept` others. Counts only, never a word.
+ */
+export function fullerGridMessage(kept: number, pasted: number): string {
+  const restart = (SEED_WORD_COUNTS as readonly number[]).includes(pasted)
+    ? `set the length above the grid to ${pasted} and paste into box 1, or empty the boxes first`
+    : "empty the boxes first";
+  const others = kept === 1 ? "1 other word" : `${kept} other words`;
+  return `Nothing was placed. This paste of ${pasted} words would replace words already in the grid and keep ${others} from before, mixing the two. To start again with these words, ${restart}. To change a few words, type them in their boxes.`;
+}
+
+/**
  * What a paste into cell `i` does to a grid holding `words`. `refuse`: nothing
  * is placed and `message` says why. `browser`: one word and nothing to split,
  * which is the browser's to paste into the cell, and the cell's change handler
@@ -606,7 +640,9 @@ function heldMessage(held: readonly number[]): string {
  * phrase can be pasted one after the other. A run that reaches past the end of
  * the grid grows it, as an unnumbered paste does, and the words it held stay.
  * A numbered paste of one or two words is refused, whole, if it would replace
- * a different word (see `SHORT_RUN`).
+ * a different word (see `SHORT_RUN`). An unnumbered paste of three words or
+ * more is refused, whole, if it would replace a different word and keep a
+ * word in a cell it does not reach (see `FULLER_GRID_RUN`).
  */
 export type PasteAction =
   | { kind: "refuse"; message: string }
@@ -635,6 +671,12 @@ export function decidePaste(words: readonly string[], i: number, text: string): 
   // words written in bold or fullwidth letters. This used to be swallowed
   // without a word.
   if (parts.length === 0) return { kind: "refuse", message: `Nothing was placed. ${NO_PLAIN_LETTERS}` };
+  if (parts.length >= FULLER_GRID_RUN) {
+    const kept = keptOutside(words, i, parts);
+    if (kept > 0 && heldCells(words, i, parts).length > 0) {
+      return { kind: "refuse", message: fullerGridMessage(kept, parts.length) };
+    }
+  }
   const { next, focus } = placeWords(words, i, parts);
   return { kind: "place", words: next, focus };
 }
