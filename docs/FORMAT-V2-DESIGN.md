@@ -1,7 +1,6 @@
 # KEYM v2 — Container Format Specification
 
-**Status: shipped and frozen.** This is the normative specification of the
-KEYM v2 container, and the application writes it. `encryptContainer()` in
+**Status. Shipped and frozen.** This is the normative specification of the KEYM v2 container. The application wrote v2 from Phase 3 until v3 replaced it, and it still reads v2. `encryptContainer()` in
 `src/lib/keymaker-crypto.ts` is the writer every UI path reaches, and it
 dispatches to `encryptKeym2()`; nothing under `src/components`,
 `crypto-worker.ts` or `crypto-client.ts` calls the v1 writer any more. The footer and `/verify` both name the format the build writes, which is
@@ -10,7 +9,7 @@ still describes v2, and v3 is written as a delta on it, so this document
 remains the base both implementations are read against. `reference/keym2.py`
 implements this document independently — written from it alone, before any
 TypeScript existed, which is the order that makes the *specification* the thing
-under test. It found five gaps; see §11.
+under test. It found gaps in the document, eight so far, listed in §11.
 
 `encryptData()` still produces v1 and is deliberately kept, for one reason
 given in full at its definition: `reference/crosstest.py` has to be able to

@@ -364,7 +364,7 @@ jobs:
       # in place of it. The signature over SHA256SUMS is what docs/VERIFYING.md
       # teaches and what the notes print. This is a second, independent
       # statement about the same bytes — SLSA provenance, signed through
-      # GitHub's Sigstore instance by this run — that `gh attestation verify`
+      # the public Sigstore instance by this run — that `gh attestation verify`
       # checks with nothing but GitHub's CLI installed. The subjects are what a
       # user downloads: the tarball and the manifest inside it. Attested after
       # the archive has been unpacked and checked above, so a broken package is
