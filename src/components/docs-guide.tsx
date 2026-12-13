@@ -354,13 +354,13 @@ function RecoveryLadderDiagram() {
 
 function SeedCheckDiagram() {
   return (
-    <Figure caption="Seed Phrase mode checks each word against the BIP-39 list as it is typed and reports the checksum in a sentence once the phrase is whole. A wrong word is named by position and by what it was probably meant to be, never by colour alone.">
+    <Figure caption="Seed Phrase mode checks each word against the BIP-39 list as it is typed and reports the checksum in a sentence once the phrase is whole. A checksum that does not match holds Encrypt until you confirm the phrase as written. A wrong word is named by position and by what it was probably meant to be, never by colour alone.">
       <div className="km-docs-flow">
         <Box title="Word 7: wroth" detail="not on the list" mark="ember" />
         <Arrow />
         <Box title="Did you mean worth?" detail="named in words" mark="blue" />
         <Arrow />
-        <Box title="Checksum" detail="reported before you seal" />
+        <Box title="Checksum" detail="confirmed before you seal" />
       </div>
     </Figure>
   );
@@ -510,8 +510,8 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
           <SeedCheckDiagram />
           <Bullets items={[
             <><strong>Mistakes are named, not coloured.</strong> <em>Word 7 is not on the list, did you mean worth?</em> The border tint is a second channel, never the only one.</>,
-            <><strong>The checksum is reported before you seal.</strong> A phrase that is seed-shaped but fails its checksum is caught while the mistake is still fixable, not after a bad backup has been stored for a decade.</>,
-            <><strong>Repeated words are legal</strong> and are not flagged. A phrase from a wallet that never followed the standard is yours to seal; the app tells you and leaves the decision with you.</>,
+            <><strong>The checksum is checked before you seal.</strong> Encrypt waits until it has been computed for the phrase as it stands. A phrase that fails it is caught while the mistake is still fixable, not after a bad backup has been stored for a decade: Encrypt stays held until you tick a box confirming that you checked every word against the original.</>,
+            <><strong>Repeated words are legal</strong> and are not flagged. A phrase from a wallet that never followed the standard is still yours to seal; the confirmation makes that a decision rather than a default, and it is asked for again after any edit.</>,
             <><strong>On the way back out</strong>, a recovered seed can be exported as a <strong>Standard SeedQR</strong> for Coldcard, SeedSigner, Sparrow, Specter, Krux, Keystone or Jade. The QR is not drawn until you press <strong>Reveal</strong>. Ciphertext QR codes show at once; plaintext ones are gated, because a pattern that is your seed is a different category of risk.</>,
           ]} />
           <H3>The dice calculator</H3>

@@ -194,6 +194,13 @@ jobs:
       - name: Sealed verdict requires the full egress directive set
         run: npm run test:seal-verdict
 
+      # Seed Phrase mode holds Encrypt until the checksum is known, and holds it
+      # on a mismatch until that exact phrase is confirmed as written. Controls
+      # bite: releasing on "unconfirmed", reading a verdict for other words, and
+      # carrying a confirmation to other words each fail it.
+      - name: Seed seal gate holds a mismatched checksum
+        run: npm run test:seed-seal-gate
+
       # "Check this printout": a printed strip or symbol reads back, and is from
       # this backup or is said not to be, without joining or decrypting
       # anything. Controls bite: a four-byte KMSHARE2 set-id compare, a skipped

@@ -242,7 +242,10 @@ announcement that the screen is holding a wallet.
 
 A phrase that is seed-shaped but fails its checksum is reported *before* you encrypt
 it, catching a transcription error while it is still fixable, rather than after a bad
-backup has been sealed and stored.
+backup has been sealed and stored. In Seed Phrase mode the Encrypt button waits for
+the checksum, and a phrase that fails it is sealed only after you tick a box
+confirming that you checked every word against the original. The confirmation is
+for that exact phrase: any edit asks for it again.
 
 On decryption, a recovered seed can be exported as a **Standard SeedQR** for direct
 import into Coldcard, SeedSigner, Sparrow, Specter, Krux, Keystone, or Jade.
@@ -703,6 +706,7 @@ npm run test:worker-protocol      # the crypto worker answers every message, mal
 npm run test:worker-build         # the page uses only the crypto worker built beside it, and only the answer to the request it sent
 npm run test:printout-check       # "Check this printout" says whether each code is from this backup
 npm run test:seal-verdict         # "sealed" needs the whole egress directive set, not connect-src
+npm run test:seed-seal-gate       # a seed phrase whose checksum fails is sealed only once confirmed
 npm run test:csp-egress           # the build refuses a page whose CSP leaves an egress path open
 
 # Release and documentation gates

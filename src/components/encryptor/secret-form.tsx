@@ -81,7 +81,7 @@ import { atDetail } from "@/lib/detail-level";
 
 export function SecretForm({ mode }: { mode: Mode }) {
   const {
-    inputType, seedMode, seedWords, bip39, file, setFile, qrScanBusy,
+    inputType, seedMode, seedWords, seedChecksum, seedSeal, confirmSeedPhrase, bip39, file, setFile, qrScanBusy,
     qrInputRef, shareQrInputRef, textSecret, outputText, password,
     guided, guideScreen,
     generated, generatedSeen, showPassword, setShowPassword, showTextSecret, setShowTextSecret,
@@ -309,6 +309,9 @@ export function SecretForm({ mode }: { mode: Mode }) {
             revealed={showTextSecret}
             onRevealedChange={setShowTextSecret}
             bip39={bip39}
+            checksum={seedChecksum}
+            seal={seedSeal}
+            onConfirmChange={confirmSeedPhrase}
           />
         ) : (
           <div className="space-y-2">

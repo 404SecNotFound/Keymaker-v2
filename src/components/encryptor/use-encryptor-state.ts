@@ -28,6 +28,7 @@ import {
 import type { InspectorPlan } from "@/components/container-inspector";
 import type { CommandBarItem } from "@/components/command-bar";
 import { emptySeedWords, seedWordsFromText } from "@/components/seed-grid";
+import { seedSealBlocked, seedSealState, type SeedChecksum } from "@/lib/seed-seal-gate";
 import { armorKeym2, KEYM2_HEADER_PEEK_BYTES } from "@/lib/keym-v2";
 import { accessPolicy, describeWayIn, enrolsPasskey, shamirRequestOf, type AccessPolicy } from "@/lib/access-policy";
 import {
@@ -232,6 +233,19 @@ export function useEncryptorState() {
   const [preSeedText, setPreSeedText] = useState<{ original: string; cleaned: string } | null>(null);
   /** The lazily loaded wordlist, held as state so the grid re-renders when it lands. */
   const [bip39, setBip39] = useState<Bip39Module | null>(null);
+  /**
+   * The grid's checksum verdict, kept with the phrase it was computed for so a
+   * stale answer is never read for a phrase that has since changed. It lives
+   * here rather than in the grid because the Encrypt button waits on it: see
+   * `src/lib/seed-seal-gate.ts`.
+   */
+  const [seedChecksum, setSeedChecksum] = useState<SeedChecksum>(null);
+  /**
+   * The phrase the person confirmed as written although its checksum does not
+   * match, or null. Keyed by the phrase, so any edit asks again. Both hold the
+   * secret and are wiped with the cells.
+   */
+  const [seedConfirmedPhrase, setSeedConfirmedPhrase] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   // True only while a QR image is being decoded, to disable the scan control
   // and show progress. Decoding is a few milliseconds for the app's own
@@ -1450,6 +1464,8 @@ export function useEncryptorState() {
     // The grid's cells are the same secret in another shape. The count is a
     // layout choice and stays.
     setSeedWords((w) => w.map(() => ""));
+    setSeedChecksum(null);
+    setSeedConfirmedPhrase(null);
     setPreSeedText(null);
     setTextInputRejected(null);
     setShowTextSecret(false);
@@ -1854,6 +1870,8 @@ export function useEncryptorState() {
       // words back on every change.
       const seed = target === 'seed';
       setSeedMode(seed);
+      // Entering or leaving the grid asks for a checksum confirmation again.
+      setSeedConfirmedPhrase(null);
       if (seed && seedWordsRead) {
         const cleaned = seedWordsRead.filter(Boolean).join(' ');
         setSeedWords(seedWordsRead);
@@ -2138,6 +2156,9 @@ export function useEncryptorState() {
    */
   const handleSeedWordsChange = useCallback((words: string[]) => {
     setSeedWords(words);
+    // A confirmation is for the words it was given on. Any edit, even one
+    // that puts the same words back, asks for it again.
+    setSeedConfirmedPhrase(null);
     setTextSecret(words.filter(Boolean).join(" "));
     setTextInputRejected(null);
   }, []);
@@ -3171,6 +3192,8 @@ export function useEncryptorState() {
             setTextInputRejected(null);
             // The grid's cells hold the same plaintext; sealed means gone.
             setSeedWords((w) => w.map(() => ""));
+            setSeedChecksum(null);
+            setSeedConfirmedPhrase(null);
             setPreSeedText(null);
         }
 
@@ -3936,14 +3959,54 @@ export function useEncryptorState() {
   const blockedByMissingKeyFile = mode === "encrypt" && useKeyFile && keyFile === null;
 
   // Seed Phrase mode seals only a phrase it has finished checking: every
-  // cell holding a word the list knows. The checksum is reported, not
-  // enforced — see the grid's header comment — so a mismatch does not
-  // withhold the button.
+  // cell holding a word the list knows, and its checksum computed for the
+  // phrase as it stands. A checksum that does not match holds the button
+  // until the person confirms this exact phrase as written. The rule and its
+  // reasons are in `src/lib/seed-seal-gate.ts`.
+  const seedPhrase =
+    bip39 !== null && seedWords.every((w) => w !== "" && bip39.isBip39Word(w))
+      ? seedWords.join(" ")
+      : null;
+  // The checksum needs SHA-256, which is async. The answer is stored with the
+  // phrase it was computed for and `seedSealState` reads it only for that
+  // phrase, so the button is never live on a verdict about other words.
+  // The phrase as last rendered. A wipe from a timer (the idle lock) renders
+  // before this effect's cleanup runs, so `live` alone could let a digest that
+  // lands in that gap write the wiped phrase back into state.
+  const seedPhraseRef = useRef(seedPhrase);
+  seedPhraseRef.current = seedPhrase;
+  useEffect(() => {
+    if (!seedPhrase || !bip39) {
+      // Nothing to check: drop the last verdict, and the phrase it holds.
+      setSeedChecksum(null);
+      return;
+    }
+    let live = true;
+    bip39
+      .validateBip39(seedPhrase)
+      .then((r) => {
+        if (live && seedPhraseRef.current === seedPhrase) {
+          setSeedChecksum({ phrase: seedPhrase, valid: r.valid });
+        }
+      })
+      .catch(() => {
+        // Left as "checking": a verdict this could not reach is not one to
+        // invent, and the button stays held.
+      });
+    return () => {
+      live = false;
+    };
+  }, [seedPhrase, bip39]);
+  const seedSeal = seedSealState(seedPhrase, seedChecksum, seedConfirmedPhrase);
+  const confirmSeedPhrase = useCallback(
+    (confirmed: boolean) => setSeedConfirmedPhrase(confirmed ? seedPhrase : null),
+    [seedPhrase]
+  );
   const seedIncomplete =
     mode === 'encrypt' &&
     inputType === 'text' &&
     seedMode &&
-    !(bip39 !== null && seedWords.every((w) => w !== "" && bip39.isBip39Word(w)));
+    seedSealBlocked(seedSeal);
 
   const isProcessButtonDisabled = () => {
     if (isLoading || !isCryptoAvailable) return true;
@@ -4595,6 +4658,7 @@ export function useEncryptorState() {
     inputType, setInputType,
     seedMode, setSeedMode,
     seedWords, setSeedWords,
+    seedChecksum, seedSeal, confirmSeedPhrase,
     bip39, setBip39,
     file, setFile,
     qrScanBusy, setQrScanBusy,

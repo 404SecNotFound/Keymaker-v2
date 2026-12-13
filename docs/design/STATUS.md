@@ -262,7 +262,10 @@ the 12px floor, AA contrast, and the container-inspector spec are part of
   both "below" and "yellow", and only one of those was meant. Repeated words
   are not an error. A wrong checksum is reported, not enforced — a phrase
   from a wallet that never followed the standard is its owner's to seal — and
-  the only thing the button waits for is every cell holding a listed word. A
+  the only thing the button waits for is every cell holding a listed word.
+  (Superseded in December 2026: a wrong checksum now holds the button until
+  the phrase is confirmed as written. See ROADMAP.md, "Seed checksum
+  confirmation before sealing".) A
   whole phrase pasted into any cell fills the grid and grows it to fit,
   numbering and all. Only the focused cell is readable; the rest blur as the
   textarea does, and the same reveal toggle lifts them together. `bip39.ts`
