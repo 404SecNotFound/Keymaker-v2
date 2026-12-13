@@ -20,7 +20,7 @@ test.describe("guided mode", () => {
     await page.goto("/");
     const toggle = visible(page.getByTestId("guide-toggle"));
     await expect(toggle).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("guide-heading")).toContainText("Choose what to protect");
+    await expect(page.getByTestId("guide-heading")).toContainText("Choose a file.");
 
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -67,7 +67,7 @@ test.describe("guided mode", () => {
 
   test("shows one step at a time and holds Next until the step is done", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByTestId("guide-heading")).toContainText("Choose what to protect");
+    await expect(page.getByTestId("guide-heading")).toContainText("Choose a file.");
 
     // Only the content step is on screen: the password field and the Encrypt
     // button exist but are not shown.
@@ -114,7 +114,7 @@ test.describe("guided mode", () => {
    * the tab. The Save step used to tell that person to download it or print
    * the paper vault, on a screen with neither button.
    */
-  test("after a file is sealed, the Save step says it was downloaded", async ({ page }) => {
+  test("after a file is sealed, the guide offers to test the requested download", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("guide-heading")).toBeVisible();
     await page.locator("#encrypt-file").setInputFiles({
@@ -131,13 +131,13 @@ test.describe("guided mode", () => {
     await download;
 
     const heading = page.getByTestId("guide-heading");
-    await expect(heading).toContainText("Save your backup", { timeout: 90_000 });
+    await expect(heading).toContainText("Download started.", { timeout: 90_000 });
     await expect(
       heading,
       "the Save step asked for a download that had already happened"
-    ).toContainText("was downloaded as it was sealed");
+    ).toContainText("Find the encrypted file in your downloads");
     await expect(heading).not.toContainText("print the paper vault");
-    await expect(visible(page.getByRole("button", { name: /^Next$/ }))).toBeEnabled();
+    await expect(visible(page.getByRole("button", { name: "Test saved copy" }))).toBeEnabled();
   });
 
   test("a seed phrase is named on the review step, and Back from a made backup is not a dead end", async ({ page }) => {
@@ -185,6 +185,6 @@ test.describe("guided mode", () => {
     await expect(
       page.getByTestId("guide-heading"),
       "the guide stayed on the review step with nothing to protect"
-    ).toContainText("Choose what to protect");
+    ).toContainText("Choose a file.");
   });
 });

@@ -39,9 +39,11 @@ import { InputSwitchDialog } from "./encryptor/input-switch-dialog";
 import { RecoveryKitDialog } from "./encryptor/recovery-kit-dialog";
 import { OfflineDownload } from "./encryptor/offline-download";
 import { WorkflowSteps } from "./encryptor/workflow-steps";
+import { FileJourneyScene, FileJourneySteps, fileJourneyScreen } from "./encryptor/file-journey";
 import { GuidePageIntro } from "./encryptor/guide";
 import { cn } from "@/lib/utils";
-import { useEffect } from "react";
+import type { FilePickerHandle } from "./encryptor/shared-ui";
+import { useEffect, useRef } from "react";
 import { BASE_PATH, KEYMAKER_REPO, APP_VERSION, IS_RELEASE_BUILD, DOORS } from "./encryptor/shared";
 
 export function EncryptorTool() {
@@ -54,6 +56,13 @@ export function EncryptorTool() {
     commandBarCommands, paperVault, cameraOpen, setCameraOpen,
     handleQrImageFiles, setIsRecoveryOpen, steps, guided, setGuided,
   } = state;
+
+  const pickerRef = useRef<FilePickerHandle>(null);
+  const journey = fileJourneyScreen(state);
+  const inspector = (mode === "encrypt" || mode === "decrypt") && (
+    <ContainerInspector mode={mode} plan={inspectorPlan} peek={mode === "encrypt" ? sealedPeek : decryptPeek}
+      sealing={isLoading && mode === "encrypt"} formatDetail={formatDetail} onFormatDetailChange={setFormatDetail} className="km-inspector" />
+  );
 
   // Radix focuses a tab from script inside its mousedown handler, and Chromium
   // then matches :focus-visible, so every click on a view left the keyboard
@@ -176,8 +185,8 @@ export function EncryptorTool() {
         <div className="km-main">
           <div className="km-page-heading">
             <p className="km-breadcrumb">Workspace <span aria-hidden="true">/</span> {pageCopy[activePage][0]}</p>
-            <h1>{pageCopy[activePage][0]}</h1>
-            <p>{pageCopy[activePage][1]}</p>
+            <h1>{journey ? "File backup" : pageCopy[activePage][0]}</h1>
+            {!journey && <p>{pageCopy[activePage][1]}</p>}
           </div>
 
           {guided && <GuidePageIntro page={activePage} />}
@@ -200,23 +209,24 @@ export function EncryptorTool() {
             <div
               className={cn(
                 mode === "tools" || mode === "audio" ? "km-utility-panel" : "km-workbench",
-                workspacePage === "workbench" && mode === "encrypt" && "km-with-steps"
+                !journey && workspacePage === "workbench" && mode === "encrypt" && "km-with-steps",
+                journey && "kf-workbench"
               )}
             >
               {/* Section 06b. First in the DOM, so it reads first and comes
                   first on a narrow screen; on a wide one the grid puts it
                   above the container pane, so the form still starts at the
                   top of the page. */}
-              {workspacePage === "workbench" && mode === "encrypt" && <WorkflowSteps steps={steps} />}
+              {journey ? <FileJourneySteps view={journey} state={state}/> : workspacePage === "workbench" && mode === "encrypt" && <WorkflowSteps steps={steps} />}
               <section className="km-editor">
-                <TabsContent value="encrypt" className="mt-0" tabIndex={-1}><SecretForm mode="encrypt" /></TabsContent>
-                <TabsContent value="decrypt" className="mt-0" tabIndex={-1}><SecretForm mode="decrypt" /></TabsContent>
+                <TabsContent value="encrypt" className="mt-0" tabIndex={-1}><SecretForm mode="encrypt" pickerRef={pickerRef} /></TabsContent>
+                <TabsContent value="decrypt" className="mt-0" tabIndex={-1}><SecretForm mode="decrypt" pickerRef={pickerRef} /></TabsContent>
                 <TabsContent value="audio" className="mt-0" tabIndex={-1}><AudioStegoTool /></TabsContent>
                 <TabsContent value="tools" className="mt-0" tabIndex={-1} forceMount hidden={mode !== "tools" || workspacePage !== "workbench"}><DiceEntropyTool /></TabsContent>
               </section>
-              {workspacePage === "workbench" && (mode === "encrypt" || mode === "decrypt") && (
-                <ContainerInspector mode={mode} plan={inspectorPlan} peek={mode === "encrypt" ? sealedPeek : decryptPeek} sealing={isLoading && mode === "encrypt"} formatDetail={formatDetail} onFormatDetailChange={setFormatDetail} className="km-inspector" />
-              )}
+              {workspacePage === "workbench" && (journey
+                ? <FileJourneyScene view={journey} pickerRef={state.guideScreen === "content" && !isLoading ? pickerRef : null}>{inspector}</FileJourneyScene>
+                : inspector)}
             </div>
             {(mode === "encrypt" || mode === "decrypt") && (
               <button type="button" onClick={openInheritance} data-testid="inheritance-open" className="km-inheritance-link">

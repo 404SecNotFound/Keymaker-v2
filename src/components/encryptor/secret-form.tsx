@@ -13,7 +13,7 @@
  * All state comes from `EncryptorContext` — see `use-encryptor-state.ts` for
  * where it lives and `context.tsx` for how it gets here.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import {
   Camera,
@@ -56,7 +56,7 @@ import { usesKeyFile } from "@/lib/access-policy";
 import { MAX_PASSWORD_LENGTH, CipherId } from "@/lib/keymaker-crypto";
 import { predictArgon2Ms } from "@/lib/kdf-calibration";
 import { EFF_LARGE_WORDLIST_SIZE } from "@/lib/eff-wordlist";
-import { FileSelector, RevealableQr, InfoTip, LockWarning } from "./shared-ui";
+import { type FilePickerHandle, FileSelector, RevealableQr, InfoTip, LockWarning } from "./shared-ui";
 import {
   type Mode,
   bip39Module,
@@ -79,7 +79,7 @@ import { useEncryptorContext } from "./context";
 import { GuideHeading, GuideNav, GuideRecovery, GuideReview } from "./guide";
 import { atDetail } from "@/lib/detail-level";
 
-export function SecretForm({ mode }: { mode: Mode }) {
+export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObject<FilePickerHandle | null> }) {
   const {
     inputType, seedMode, seedWords, bip39, file, setFile, qrScanBusy,
     qrInputRef, shareQrInputRef, textSecret, outputText, password,
@@ -118,6 +118,8 @@ export function SecretForm({ mode }: { mode: Mode }) {
     pendingSave, savedDecrypt, savePendingFile, discardPendingSave,
     processError,
   } = useEncryptorContext();
+  const verifyWarning = slotTableWarning || (verifyResult?.checked.inputType === "file" && verifyResult.copyMatch === "different");
+  const VerifyIcon = verifyWarning ? TriangleAlert : ShieldCheck;
   const failure = processError && processError.mode === mode ? processError.message : null;
   // The message renders under the button, which is often at the bottom of the
   // window; bring it into view so a sighted user sees it as well as a screen
@@ -271,6 +273,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
         {inputType === 'file' ? (
           <FileSelector
             id={`${mode}-file`}
+            pickerRef={pickerRef}
             onFileChange={(e) => {
               // A QR PNG dropped on the Decrypt file box is the natural
               // instinct ("upload the picture"), but it is not a container.
@@ -1404,10 +1407,10 @@ export function SecretForm({ mode }: { mode: Mode }) {
         <div
           role="status"
           data-testid="verify-result"
-          className="animate-in fade-in-50 rounded-xl border border-success/40 bg-success/10 px-4 py-3"
+          className={cn("animate-in fade-in-50 rounded-xl border px-4 py-3", verifyWarning ? "border-warning/40 bg-warning/10" : "border-success/40 bg-success/10")}
         >
-          <p className="flex items-center gap-2 text-[0.8125rem] font-medium text-success">
-            <ShieldCheck className="h-4 w-4 shrink-0" />
+          <p className={cn("flex items-center gap-2 text-[0.8125rem] font-medium", verifyWarning ? "text-warning" : "text-success")}>
+            <VerifyIcon className="h-4 w-4 shrink-0" />
             The backup opens with {verifyResult.method === "passkey"
               ? "this passkey"
               : verifyResult.method === "shares"
@@ -1416,7 +1419,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
                   ? "this password and these recovery shares"
                   : "this password"}
           </p>
-          <p className="mt-1 text-[0.75rem] leading-snug text-success/90">
+          <p className="mt-1 text-[0.75rem] leading-snug text-foreground">
             {atDetail(verifyResult.detail, formatDetail)} · {formatBytes(verifyResult.bytes)} of contents,
             authenticated and discarded without being shown.
           </p>
@@ -1428,8 +1431,9 @@ export function SecretForm({ mode }: { mode: Mode }) {
             </p>
           )}
           <p className="mt-1.5 text-[0.75rem] leading-snug text-muted-foreground">
-            The size is worth a glance: the right password on the wrong backup still
-            verifies.
+            {verifyResult.checked.inputType === "file" && verifyResult.copyMatch !== "unknown"
+              ? (verifyResult.copyMatch === "same" ? "This file matches the backup created in this session." : "This file differs from the backup created in this session.")
+              : "Check the size against the contents you expected."}
           </p>
         </div>
       ) : decryptInfo && mode === 'decrypt' ? (
@@ -1646,7 +1650,7 @@ export function SecretForm({ mode }: { mode: Mode }) {
             <p className="text-[0.75rem] leading-snug text-muted-foreground">
               {exportsStarted.save
                 ? "The file was saved where you chose; nothing else of it is kept here."
-                : "The file was downloaded as it was sealed; nothing else of it is kept here."}
+                : "Keymaker requested a download when it sealed the file. Find the saved copy in your downloads."}
               {" "}To print a paper vault or rehearse from paper, seal in Text mode.
             </p>
           )}

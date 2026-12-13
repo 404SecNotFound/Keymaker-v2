@@ -7,7 +7,7 @@
  * Moved verbatim out of `encryptor-tool.tsx` as part of the module split —
  * see `shared.ts`'s header for why. Behaviour is unchanged.
  */
-import { type ChangeEvent, type DragEvent, type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, type ReactNode, type RefObject, useCallback, useImperativeHandle, useRef, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import { TriangleAlert, X, Eye, EyeOff, Download, QrCode, Info, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,9 +71,15 @@ export function LockWarning({
   );
 }
 
+export interface FilePickerHandle {
+  open: () => void;
+  drop: (event: DragEvent<HTMLElement>) => void;
+}
+
 interface FileSelectorProps {
+  pickerRef?: RefObject<FilePickerHandle | null>;
   id: string;
-  onFileChange: (event: ChangeEvent<HTMLInputElement> | DragEvent<HTMLDivElement>) => void;
+  onFileChange: (event: ChangeEvent<HTMLInputElement> | DragEvent<HTMLElement>) => void;
   onClear: () => void;
   selectedFile: File | null;
   icon: React.ReactNode;
@@ -91,6 +97,7 @@ interface FileSelectorProps {
 // Not memoized: callers pass fresh inline callbacks/icon each render, so
 // React.memo could never bail out — it would only add a comparison cost.
 export const FileSelector = ({
+  pickerRef,
   id,
   onFileChange,
   onClear,
@@ -134,7 +141,7 @@ export const FileSelector = ({
     e.stopPropagation();
   }, []);
 
-  const handleDrop = useCallback((e: DragEvent<HTMLDivElement>) => {
+  const handleDrop = useCallback((e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
@@ -153,6 +160,7 @@ export const FileSelector = ({
     );
   }, [onFileChange]);
 
+  useImperativeHandle(pickerRef, () => ({ open: handleContainerClick, drop: handleDrop }), [handleContainerClick, handleDrop]);
 
   return (
     <div>

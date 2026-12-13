@@ -2272,7 +2272,7 @@ export function useEncryptorState() {
    *   in-memory cap everywhere.
    */
   const handleFileChange = useCallback((
-    e: ChangeEvent<HTMLInputElement> | DragEvent<HTMLDivElement>,
+    e: ChangeEvent<HTMLInputElement> | DragEvent<HTMLElement>,
     setter: (file: File | null) => void,
     kind: "keyfile" | "plaintext" | "container" = "keyfile"
   ) => {
@@ -3519,14 +3519,17 @@ export function useEncryptorState() {
           setSlotTableWarning(verified.slotTable === "changed");
           // Nothing was kept that could be carried over.
           setResealOffer(null);
+          const copyMatch = createdDigest === null || inputDigest === null ? "unknown"
+            : inputDigest === createdDigest ? "same" : "different";
           setVerifyResult({
+            copyMatch,
             detail: info,
             bytes: verified.bytes,
             method: verified.openedBy,
             inWorker: verified.inWorker,
             checked: checkedInput,
           });
-          if (createdDigest && inputDigest === createdDigest) {
+          if (copyMatch === "same") {
             dispatchWorkflow({
               type: "verified",
               check: { how: verified.openedBy, fromFile: inputType === 'file', at: new Date().toISOString() },

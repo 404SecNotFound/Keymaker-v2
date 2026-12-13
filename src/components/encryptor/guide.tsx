@@ -18,6 +18,7 @@
 import { useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fileJourneyScreen } from "./file-journey";
 import { useEncryptorContext } from "./context";
 import { GUIDE_SCREENS, GUIDE_SCREENS_DECRYPT, type GuideScreen } from "./use-encryptor-state";
 
@@ -117,7 +118,9 @@ export function GuidePageIntro({ page }: { page: string }) {
 
 /** The heading above the current screen's part of the form. */
 export function GuideHeading() {
-  const { guideScreen, mode, receipt } = useEncryptorContext();
+  const state = useEncryptorContext();
+  const { guideScreen, mode, receipt } = state;
+  const journey = fileJourneyScreen(state);
   const screens = screensFor(mode);
   const position = screens.indexOf(guideScreen) + 1;
   const title = (mode === "decrypt" && TITLE_DECRYPT[guideScreen]) || TITLE[guideScreen];
@@ -142,11 +145,11 @@ export function GuideHeading() {
   }, [guideScreen]);
   return (
     <div ref={ref} tabIndex={-1} className="km-guide-heading outline-hidden" data-testid="guide-heading">
-      <p className="km-guide-count">
-        Step {position} of {screens.length}
-      </p>
-      <h2>{title}</h2>
-      <p>{help}</p>
+      <p className="km-guide-count">{journey
+        ? (mode === "decrypt" ? "Recovery test" : "File encryption")
+        : `Step ${position} of ${screens.length}`}</p>
+      <h2>{journey?.heading ?? title}</h2>
+      <p>{journey?.instruction ?? help}</p>
     </div>
   );
 }
@@ -196,7 +199,7 @@ export function GuideRecovery() {
 
 /** Back and Next, and the reason when Next is not available yet. */
 export function GuideNav() {
-  const { guideScreen, setGuideScreen, steps, generated, generatedSeen, isLoading, mode, inputType, file, textSecret, backupExists } =
+  const { guideScreen, setGuideScreen, steps, generated, generatedSeen, isLoading, mode, inputType, file, textSecret, backupExists, receipt, returnToBackupTest } =
     useEncryptorContext();
   const screens = screensFor(mode);
   const index = screens.indexOf(guideScreen);
@@ -225,6 +228,7 @@ export function GuideNav() {
   const encryptIsNext = guideScreen === "review" && !(mode === "encrypt" && backupExists);
   const hasNext = !encryptIsNext && index < screens.length - 1;
 
+  const testSavedFile = mode === "encrypt" && inputType === "file" && guideScreen === "saved-copy";
   return (
     <div className="km-guide-nav" data-testid="guide-nav">
       <div className="flex flex-wrap items-center gap-2">
@@ -244,13 +248,14 @@ export function GuideNav() {
             type="button"
             disabled={blocked !== null}
             aria-describedby={blocked ? "guide-blocked" : undefined}
-            onClick={() => setGuideScreen(screens[index + 1]!)}
+            onClick={() => testSavedFile ? returnToBackupTest(false) : setGuideScreen(screens[index + 1]!)}
           >
-            Next
+            {testSavedFile ? "Test saved copy" : "Next"}
             <ArrowRight className="h-4 w-4" />
           </Button>
         )}
       </div>
+      {testSavedFile && receipt?.shares && <Button type="button" variant="outline" onClick={() => returnToBackupTest(true)}>Test with recovery shares</Button>}
       {hasNext && blocked && (
         <p id="guide-blocked" data-testid="guide-blocked" className="text-[0.78125rem] leading-snug text-muted-foreground">
           {blocked}

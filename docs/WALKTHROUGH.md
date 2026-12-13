@@ -35,6 +35,13 @@ choice below.
 > the whole form at once, which is what you get by switching **Guide** off in
 > the top bar. The choice is remembered on that device.
 
+For a file backup, drop the file onto the blue tray, choose the access method,
+and select **Encrypt File**. Once the encrypted file is on disk, choose
+**Test saved copy** and select that file again. Enter its credentials and
+select **Verify File**. In the same session, **Saved backup verified** means
+the contents authenticated and the encrypted bytes match the backup you made.
+After reopening the app, **This backup opens** confirms the credentials work.
+
 ### Step 1: choose Text, and type the secret
 
 Open [the app](https://404secnotfound.github.io/Keymaker-v2/) and switch from
