@@ -244,7 +244,7 @@ function SlotsDiagram() {
 
 function SharesDiagram() {
   return (
-    <Figure caption="Recovery shares with the default 2 of 3. Any two strips open the container without the password. One strip on its own reveals nothing about the key, which is the property that lets you hand them to different people.">
+    <Figure caption="Recovery shares with the default 2 of 3. With the default setting, any two strips open the container without the password; turn on The strips need the password too and they need it as well. One strip on its own reveals nothing about the key, which is the property that lets you hand them to different people.">
       <div className="km-docs-flow">
         <Box title="Strip 1" detail="KMSHARE1:…" mark="blue" />
         <Box title="Strip 2" detail="KMSHARE1:…" mark="blue" />
