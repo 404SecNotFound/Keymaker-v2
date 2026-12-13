@@ -703,7 +703,7 @@ npm run test:worker-protocol      # the crypto worker answers every message, mal
 npm run test:worker-build         # the page uses only the crypto worker built beside it, and only the answer to the request it sent
 npm run test:printout-check       # "Check this printout" says whether each code is from this backup
 npm run test:seal-verdict         # "sealed" needs the whole egress directive set, not connect-src
-npm run test:seed-paste-guard     # a paste does not replace part of a seed grid holding more words
+npm run test:seed-paste-guard     # a paste does not replace part of the seed grid and keep the rest
 npm run test:csp-egress           # the build refuses a page whose CSP leaves an egress path open
 
 # Release and documentation gates

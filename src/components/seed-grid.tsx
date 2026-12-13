@@ -596,24 +596,37 @@ function heldMessage(held: readonly number[]): string {
 }
 
 /**
- * An unnumbered paste of this many words or more is refused when the grid
- * already holds more words than it has and it would replace a different one
- * (`FULLER_GRID`). A pasted phrase of 12 words over a grid holding 24 would
- * otherwise replace words 1 to 12 and leave 13 to 24 standing: the words typed
- * there are lost with no undo, and what remains is two phrases in one grid.
- * Two words are left to replace what they land on, as a fix of two cells.
+ * An unnumbered paste of this many words or more is refused when it would
+ * replace a different word and keep a word outside the boxes it is written to
+ * (see `decidePaste`). A pasted phrase of 12 words over a grid holding 24
+ * would otherwise replace words 1 to 12 and leave 13 to 24 standing, and 12
+ * words pasted into box 2 of a full 12-word grid would keep word 1: either
+ * way the words replaced are gone with no undo, and what remains is two
+ * phrases in one grid. Two words are left to replace what they land on, as a
+ * fix of two cells.
  */
 const FULLER_GRID_RUN = SHORT_RUN + 1;
 
-/** How many cells hold something. */
-const filledCount = (words: readonly string[]) => words.filter((w) => cleanSeedWord(w) !== "").length;
+/**
+ * How many words `parts`, written from cell `at`, would leave in cells they
+ * do not reach: before `at`, after the run, and under any of its words that
+ * would not fit in 24 and are dropped.
+ */
+function keptOutside(words: readonly string[], at: number, parts: readonly string[]): number {
+  const end = Math.min(at + parts.length, 24);
+  return words.filter((w, k) => (k < at || k >= end) && cleanSeedWord(w) !== "").length;
+}
 
-/** Said when an unnumbered paste would replace part of a grid that holds more words than it. */
-export function fullerGridMessage(filled: number, pasted: number): string {
+/**
+ * Said when an unnumbered paste would replace some of the words in the grid
+ * and keep `kept` others. Counts only, never a word.
+ */
+export function fullerGridMessage(kept: number, pasted: number): string {
   const restart = (SEED_WORD_COUNTS as readonly number[]).includes(pasted)
-    ? `set the length above the grid to ${pasted} or empty the boxes first`
+    ? `set the length above the grid to ${pasted} and paste into box 1, or empty the boxes first`
     : "empty the boxes first";
-  return `Nothing was placed. The grid already holds ${filled} words, more than the ${pasted} in this paste, so it would replace some of them and keep the rest, mixing the two. To start again with these words, ${restart}. To change a few words, type them in their boxes.`;
+  const others = kept === 1 ? "1 other word" : `${kept} other words`;
+  return `Nothing was placed. This paste of ${pasted} words would replace words already in the grid and keep ${others} from before, mixing the two. To start again with these words, ${restart}. To change a few words, type them in their boxes.`;
 }
 
 /**
@@ -628,8 +641,8 @@ export function fullerGridMessage(filled: number, pasted: number): string {
  * the grid grows it, as an unnumbered paste does, and the words it held stay.
  * A numbered paste of one or two words is refused, whole, if it would replace
  * a different word (see `SHORT_RUN`). An unnumbered paste of three words or
- * more is refused, whole, if the grid holds more words than it does and it
- * would replace a different one (see `FULLER_GRID_RUN`).
+ * more is refused, whole, if it would replace a different word and keep a
+ * word in a cell it does not reach (see `FULLER_GRID_RUN`).
  */
 export type PasteAction =
   | { kind: "refuse"; message: string }
@@ -659,9 +672,9 @@ export function decidePaste(words: readonly string[], i: number, text: string): 
   // without a word.
   if (parts.length === 0) return { kind: "refuse", message: `Nothing was placed. ${NO_PLAIN_LETTERS}` };
   if (parts.length >= FULLER_GRID_RUN) {
-    const filled = filledCount(words);
-    if (filled > parts.length && heldCells(words, i, parts).length > 0) {
-      return { kind: "refuse", message: fullerGridMessage(filled, parts.length) };
+    const kept = keptOutside(words, i, parts);
+    if (kept > 0 && heldCells(words, i, parts).length > 0) {
+      return { kind: "refuse", message: fullerGridMessage(kept, parts.length) };
     }
   }
   const { next, focus } = placeWords(words, i, parts);

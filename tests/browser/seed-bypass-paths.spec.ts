@@ -852,8 +852,8 @@ test.describe("text with no a to z letters, and text with other letters among it
 });
 
 /**
- * The guard on an unnumbered paste over a grid holding more words holds on
- * the routes with no paste event too: they ask `decidePaste`, as a paste does.
+ * The guard on an unnumbered paste that would replace words and keep others
+ * holds on the routes with no paste event too: they ask `decidePaste`, as a paste does.
  */
 test.describe("text with no paste event does not replace part of a grid holding more words", () => {
   test.beforeEach(async ({ page }) => {
@@ -866,19 +866,19 @@ test.describe("text with no paste event does not replace part of a grid holding 
     await inputEvent(page, 4, "zoo zone zero");
     expect(await cellValues(page)).toEqual(phrase);
     await expect(status(page)).toContainText(
-      "Nothing was placed. The grid already holds 12 words, more than the 3 in this paste"
+      "Nothing was placed. This paste of 3 words would replace words already in the grid and keep 9 other words from before"
     );
     await expect(status(page)).toHaveAttribute("data-tone", "danger");
   });
 
-  test("three words dropped onto an empty cell of a grid holding eleven are refused", async ({ page }) => {
+  test("three words dropped onto an empty cell of a grid holding eleven are refused, and nine would be kept", async ({ page }) => {
     await inputEvent(page, 1, phrase.join(" "));
     await cell(page, 4).fill("");
     const expected = phrase.map((w, k) => (k === 3 ? "" : w));
     await dragTextInto(page, 4, "zoo zone zero");
     expect(await cellValues(page)).toEqual(expected);
     await expect(status(page)).toContainText(
-      "Nothing was placed. The grid already holds 11 words, more than the 3 in this paste"
+      "Nothing was placed. This paste of 3 words would replace words already in the grid and keep 9 other words from before"
     );
   });
 });
