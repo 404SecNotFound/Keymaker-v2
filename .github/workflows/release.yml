@@ -362,10 +362,11 @@ jobs:
 
       # GitHub's own build attestation, beside the Sigstore signature and not
       # in place of it. The signature over SHA256SUMS is what docs/VERIFYING.md
-      # teaches and what the notes print. This is a second, independent
-      # statement about the same bytes — SLSA provenance, signed through
-      # the public Sigstore instance by this run — that `gh attestation verify`
-      # checks with nothing but GitHub's CLI installed. The subjects are what a
+      # teaches and what the notes print. This is a second statement about the
+      # same bytes, not an independent one: SLSA provenance, signed through
+      # the same public Sigstore instance by the same run, so both rest on the
+      # same Sigstore roots (docs/VERIFYING.md says so too). It is what
+      # `gh attestation verify` checks with nothing but GitHub's CLI installed. The subjects are what a
       # user downloads: the tarball and the manifest inside it. Attested after
       # the archive has been unpacked and checked above, so a broken package is
       # never attested.

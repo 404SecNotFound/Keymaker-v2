@@ -51,6 +51,7 @@
     "test:printout-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/printout-check-test.mjs",
     "test:seal-verdict": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seal-verdict-test.mjs",
     "test:seed-seal-gate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed-seal-gate-test.mjs",
+    "test:seed-paste-guard": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed-paste-guard-test.mjs",
     "test:csp-egress": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/csp-egress-gate-test.mjs",
     "test:release-notes": "node scripts/release-notes-test.mjs",
     "test:pq-signature": "node scripts/verify-pq-signature-test.mjs && node scripts/release-tarball-test.mjs",

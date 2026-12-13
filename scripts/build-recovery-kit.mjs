@@ -53,8 +53,9 @@ const KIT = [
     minBytes: 5_000,
     mustContain: 'def decrypt',
   },
-  // Both decryptors ship, and both have to. The app writes v2 now, but every
-  // container written before Phase 3 is v1 and v1 is readable forever — a kit
+  // Both decryptors ship, and both have to. The app writes v3 now (v4 when
+  // "Hide the size of what is inside" is on), and keym2.py reads v2, v3 and
+  // v4. But every container written before Phase 3 is v1 and v1 is readable forever — a kit
   // carrying only the current script would strand exactly the oldest backups,
   // which are the ones most likely to need it.
   {
