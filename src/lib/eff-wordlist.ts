@@ -1,7 +1,7 @@
 // GENERATED FILE — do not edit by hand.
 //
 // Regenerate with:  node scripts/generate-wordlist.mjs   (requires network)
-// Verify with:      npm run verify:wordlist              (offline, runs in CI)
+// Verify with:      npm run test:wordlist              (offline, runs in CI)
 //
 // The EFF Long Wordlist (2016), 7,776 entries in dice order, used by the
 // passphrase generator. Upstream:

@@ -212,8 +212,7 @@ after that header has been verified as additional authenticated data by every AE
 layer. Flip one bit of it and decryption fails, rather than silently doing something
 weaker.
 
-See [`docs/FORMAT.md`](docs/FORMAT.md) for the byte-level specification and
-[`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md) for the diagrams.
+See [`docs/FORMAT-V2-DESIGN.md`](docs/FORMAT-V2-DESIGN.md), with its deltas [`FORMAT-V3-DESIGN.md`](docs/FORMAT-V3-DESIGN.md) and [`FORMAT-V4-DESIGN.md`](docs/FORMAT-V4-DESIGN.md), for the byte-level specification of what the app writes, [`docs/FORMAT.md`](docs/FORMAT.md) for KEYM v1, and [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md) for the diagrams.
 
 ---
 
@@ -324,8 +323,7 @@ Two things it states plainly, because a security tool should not oversell hiding
   header plus its own 48-byte prefix. `slot_count` is deliberately in neither, so a
   slot table stays editable by someone holding exactly one slot's secret — and a
   `slot_table_mac` keyed from the master key covers the table as a whole, so an
-  edit made *without* any secret is detected and reported. v1 and v2 containers
-  still open, unchanged
+  edit made *without* any secret is detected and reported. KEYM v4, a padded variant, is written when you ask to hide the size. v1 and v2 containers still open, unchanged
 - NFC password normalization, so a password typed in a different Unicode form on
   macOS still decrypts elsewhere — pinned across both implementations by
   conformance vectors covering all four of NFC's mechanisms, and published in
@@ -629,9 +627,7 @@ where ML-KEM would enter. ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are
 signature schemes. There are no signatures in a container either. The
 signatures this project does produce are around it. Every deployment and every
 release signs its `SHA256SUMS` through Sigstore, and each release carries a
-build attestation. An SLH-DSA signature over the release manifest has been
-proposed, but that design is still under review and nothing signs a release
-with it (see [docs/PQ-RELEASE-SIGNATURE.md](docs/PQ-RELEASE-SIGNATURE.md)).
+build attestation. An SLH-DSA signature over a short release statement, which names the tag, the commit and the SHA-256 of both `SHA256SUMS` and the tarball, has been designed and approved, and its verifier is in this repository. No signing key exists yet, so nothing signs a release with it (see [docs/PQ-RELEASE-SIGNATURE.md](docs/PQ-RELEASE-SIGNATURE.md), section 11).
 FN-DSA is not used.
 
 One thing genuinely is quantum-vulnerable, and it is not the container:
@@ -653,8 +649,7 @@ Report vulnerabilities via the contact in [SECURITY.md](SECURITY.md).
 
 ## Run it locally
 
-Requires Node.js 22.22.2 or newer — that is the floor the dependency tree
-imposes, not a preference, and it is the version CI runs.
+Requires Node.js 22.22.2 or a later 22 release, 24.15.0 or a later 24 release, or 26 and later. That is the range the dependency tree declares (the Sigstore packages set it), not a preference. CI runs the newest Node.js 22, and one reproducibility job also runs Node.js 24.
 
 ```bash
 npm ci                    # reproducible install from the lockfile
@@ -673,7 +668,7 @@ npm run test:fuzz3        # the v3 slot table — every covered byte must be rep
 npm run test:shamir       # the Shamir core under a hostile caller, not a typo
 npm run test:browser      # the built export, in a real browser (needs build)
 npm run test:conformance  # cross-test vs the independent Python reference
-npm run test:conformance2 # ...and the same for v2/v3, byte for byte
+npm run test:conformance2 # ...and the same for v2, v3 and v4, byte for byte
 npm run test:properties   # both readers on generated inputs, from a printed seed
 npm run test:containers   # both readers on generated and damaged containers, from a printed seed
 npm run test:stress       # the fuzzers and property tests for a set time, from one printed seed
@@ -721,7 +716,7 @@ npm run test:pq-signature         # the SLH-DSA verifier accepts and rejects wha
 npm run test:verify-manifest-sigstore  # the manifest signature check refuses look-alike identities and attestation bundles
 npm run test:pq-statement         # the Python reference for the release statement builds and refuses what it should
 npm run test:pq-parity            # Python and JavaScript emit the same statement bytes and reject the same inputs
-npm run test:readme               # this list covers package.json, and the audit scope below is current
+npm run test:readme               # this list covers package.json, and the audit scope under Security model is current
 
 # Against the built export (npm run build first)
 npm run test:verify-recipe  # VERIFYING.md's mirroring recipe, executed against out/
@@ -785,7 +780,7 @@ npm run test:stress                                  # a random seed, for 10 min
 npm run test:stress -- --seed 12345 --duration 30m   # a seed and a time you choose
 ```
 
-It needs Node.js 22.22.2 or newer and Python 3.10 or newer.
+It needs a Node.js version in that range (see Run it locally) and Python 3.10 or newer.
 
 The run first prints its seed. It then runs the three fuzzers (`npm run test:fuzz`, `npm run test:fuzz2` and `npm run test:fuzz3`), the property tests (`npm run test:properties`) and the container differential (`npm run test:containers`) once in full, the same checks CI runs, and spends the rest of the time on fresh rounds of generated inputs drawn from that seed. Before any of that it checks that the same seed gives the same inputs and that a different seed gives different ones. The fuzzers hand damaged containers, armor, shares and paper parts to the app's own code and check that each one is refused cleanly and quickly, or opens to exactly what was sealed. The property tests give the same generated text to the app's code and to the separate Python reference in `reference/keym2.py`, and check that the two give the same answer, and the answer the format document requires. The container differential does the same with whole containers. It writes real ones, damages them, and gives each to both readers.
 
@@ -864,8 +859,7 @@ which you have.
 printed and stored alongside your backups. `npm run test:recovery` executes
 those instructions on every push, so the page cannot quietly stop being true.
 
-This is the point of specifying the format in [`docs/FORMAT.md`](docs/FORMAT.md)
-and building a second implementation from that spec alone: your data depends on
+This is the point of specifying the format in writing (FORMAT.md for v1, FORMAT-V2-DESIGN.md and its v3 and v4 deltas for the rest) and building a second implementation from that text alone: your data depends on
 a documented format, not on one program continuing to exist.
 
 ---

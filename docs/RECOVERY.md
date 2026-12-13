@@ -371,8 +371,7 @@ lowercase and it will.
 ## Why this works, and why it should keep working
 
 Keymaker's formats are specified byte by byte — v1 in [`FORMAT.md`](FORMAT.md),
-v2 in [`FORMAT-V2-DESIGN.md`](FORMAT-V2-DESIGN.md), and v3 as a short change to v2
-in [`FORMAT-V3-DESIGN.md`](FORMAT-V3-DESIGN.md). Each recovery script was
+v2 in [`FORMAT-V2-DESIGN.md`](FORMAT-V2-DESIGN.md), and v3 and v4 as short changes to v2 in [`FORMAT-V3-DESIGN.md`](FORMAT-V3-DESIGN.md) and [`FORMAT-V4-DESIGN.md`](FORMAT-V4-DESIGN.md). Each recovery script was
 written from its specification alone, without reference to the application's
 source. Both are tested against the real implementation on every push — v2 by
 comparing the *bytes* the two produce, not merely by checking they can read each
@@ -466,13 +465,13 @@ Shared by both versions:
 
 Where they differ:
 
-| | v1 | v2 and v3 |
+| | v1 | v2, v3 and v4 |
 |---|---|---|
 | HKDF labels | `keymaker-aes`, `keymaker-chacha` | `keymaker-v2-aes`, `keymaker-v2-chacha`; the slot wrap uses `keymaker-v2-slot-aes` and `keymaker-v2-slot-chacha` |
 | Key file | Raw bytes appended after the password bytes | SHA-256 of `"keymaker.v2.keyfile" ‖ bytes`, then length-prefixed alongside the password |
 | Payload key | Derived from the password directly | A random 32-byte master key, carried in each slot sealed under a key derived from that slot's secret |
 | Payload | One AEAD invocation over the whole plaintext | 1 MiB chunks, counter nonces, the last chunk flagged |
-| Authentication | The whole header is AAD on every AEAD layer | The core header is AAD for every chunk: 8 bytes in v2, 24 in v3 (which adds a random 16-byte container id). Each slot's wrap adds its own 48-byte record. v3 also stores an HMAC-SHA-256 over the core header and the whole slot table, keyed from the master key (HKDF info `keymaker.v3.slot-table`) |
+| Authentication | The whole header is AAD on every AEAD layer | The core header is AAD for every chunk: 8 bytes in v2, 24 in v3 (which adds a random 16-byte container id). Each slot's wrap adds its own 48-byte record. v3 also stores an HMAC-SHA-256 over the core header and the whole slot table, keyed from the master key (HKDF info `keymaker.v3.slot-table`). v4 keeps v3's header and MAC and pads the payload (FORMAT-V4-DESIGN.md). |
 
 All standard, all implementable from public specifications.
 

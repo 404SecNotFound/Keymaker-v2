@@ -1,11 +1,6 @@
 # Post-quantum release signature (design note)
 
-Status. Draft, not implemented, and **not approved to implement as written**.
-An independent review found that sections 3 to 6 do not deliver the security
-they claim. The findings and the required changes are in section 10, which
-overrides anything earlier that contradicts it. Nothing in this note changes
-the container format, so `FORMAT-V2-DESIGN.md` and the fixture corpus are
-untouched.
+Status. Approved, and partly built. Section 11 is the approved design and is normative. Sections 3 to 9 are the first draft, kept for the record, and section 10 says why they were overridden. Stages S1 (the statement tools, the section 11.4 verifier, vectors and controls) and S2 (the owner's runbook, [PQ-SIGNING-RUNBOOK.md](PQ-SIGNING-RUNBOOK.md)) are done. S3, the key ceremony, has not happened, so no key exists and nothing signs a release with SLH-DSA. S4 and S5 wait on it. Nothing in this note changes the container format, so `FORMAT-V2-DESIGN.md` and the fixture corpus are untouched.
 
 This note covers two items.
 
@@ -67,8 +62,7 @@ project's code.
 | 256 (category 5) | Matches the AES-256 posture the README defends against Grover. |
 | `s` (small) rather than `f` (fast) | Signing is slow (seconds) but happens once per release, offline. Verification stays fast. A smaller signature is the better trade. |
 
-Sizes, from the FIPS 205 parameter table **[Unverified against the
-implementation]**.
+Sizes, from the FIPS 205 parameter table, confirmed against real output in section 10.3.
 
 | Parameter set | Public key | Signature |
 |---|---|---|
@@ -131,8 +125,7 @@ is published in several places that would all need to be changed at once.
 
 ### 5.1 Primary verifier (not this project's code)
 
-OpenSSL 3.5 or later **[Unverified: SLH-DSA support, exact algorithm name
-and CLI flags]**. Draft command, to be confirmed in step P1.1.
+OpenSSL 3.5 or later. Section 10.3 confirms the algorithm name `SLH-DSA-SHA2-256s` and that this command works as drafted. Section 11.4 replaces what it verifies.
 
 ```text
 openssl pkeyutl -verify -rawin \
@@ -150,9 +143,7 @@ and give a container one-liner for everyone else.
 
 ### 5.2 Second verifier (cross-check)
 
-`@noble/post-quantum`, from the same author as the `@noble/ciphers` the project
-already depends on **[Unverified: SLH-DSA-SHA2-256s support and the version to
-pin]**. It runs in `scripts/verify-pq-signature.mjs`.
+`@noble/post-quantum` 0.7.1, from the same author as the `@noble/ciphers` the project already depends on, pinned exactly as a devDependency. Section 10.3 confirms its SLH-DSA-SHA2-256s support. It runs in `scripts/verify-pq-signature.mjs`.
 
 Two independent implementations must agree on accept **and** reject. This is
 the same reasoning as the Python and TypeScript parity gate. Two
@@ -241,9 +232,7 @@ ships alone with the SLH-DSA sentence reading "is the planned use".
 
 The wording above was not what shipped. The audit found that the project
 produces more than one signature and that "planned" overstated the position.
-The README now names the deployment signature, the release signature and the
-build attestation, and says the SLH-DSA signature is proposed and that nothing
-signs a release with it. The README is the text of record.
+The README now names the deployment signature, the release signature and the build attestation, and says the SLH-DSA design is approved, that its verifier exists, and that nothing signs a release with it yet. The README is the text of record.
 
 ---
 
@@ -434,7 +423,7 @@ Recorded on 2026-12-03.
 | Out-of-GitHub fingerprint anchor | A DNS TXT record and a page on a domain the owner controls, registered outside the owner's GitHub login, with a paper copy kept with the recovery kit. The domain is not yet named, and the key must not be generated until it is. |
 | Tag signing, tag ruleset rules, immutable releases | All three, in that order. Signed tags first, then `required_signatures` and a creation rule on the tag ruleset, then immutable releases after a trial on a throwaway pre-release. These are the owner's repository settings. They are classical hardening and do not change the quantum exposure. |
 
-Nothing is built yet. No key exists, and nothing signs a release with SLH-DSA.
+When this was recorded nothing was built. No key exists, and nothing signs a release with SLH-DSA.
 
 
 ---

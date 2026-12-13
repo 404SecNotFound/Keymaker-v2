@@ -31,7 +31,7 @@ const MAX_SIDES = 1000;
 /**
  * Most rolls we will accept as a hand-tallied count.
  *
- * A 256-bit target needs 100 rolls on a d6 and 63 on a d20. Ten thousand is
+ * A 256-bit target needs 100 rolls on a d6 and 60 on a d20. Ten thousand is
  * absurdly generous for something a human physically did, and still far below
  * the range where the arithmetic stops being meaningful.
  *

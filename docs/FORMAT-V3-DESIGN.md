@@ -1,6 +1,6 @@
 # KEYM v3 — Container Format Specification
 
-**Status: design.** This document specifies KEYM v3 as a **delta on v2**.
+**Status. Shipped.** This document specifies KEYM v3 as a **delta on v2**, and v3 is the format the app writes by default (`KEYM2_VERSION` in `src/lib/keym-v2.ts`).
 Everything in [FORMAT-V2-DESIGN.md](FORMAT-V2-DESIGN.md) applies unchanged
 unless a section here says otherwise. Where the two disagree about v3, this
 document wins; where this document is silent, v2 is normative.

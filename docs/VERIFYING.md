@@ -196,10 +196,7 @@ the release one stops matching what `release.yml` actually sets.
 
 ### A second statement about the same bytes, from GitHub
 
-Releases cut after this section was written also carry a GitHub **build
-attestation** on the tarball and on `SHA256SUMS`: SLSA provenance, signed
-through GitHub's own Sigstore instance by the same `release.yml` run that
-signed the manifest. It sits beside the signature above, not in place of it,
+Releases cut after this section was written also carry a GitHub **build attestation** on the tarball and on `SHA256SUMS`. It is SLSA provenance, signed through the public Sigstore instance (the same one the manifest signature uses, because this repository is public) by the same `release.yml` run that signed the manifest. It sits beside the signature above, not in place of it,
 and it needs nothing but GitHub's CLI:
 
 ```bash
@@ -210,7 +207,7 @@ gh attestation verify keymaker-v2.3.0.tar.gz \
 
 What it asserts is that this exact file was produced by that workflow in this
 repository, which is the same claim the cosign command makes about the
-manifest. Two signers, two tools, one set of bytes. Pass `--signer-workflow`:
+manifest. Two signers, two tools, one set of bytes. Both rest on the same Sigstore roots, so the attestation is a second statement and not an independent one. Pass `--signer-workflow`:
 without it the check accepts any workflow in the repository, which is the same
 loosening as `cosign verify-blob` without `--certificate-identity`. This is the
 convenience path; the manifest signature above is the one every release's

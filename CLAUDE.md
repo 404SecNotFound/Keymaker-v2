@@ -4,10 +4,7 @@ Notes for anyone — human or agent — picking this project up cold. Everything
 here cost real time to learn at least once. It is deliberately short: this file
 records what is *surprising*, not what is discoverable by reading the code.
 
-The two documents that actually explain the project are
-[`docs/ROADMAP.md`](docs/ROADMAP.md) (what is left and why) and
-[`docs/FORMAT-V2-DESIGN.md`](docs/FORMAT-V2-DESIGN.md) (the normative KEYM v2
-spec). Read the roadmap first.
+The documents that actually explain the project are [`docs/ROADMAP.md`](docs/ROADMAP.md) (what is left and why) and [`docs/FORMAT-V2-DESIGN.md`](docs/FORMAT-V2-DESIGN.md), the normative KEYM v2 spec, with its deltas [`docs/FORMAT-V3-DESIGN.md`](docs/FORMAT-V3-DESIGN.md) (v3, what the app writes by default) and [`docs/FORMAT-V4-DESIGN.md`](docs/FORMAT-V4-DESIGN.md) (v4, the padded payload). Read the roadmap first.
 
 ---
 
@@ -16,7 +13,7 @@ spec). Read the roadmap first.
 **Design document → Python reference → TypeScript → fixtures.** Not negotiable,
 and it is the reason the two implementations have never diverged.
 
-1. Write the section in `docs/FORMAT-V2-DESIGN.md` first.
+1. Write the section in the design document first. That is `docs/FORMAT-V2-DESIGN.md`, or a delta document such as `docs/FORMAT-V3-DESIGN.md` when the change is a new version.
 2. Implement it in `reference/keym2.py` **from that section alone**. This is the
    only thing in the project that tests the *prose* rather than the code, and it
    is what produced KM-14 and findings F5–F8.
@@ -219,7 +216,7 @@ npm run test:crypto        # v1 crypto regression
 npm run test:keymaker      # KEYM regression + the frozen corpus
 npm run test:conformance   # v1 Python ↔ TypeScript parity
 npm run test:keym2         # keym2.py self-test
-npm run test:conformance2  # v2 Python ↔ TypeScript parity — the moat
+npm run test:conformance2  # v2, v3 and v4 Python and TypeScript parity, the moat
 npm run test:recovery      # executes RECOVERY.md and WALKTHROUGH.md
 npm run test:wordlist
 npm run test:release-notes
