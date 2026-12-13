@@ -246,15 +246,18 @@ test("a phrase entered in the grid seals and opens to the same words — byte au
   await expect(page.getByText(/All words recognised/)).toBeVisible();
 });
 
-test("the button waits for every cell to hold a listed word, and for nothing else", async ({ page }) => {
+test("the button waits for every cell to hold a listed word, and a failed checksum for a confirmation", async ({ page }) => {
   await enterSeedMode(page);
   await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
 
-  // Twelve times "abandon": every word on the list, checksum wrong. Reported,
-  // not enforced — a phrase from a wallet that never followed the standard
-  // is its owner's to seal.
+  // Twelve times "abandon": every word on the list, checksum wrong. Held until
+  // confirmed: a phrase from a wallet that never followed the standard is its
+  // owner's to seal, but not by default. seed-checksum-confirm.spec.ts has the
+  // rest of that rule.
   await fillGrid(page, ZEROS_12.replace(/about$/, "abandon"));
   await expect(status(page)).toContainText("checksum does not match");
+  await expect(encryptButton(page)).toBeDisabled();
+  await page.getByTestId("seed-checksum-confirm").getByRole("checkbox").check();
   await expect(encryptButton(page)).toBeEnabled();
 
   // An empty cell is not a phrase.

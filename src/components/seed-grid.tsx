@@ -11,14 +11,17 @@
  * absorb?" — always in words, never only in a colour. The border tint is
  * kept, as the second channel.
  *
- * What it does not do is decide. Repeated words are legal in a phrase and are
- * not flagged. A checksum that does not match is reported in a sentence and
- * left to the person who typed it: a phrase from a wallet that never followed
- * the standard is theirs to seal. The one thing the encrypt button waits for
- * is every cell holding a word the list knows — an unknown word can be part
- * of no BIP-39 phrase, so sealing one in *Seed Phrase* mode is always a
+ * Repeated words are legal in a phrase and are not flagged. The encrypt button
+ * waits for every cell holding a word the list knows (an unknown word can be
+ * part of no BIP-39 phrase, so sealing one in *Seed Phrase* mode is always a
  * transcription error, and the plain text input is one click away for
- * anything that is not a phrase.
+ * anything that is not a phrase) and for the checksum of the phrase as it
+ * stands. A checksum that does not match is reported in a sentence and holds
+ * the button until the person ticks a confirmation for that exact phrase: a
+ * phrase from a wallet that never followed the standard is still theirs to
+ * seal, but sealing it is a decision rather than a default. The checksum is
+ * computed by the parent, which owns the button; the rule is in
+ * `src/lib/seed-seal-gate.ts`.
  *
  * Hand-rolled on the pattern the command bar set: each cell is a combobox
  * driving a listbox through aria-activedescendant, the arrow keys move the
@@ -50,6 +53,7 @@ import {
 } from "react";
 import { Eye, EyeOff, ShieldCheck, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { SeedChecksum, SeedSealState } from "@/lib/seed-seal-gate";
 
 type Bip39Module = typeof import("@/lib/bip39");
 
@@ -757,9 +761,24 @@ export interface SeedGridProps {
   onRevealedChange: (revealed: boolean) => void;
   /** The lazily loaded wordlist; null until it lands, during which the cells take input and the status says so. */
   bip39: Bip39Module | null;
+  /** The checksum verdict, with the phrase it was computed for. Computed by the parent, which owns the button it gates. */
+  checksum: SeedChecksum;
+  /** The parent's reading of the gate; "unconfirmed" and "confirmed" show the confirmation. */
+  seal: SeedSealState;
+  /** Ticked or unticked: confirm, for the phrase as it stands, that a mismatched checksum is right as written. */
+  onConfirmChange: (confirmed: boolean) => void;
 }
 
-export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }: SeedGridProps) {
+export function SeedGrid({
+  words,
+  onChange,
+  revealed,
+  onRevealedChange,
+  bip39,
+  checksum,
+  seal,
+  onConfirmChange,
+}: SeedGridProps) {
   const uid = useId();
   const labelId = `${uid}-label`;
   const statusId = `${uid}-status`;
@@ -782,7 +801,6 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   const [navigated, setNavigated] = useState(false);
   /** Escape closes the list until the word changes. */
   const [dismissed, setDismissed] = useState(false);
-  const [checksum, setChecksum] = useState<{ phrase: string; valid: boolean } | null>(null);
   /**
    * Why the last paste was not placed. It stands in the status line, beside the
    * grid's usual verdict, until the cells change or another paste arrives, and
@@ -856,25 +874,9 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   const entered = cells.filter((s) => s === "ok").length;
   const phrase = bip39 && entered === count ? words.join(" ") : null;
 
-  // The checksum needs SHA-256, which is async; the result is cached against
-  // the phrase it was computed for, so a stale answer is never shown for a
-  // phrase that has since changed.
-  useEffect(() => {
-    if (!phrase || !bip39) return;
-    let live = true;
-    bip39
-      .validateBip39(phrase)
-      .then((r) => {
-        if (live) setChecksum({ phrase, valid: r.valid });
-      })
-      .catch(() => {
-        // Leave the status on "checking": a verdict this could not reach is
-        // not one to invent.
-      });
-    return () => {
-      live = false;
-    };
-  }, [phrase, bip39]);
+  // The checksum is the parent's (it gates the button), stored with the
+  // phrase it was computed for, so a stale answer is never shown for a phrase
+  // that has since changed.
 
   const verdict: { text: string; tone: Tone } = (() => {
     if (!bip39) return { text: "Loading the word list…", tone: "muted" };
@@ -913,8 +915,8 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
   })();
 
   // A refused paste is said in addition to the verdict, never in place of it:
-  // a grid whose checksum does not match can still be sealed, and the line
-  // that says so must not be the one a refusal covers.
+  // a grid whose checksum does not match can still be sealed once confirmed,
+  // and the line that says so must not be the one a refusal covers.
   const status: { text: string; tone: Tone } = refusal
     ? { text: `${refusal.text} ${verdict.text}`, tone: "danger" }
     : verdict;
@@ -1269,6 +1271,32 @@ export function SeedGrid({ words, onChange, revealed, onRevealedChange, bip39 }:
         )}
         <span key={refusal?.seq ?? 0}>{status.text}</span>
       </p>
+
+      {/*
+        The confirmation a mismatched checksum asks for. Only while the
+        mismatch is the verdict on screen, and only for the phrase it was
+        ticked on: any edit clears it. The wording does not say "wallet", for
+        the reason the status line does not: the page should not announce what
+        it holds.
+      */}
+      {(seal === "unconfirmed" || seal === "confirmed") && (
+        <label
+          data-testid="seed-checksum-confirm"
+          className="flex cursor-pointer items-start gap-2 rounded-lg border border-destructive/40 px-3 py-2 text-[0.75rem] leading-snug text-foreground"
+        >
+          <input
+            type="checkbox"
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-destructive"
+            checked={seal === "confirmed"}
+            onChange={(e) => onConfirmChange(e.target.checked)}
+            aria-describedby={statusId}
+          />
+          <span>
+            I have checked every word against the original, and this phrase is right as written. Seal it
+            although the checksum does not match.
+          </span>
+        </label>
+      )}
     </div>
   );
 }

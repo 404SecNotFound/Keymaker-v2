@@ -42,8 +42,10 @@ const outputValue = (page: Page) =>
 /**
  * Twelve synthetic words, built in code: eleven bits at a time from the
  * SHA-256 of a fixed label, over the grid's own wordlist. Nothing here is, or
- * derives from, a wallet, and the checksum is not made to hold (sealing does
- * not require it).
+ * derives from, a wallet. The checksum is made to hold, as BIP-39 computes it
+ * (the first 128 bits are the entropy, the last four the first four bits of its
+ * SHA-256), because a phrase that fails it is not sealed without a
+ * confirmation and these tests are about the input switch, not that.
  */
 function syntheticWords(): string[] {
   const source = readFileSync(join(__dirname, "..", "..", "src", "lib", "bip39.ts"), "utf8");
@@ -51,9 +53,9 @@ function syntheticWords(): string[] {
   if (!raw) throw new Error("could not find WORDLIST_RAW in src/lib/bip39.ts");
   const list = raw[1]!.split(" ");
   if (list.length !== 2048) throw new Error(`wordlist has ${list.length} words, not 2048`);
-  const bits = [...createHash("sha256").update("keymaker-input-switch-confirm-synthetic").digest()]
-    .map((b) => b.toString(2).padStart(8, "0"))
-    .join("");
+  const toBits = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(2).padStart(8, "0")).join("");
+  const entropy = createHash("sha256").update("keymaker-input-switch-confirm-synthetic").digest().subarray(0, 16);
+  const bits = toBits(entropy) + toBits(createHash("sha256").update(entropy).digest()).slice(0, 4);
   return Array.from({ length: 12 }, (_, i) => list[parseInt(bits.slice(i * 11, i * 11 + 11), 2)]!);
 }
 
