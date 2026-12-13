@@ -596,6 +596,27 @@ function heldMessage(held: readonly number[]): string {
 }
 
 /**
+ * An unnumbered paste of this many words or more is refused when the grid
+ * already holds more words than it has and it would replace a different one
+ * (`FULLER_GRID`). A pasted phrase of 12 words over a grid holding 24 would
+ * otherwise replace words 1 to 12 and leave 13 to 24 standing: the words typed
+ * there are lost with no undo, and what remains is two phrases in one grid.
+ * Two words are left to replace what they land on, as a fix of two cells.
+ */
+const FULLER_GRID_RUN = SHORT_RUN + 1;
+
+/** How many cells hold something. */
+const filledCount = (words: readonly string[]) => words.filter((w) => cleanSeedWord(w) !== "").length;
+
+/** Said when an unnumbered paste would replace part of a grid that holds more words than it. */
+export function fullerGridMessage(filled: number, pasted: number): string {
+  const restart = (SEED_WORD_COUNTS as readonly number[]).includes(pasted)
+    ? `set the length above the grid to ${pasted} or empty the boxes first`
+    : "empty the boxes first";
+  return `Nothing was placed. The grid already holds ${filled} words, more than the ${pasted} in this paste, so it would replace some of them and keep the rest, mixing the two. To start again with these words, ${restart}. To change a few words, type them in their boxes.`;
+}
+
+/**
  * What a paste into cell `i` does to a grid holding `words`. `refuse`: nothing
  * is placed and `message` says why. `browser`: one word and nothing to split,
  * which is the browser's to paste into the cell, and the cell's change handler
@@ -606,7 +627,9 @@ function heldMessage(held: readonly number[]): string {
  * phrase can be pasted one after the other. A run that reaches past the end of
  * the grid grows it, as an unnumbered paste does, and the words it held stay.
  * A numbered paste of one or two words is refused, whole, if it would replace
- * a different word (see `SHORT_RUN`).
+ * a different word (see `SHORT_RUN`). An unnumbered paste of three words or
+ * more is refused, whole, if the grid holds more words than it does and it
+ * would replace a different one (see `FULLER_GRID_RUN`).
  */
 export type PasteAction =
   | { kind: "refuse"; message: string }
@@ -635,6 +658,12 @@ export function decidePaste(words: readonly string[], i: number, text: string): 
   // words written in bold or fullwidth letters. This used to be swallowed
   // without a word.
   if (parts.length === 0) return { kind: "refuse", message: `Nothing was placed. ${NO_PLAIN_LETTERS}` };
+  if (parts.length >= FULLER_GRID_RUN) {
+    const filled = filledCount(words);
+    if (filled > parts.length && heldCells(words, i, parts).length > 0) {
+      return { kind: "refuse", message: fullerGridMessage(filled, parts.length) };
+    }
+  }
   const { next, focus } = placeWords(words, i, parts);
   return { kind: "place", words: next, focus };
 }

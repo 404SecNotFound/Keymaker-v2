@@ -194,6 +194,13 @@ jobs:
       - name: Sealed verdict requires the full egress directive set
         run: npm run test:seal-verdict
 
+      # An unnumbered paste of three words or more is refused when the seed
+      # grid holds more words than it and it would replace a different one,
+      # so a phrase pasted over a longer one cannot leave the two mixed. The
+      # control bites: without the guard, every "refused" case is placed.
+      - name: Seed grid paste does not replace part of a fuller grid
+        run: npm run test:seed-paste-guard
+
       # "Check this printout": a printed strip or symbol reads back, and is from
       # this backup or is said not to be, without joining or decrypting
       # anything. Controls bite: a four-byte KMSHARE2 set-id compare, a skipped

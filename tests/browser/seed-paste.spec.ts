@@ -1649,3 +1649,85 @@ test.describe("a numbered paste of one or two words does not overwrite a differe
     await expectNoMessage(page);
   });
 });
+
+/**
+ * An unnumbered paste of three words or more does not replace part of a grid
+ * that holds more words than it has. Twelve words pasted into the first box of
+ * a full 24-word grid used to replace words 1 to 12 and keep 13 to 24: the
+ * words typed in 1 to 12 were gone with no undo, and the grid held the ends
+ * of two phrases. That paste is refused, whole, and the status says why. A
+ * paste over a grid holding no more words than it does, the second half of a
+ * phrase into empty boxes, and a two-word fix (test g above) are as they were.
+ */
+test.describe("an unnumbered paste does not replace part of a grid holding more words", () => {
+  /** The text the grid says, written out here and not read from the page's source. */
+  const fullerMessage = (filled: number, pasted: number) =>
+    `Nothing was placed. The grid already holds ${filled} words, more than the ${pasted} in this paste, so it would replace some of them and keep the rest, mixing the two. To start again with these words, ${
+      [12, 15, 18, 21, 24].includes(pasted)
+        ? `set the length above the grid to ${pasted} or empty the boxes first`
+        : "empty the boxes first"
+    }. To change a few words, type them in their boxes.`;
+  const length = (page: Page, n: number) => page.getByRole("button", { name: String(n), exact: true });
+
+  async function expectFullerRefusal(page: Page, filled: number, pasted: number) {
+    await expect(status(page)).toContainText(fullerMessage(filled, pasted));
+    await expect(status(page)).toHaveAttribute("data-tone", "danger");
+    await expect(status(page)).not.toContainText(CLEAR_GRID);
+  }
+
+  test("twelve words into the first box of a full 24-word grid are refused, and all 24 stay", async ({ page }) => {
+    await pasteInto(page, 1, TWENTY_FOUR.join(" "));
+    await expectWords(page, TWENTY_FOUR);
+    await pasteInto(page, 1, SWAP[12].phrase.join(" "));
+    await expectWords(page, TWENTY_FOUR);
+    await expect(length(page, 24)).toHaveAttribute("aria-pressed", "true");
+    await expectFullerRefusal(page, 24, 12);
+  });
+
+  test("the same twelve pasted into box 13 are refused too", async ({ page }) => {
+    await pasteInto(page, 1, TWENTY_FOUR.join(" "));
+    await pasteInto(page, 13, SWAP[12].phrase.join(" "));
+    await expectWords(page, TWENTY_FOUR);
+    await expectFullerRefusal(page, 24, 12);
+  });
+
+  test("the way out it names works: set the length to 12, and the same paste replaces the phrase", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, TWENTY_FOUR.join(" "));
+    await pasteInto(page, 1, phrase.join(" "));
+    await expectFullerRefusal(page, 24, 12);
+    await length(page, 12).click();
+    await pasteInto(page, 1, phrase.join(" "));
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("three words over a full 12-word grid are refused", async ({ page }) => {
+    await pasteInto(page, 1, TWELVE.join(" "));
+    await pasteInto(page, 4, "zoo zone zero");
+    await expectWords(page, TWELVE);
+    await expectFullerRefusal(page, 12, 3);
+  });
+
+  test("twelve words over a full 12-word grid replace it, as before", async ({ page }) => {
+    const { phrase } = SWAP[12];
+    await pasteInto(page, 1, TWELVE.join(" "));
+    await pasteInto(page, 1, phrase.join(" "));
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("the second half of a 24-word phrase into empty boxes 13 to 24 is placed", async ({ page }) => {
+    const { phrase } = SWAP[24];
+    await length(page, 24).click();
+    await pasteInto(page, 1, phrase.slice(0, 12).join(" "));
+    await pasteInto(page, 13, phrase.slice(12).join(" "));
+    await expectPlacedPhrase(page, phrase);
+  });
+
+  test("a refusal goes as soon as a cell changes", async ({ page }) => {
+    await pasteInto(page, 1, TWENTY_FOUR.join(" "));
+    await pasteInto(page, 1, SWAP[12].phrase.join(" "));
+    await expectFullerRefusal(page, 24, 12);
+    await cell(page, 24).fill("");
+    await expect(status(page)).not.toContainText("Nothing was placed.");
+  });
+});
