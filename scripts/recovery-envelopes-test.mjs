@@ -122,6 +122,13 @@ ok(d && d.index === 3 && d.total === parts.length, "describePaperPart reads a v2
 // push a part past the budget; the control shows it does, which is the defect a
 // naive swap of the v1 writer would have shipped.
 const budget = m.PAPER_QR_MAX_BYTES;
+const capacity = m.paperCapacityV2(budget);
+for (const size of [1, capacity, capacity + 1, capacity * 300, capacity * 300 + 1]) {
+  const layout = m.paperLayout(size);
+  const actual = await m.encodePaperPartsForPrint(new Uint8Array(size));
+  ok(layout.symbols === actual.length && layout.tooLarge === (actual.length > 300),
+    "print preview agrees with the encoder at " + size + " sealed bytes");
+}
 const big = Uint8Array.from({ length: 6000 }, (_, i) => (i * 13 + 1) & 0xff);
 const fit = await m.encodePaperPartsV2(big, m.paperCapacityV2(budget));
 ok(fit.every((p) => p.length <= budget), `every v2 part fits the ${budget}-char symbol budget`);

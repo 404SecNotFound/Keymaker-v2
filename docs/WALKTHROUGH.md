@@ -42,6 +42,31 @@ and its SHA-256 fingerprint matched the encrypted backup made in this session.
 Verification discards the decrypted contents. To restore them, open the file in
 **Decrypt** with **Verify only** off.
 
+### Keep a spare on another drive
+
+After **Saved backup verified**, choose **Make a spare copy**. Use **Download
+spare** or copy the encrypted file with your file manager. For large backups
+Keymaker offers the file manager route. Keep the original in place.
+
+Once the copy finishes, choose **Check saved copy** and pick the file on the
+other drive. Keymaker compares the size and full SHA-256 of the encrypted file
+against the verified backup. Selecting the original also gives a match. Check
+the storage location yourself. The spare uses exactly the same recovery
+materials. Test a real restore separately, ideally in a fresh session.
+
+### Check your printer before printing a recovery kit
+
+Open **Recovery → Test your printer**. Print the sample sheet at actual size.
+Measure the 50 mm line and photograph the QR code. Use **Check test photo** to
+check readability. The sample contains no backup and leaves the recovery
+checklist unchanged.
+
+For a backup created in Text or Seed phrase mode, the paper preview uses the
+finished encrypted size. Keep every backup code. If the preview says
+**Instructions only**, keep the encrypted file. Recovery strips are separate.
+The preview shows when each strip also carries a copy of the backup. Check the
+real printout in **Recovery** and rehearse the required unlock method.
+
 ### If verification stops
 
 Keep your original file and any backups while you check.

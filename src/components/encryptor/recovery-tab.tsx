@@ -8,6 +8,7 @@
 import { Download, Printer, ShieldCheck, KeyRound, QrCode, TriangleAlert, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TabsContent } from "@/components/ui/tabs";
+import { PaperPreview, PrinterTest } from "./paper-preview";
 import { BASE_PATH, formatBytes } from "./shared";
 import { useEncryptorContext } from "./context";
 import { recoveryCheck, openedWith } from "@/lib/backup-workflow";
@@ -73,6 +74,7 @@ export function RecoveryTab() {
                     : verified.length ? steps.find((s) => s.id === "recovery")?.detail : "Not tested yet in this session"}
                 </dd></div>
               </dl>
+              {receipt.onScreen && <PaperPreview bytes={receipt.bytes}/>}
               {receipt.onScreen ? (
                 <div className="km-action-row">
                   <Button onClick={downloadContainer}><Download className="h-4 w-4" />Download container</Button>
@@ -113,6 +115,7 @@ export function RecoveryTab() {
             it opens nothing, so it can be run on every sheet the moment
             it comes out of the printer.
           */}
+          <PrinterTest/>
           <div className="km-printout-check" data-testid="printout-check">
             <h3 id="printout-check-title" className="text-[0.8125rem] font-medium text-foreground">Check a printout</h3>
             <p className="km-help">

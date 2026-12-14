@@ -42,6 +42,13 @@ const PART_RE = /^KMPART1:(\d{1,4})\/(\d{1,4}):([A-Za-z0-9_-]+)$/;
 export const PAPER_QR_VERSION = 25;
 export const PAPER_QR_MAX_BYTES = 997;
 
+/** Same capacity as the encoder. Count the sealed bytes, including padding and slots. */
+export function paperLayout(bytes: number) {
+  const capacity = paperCapacityV2(PAPER_QR_MAX_BYTES);
+  const symbols = Math.ceil(bytes / capacity);
+  return { capacity, symbols, tooLarge: symbols > 300 };
+}
+
 /**
  * §7.3, the paper vault's own parts: KMPART2, sized by §7.3 "Symbol size". One
  * function so the app and the conformance bridge cannot size them differently.

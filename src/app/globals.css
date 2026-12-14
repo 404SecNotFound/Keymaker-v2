@@ -1642,3 +1642,45 @@ div.kc-probe[data-state=done] svg { color: white; background: #146eff; border-ra
   .kc-showcase:not(:fullscreen) div.kc-probe { padding: 2px 7px; }
   .kc-showcase:not(:fullscreen) div.kc-probe small { display: none; }
 }
+
+/* Optional steps after the original backup has earned its receipt. */
+.km-verified-actions { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.km-verified-actions > button:first-child { flex: 1; min-height: 40px; }
+.km-verified-actions > button:last-child { min-height: 36px; padding-inline: 6px; }
+@media (max-width: 525px) and (max-height: 760px) {
+  /* The receipt already states that the copy matches. Keep the circuit visible. */
+  .kf-workbench [data-file-scene=matched] .km-guide-heading > p:last-child { display: none; }
+  .km-verified-actions > button:first-child { min-height: 36px; }
+}
+.km-spare { width: min(26rem, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 16px; gap: 14px; }
+.km-spare button:not(.absolute), .km-printer-test button { min-height: 44px; gap: 8px; }
+.km-spare-check { display: flex; flex-wrap: wrap; gap: 8px; }
+.km-spare-check button { flex: 1; padding-inline: 10px; }
+.km-spare-path { display: flex; align-items: center; justify-content: center; padding: 15px 0; background: linear-gradient(90deg,transparent,var(--color-selection),transparent); color: var(--color-action); }
+.km-spare-path svg { width: 30px; height: 30px; stroke-width: 1.6; }
+.km-spare-path span { width: 35%; height: 2px; margin: 0 12px; background: var(--color-border-strong); }
+.km-spare[data-phase=match] .km-spare-path span { background: currentColor; box-shadow: 0 0 12px currentColor; }
+.km-spare-note, .km-paper-preview, .km-printer-test { font-size: .8125rem; line-height: 1.5; }
+.km-spare-note, .km-paper-preview { padding: 12px 14px; border-radius: 10px; background: var(--color-selection); color: var(--color-action-hover); }
+.km-spare-note progress { display: block; width: 100%; height: 6px; margin-top: 10px; accent-color: var(--color-action); }
+.km-spare:is([data-phase=different],[data-phase=failed],[data-phase=source-failed]) .km-spare-note { color: var(--color-warning); }
+@media (prefers-reduced-motion: no-preference) {
+  .km-spare:is([data-phase=preparing],[data-phase=reading]) .km-spare-path span {
+    background: linear-gradient(90deg,var(--color-selection) 25%,var(--color-action) 50%,var(--color-selection) 75%) 100% 0 / 250% 100%;
+    animation: km-spare-signal 1s linear infinite;
+  }
+}
+@keyframes km-spare-signal { to { background-position: 0 0; } }
+.km-paper-preview { display: flex; align-items: flex-start; gap: 10px; margin-block: 12px; }
+.km-paper-preview svg { flex-shrink: 0; margin-top: 2px; }
+.km-paper-preview strong { color: var(--color-foreground); }
+.km-printer-test { margin-top: 12px; border-block: 1px solid var(--color-border); }
+.km-printer-test summary { color: var(--color-action-hover); cursor: pointer; padding-block: 12px; }
+.km-printer-test[open] { padding-bottom: 12px; }
+.km-printer-test p:empty { display: none; }
+@media print {
+  .km-test-sheet { text-align: center; }
+  .km-test-sheet .pv-qr { margin: 12mm auto; }
+  .km-test-sheet svg { margin: 0 auto; }
+  .km-ruler { width: 50mm; margin: 10mm auto 3mm; height: 3mm; border: solid #000; border-width: 0 .25mm .25mm; }
+}

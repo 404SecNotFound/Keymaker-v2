@@ -51,6 +51,8 @@ import { SeedGrid } from "@/components/seed-grid";
 import { InheritancePlan } from "@/components/inheritance-plan";
 import { SelfExtractExport } from "@/components/self-extract-export";
 import { cn } from "@/lib/utils";
+import { PaperPreview } from "./paper-preview";
+import { SpareCopy } from "./spare-copy";
 import { CheckFileIdentity, FileReview, MatchedFile, SavedFile } from "./file-summary";
 import { fileJourneyScreen } from "./file-journey";
 import { MIN_TYPED_LENGTH, PASSWORD_POLICY_HINT } from "@/lib/password-policy";
@@ -1663,6 +1665,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               the form above. Encrypt again to make a backup from the form as it is now.
             </p>
           )}
+          {receipt.onScreen && <PaperPreview bytes={receipt.bytes}/>}
           {receipt.onScreen ? (
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="secondary" size="sm" onClick={() => void printPaperVault()} className="rounded-lg">
@@ -2164,14 +2167,19 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
       )}
 
       {hasSecretsOnScreen && (
-        <button
-          type="button"
-          onClick={wipeNow}
-          className="mx-auto flex cursor-pointer items-center gap-1.5 text-[0.75rem] text-muted-foreground underline underline-offset-2 transition-colors hover:text-destructive"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          Wipe now
-        </button>
+        <div className={journey?.scene === "matched" ? "km-verified-actions" : undefined}>
+          {journey?.scene === "matched" && state.createdDigest && verifyResult?.checked.file && (
+            <SpareCopy key={state.createdDigest} source={verifyResult.checked.file} digest={state.createdDigest}/>
+          )}
+          <button
+            type="button"
+            onClick={wipeNow}
+            className="mx-auto flex cursor-pointer items-center gap-1.5 text-[0.75rem] text-muted-foreground underline underline-offset-2 transition-colors hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Wipe now
+          </button>
+        </div>
       )}
     </div>
   );
