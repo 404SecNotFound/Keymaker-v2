@@ -16,6 +16,46 @@ mention it.
 
 ---
 
+## Make and verify a file backup
+
+On **Encrypt**, turn on **Guide** and choose **File**. Drop a file onto the
+tray or use **Browse files**. On a phone, tap the folder icon. The circuit
+follows each operation automatically. You can pause it at any time.
+
+![File selection and the automatic encryption circuit](screenshots/file-guide-tray.png)
+
+Choose **Set passphrase**, enter your passphrase and select **Review backup**.
+Check the filename and access method, then choose **Encrypt & save**. If a
+save dialog appears, finish saving there. If the page says **Download started**,
+wait for the download to finish and locate the new `.keym` file.
+
+![Download started and the next action to verify the saved file](screenshots/file-guide-saved.png)
+
+Stay in this tab. Choose **Verify saved backup**, select the file you just
+saved and enter the same passphrase. Leave **Verify only** on and choose
+**Verify backup**.
+
+![A matching SHA-256 fingerprint and the verified shield](screenshots/file-guide-matched.png)
+
+**Saved backup verified** means the file opened, its contents authenticated
+and its SHA-256 fingerprint matched the encrypted backup made in this session.
+Verification discards the decrypted contents. To restore them, open the file in
+**Decrypt** with **Verify only** off.
+
+### If verification stops
+
+Keep your original file and any backups while you check.
+
+| What you see | What to do next |
+| --- | --- |
+| **Couldn’t verify this file** | Check the filename and size. Choose **Try again** to correct the passphrase or review the unlock method. Incorrect credentials and a damaged file can produce the same message. |
+| **A different backup opened** | Use **Choose another file** to select the original download. Two backups can share a filename and passphrase but have different fingerprints. |
+| **This backup opens** | Keymaker authenticated the contents. A new session has no earlier fingerprint to compare. Check the expected size before restoring. |
+| **Backup interrupted** | Read the save message, keep the source and retry with a new filename. Avoid overwriting a working backup. |
+
+Choosing another file clears the previous inputs. Keep your credentials
+separate from the backup.
+
 ## The scenario
 
 You are putting an emergency kit somewhere it will survive you losing your
@@ -120,10 +160,10 @@ Verify-only decrypts, authenticates, and throws the plaintext away without
 rendering it, downloading it, or putting it on the clipboard. You learn that the
 backup opens without putting the secret back on your screen.
 
-Read the size. The panel nudges you about this for a reason:
+Check the reported size against the text you meant to protect.
 
-> The size is worth a glance: the right password on the wrong backup still
-> verifies.
+> Check the size against the contents you expected. The right password on the
+> wrong backup still verifies.
 
 Do this **while the original still exists**. A backup you have never opened is a
 hypothesis.
