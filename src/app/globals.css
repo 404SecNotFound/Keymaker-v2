@@ -1583,6 +1583,11 @@ div.kc-probe[data-state=done] svg { color: white; background: #146eff; border-ra
    The complete review remains available before submitting. */
 @media (max-width: 525px) and (max-height: 760px) {
   .km-workbench.kf-workbench { scroll-margin-block-start: 6px; row-gap: 6px; }
+  /* In the compact step list only Verify has a label. Put it beside its
+     final check so a wrapped fingerprint still leaves room for the circuit. */
+  @container workspace (18rem <= width <= 21rem) {
+    .kf-steps li[aria-current][data-done=true]:last-child { display: flex; justify-content: flex-end; }
+  }
   .kf-workbench .km-workform > :not(:last-child) { margin-block-end: 7px; }
   .kf-workbench .km-guide-heading h1 { font-size: 1.65rem; }
   .kf-workbench .km-guide-heading > p:last-child { font-size: .82rem; margin-top: 3px; }

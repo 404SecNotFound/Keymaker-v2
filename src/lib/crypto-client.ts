@@ -621,12 +621,19 @@ async function postWrite<T extends CryptoResponse>(
   }
   const { port1, port2 } = display;
   port1.onmessage = ({ data }: MessageEvent<unknown>) => {
-    if (data === "deriving" || data === "wrapping" || data === "sealing") observe(data);
+    if (data === "sealing") port1.close();
+    if (data === "deriving" || data === "wrapping" || data === "sealing") observe?.(data);
   };
   try {
     return await post<T>(worker, request, transfer, port2);
-  } finally {
+  } catch (error) {
     port1.close();
+    throw error;
+  } finally {
+    // The worker reply and the display port have separate queues. WebKit
+    // can deliver success before the last stage. Let the port drain through
+    // sealing, but release the UI immediately so it cannot regress from saved.
+    observe = undefined;
     port2.close();
   }
 }

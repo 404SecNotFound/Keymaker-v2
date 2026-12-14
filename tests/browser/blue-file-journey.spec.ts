@@ -341,6 +341,14 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
         expect(await board.locator(".kc-matched").evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
       }
       await expect(page.getByTestId("verify-result")).toBeInViewport({ ratio: 1 });
+      if (viewport.width === 320) {
+        // Font metrics vary by host. Exercise the two-line receipt even
+        // when the fingerprint happens to fit beside its label locally.
+        const digest = page.getByTestId("verify-result").locator(".kf-print code");
+        await digest.evaluate(el => { el.style.flexBasis = "100%"; });
+        await expect(digest).toBeInViewport({ ratio: 1 });
+        await expect(board).toBeInViewport({ ratio: 1 });
+      }
       const seen = await page.evaluate(() => (window as Window & { phoneCircuit?: Record<string, boolean> }).phoneCircuit);
       expect(seen).toEqual({ encrypt: true, checking: true });
     });
