@@ -286,9 +286,11 @@ async function scanPrintedRows(bitmap: ImageBitmap, add: (value: string) => bool
   }
 
   const canvas = document.createElement("canvas");
-  // Four pixels per module for a version-25 symbol plus a white border.
-  const side = 117 * 4;
-  canvas.width = canvas.height = side + 32;
+  // Try four pixels per version-25 module first. A different sampling grid
+  // recovers dense squares when the first resampling blurs their edges.
+  const sides = [117 * 4, 600];
+  const border = 16;
+  canvas.width = canvas.height = Math.max(...sides) + 2 * border;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return;
   const sx = bitmap.width / width;
@@ -306,14 +308,20 @@ async function scanPrintedRows(bitmap: ImageBitmap, add: (value: string) => bool
     if (squares.length < 2) continue;
     const jsqr = await loadJsqr();
     for (const col of squares) {
-      if (attempts++ >= MAX_CODES_PER_IMAGE) return;
-      ctx.fillStyle = "white";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, col.start * sx, row.start * sy, col.length * sx, row.length * sy,
-        16, 16, side, side);
-      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsqr(pixels.data, pixels.width, pixels.height, { inversionAttempts: "dontInvert" });
-      if (code?.data) add(code.data);
+      for (const side of sides) {
+        if (attempts++ >= MAX_CODES_PER_IMAGE) return;
+        const size = side + 2 * border;
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(bitmap, col.start * sx, row.start * sy, col.length * sx, row.length * sy,
+          border, border, side, side);
+        const pixels = ctx.getImageData(0, 0, size, size);
+        const code = jsqr(pixels.data, size, size, { inversionAttempts: "dontInvert" });
+        if (code?.data) {
+          add(code.data);
+          break;
+        }
+      }
     }
   }
 }
