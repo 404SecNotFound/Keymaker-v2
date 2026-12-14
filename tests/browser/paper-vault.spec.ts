@@ -36,6 +36,7 @@ interface PrintSnapshot {
   slotSegments: number;
   /** Recovery strips, and how many of them carry a "Held by" line. */
   strips: number;
+  stripNotes: string[];
   heldBy: number;
   /** Container symbols on the strips page — the owner's copy keeps those. */
   stripsPageSymbols: number;
@@ -107,15 +108,35 @@ async function enableShares(page: Page, k: number, n: number) {
  * Encrypt with a share set enrolled, and leave the one-time shares dialog
  * open: its Print button is the one that hands the sheet the shares.
  */
-async function encryptWithShares(page: Page, k: number, n: number) {
+async function encryptWithShares(
+  page: Page, k: number, n: number,
+  options: { combined?: boolean; keyFile?: boolean; previousTotal?: number } = {},
+) {
   await page.goto("/");
   await useTextMode(page);
   await selectCrypto(page, "pbkdf2", "aes");
-  await enableShares(page, k, n);
+  await enableShares(page, k, options.previousTotal ?? n);
+  if (options.previousTotal !== undefined) {
+    const total = visible(page.getByLabel("Shares to print"));
+    await total.clear();
+    // Simulate the browser's value update followed by a paste input event.
+    await total.evaluate((input: HTMLInputElement, value) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(input, value);
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: value }));
+    }, String(n));
+  }
+  if (options.combined) await visible(page.locator("#shares-need-password")).click();
+  const key = { name: "example.key", mimeType: "application/octet-stream", buffer: Buffer.alloc(32, 42) };
+  if (options.keyFile) {
+    await visible(page.getByRole("switch", { name: /use key file/i })).click();
+    await page.locator("#encrypt-keyfile").setInputFiles(key);
+  }
   await visible(page.getByPlaceholder("Enter text to encrypt")).fill(SECRET);
   await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
   await visible(page.getByRole("button", { name: /^Encrypt Text$/i })).click();
   await expect(page.getByText(new RegExp(`Save these ${n} shares now`))).toBeVisible({ timeout: 90_000 });
+  return { dialog: page.getByRole("dialog"), key };
 }
 
 /** The slot-count byte of the container the app just wrote, read the way §5 defines it. */
@@ -160,6 +181,7 @@ async function capturePrint(page: Page, from: "form" | "dialog" = "form"): Promi
           : [],
         slotSegments: el ? el.querySelectorAll('.pv-bytemap [data-kind="slot"]').length : 0,
         strips: strips.length,
+        stripNotes: strips.map((s) => s.querySelector(".pv-strip-note")?.textContent ?? ""),
         heldBy: strips.filter((s) => /Held by/.test(s.textContent ?? "")).length,
         stripsPageSymbols: el ? el.querySelectorAll(".pv-strips .pv-qr svg").length : 0,
         rehearsal: el?.querySelector(".pv-rehearsal")?.textContent ?? "",
@@ -408,12 +430,65 @@ test.describe("the sheet as a procedure", () => {
 
     expect(snap.coverCells).toEqual(["What this is", "What you need", "Do this"]);
     // Written for someone who did not choose this tool: what the squares
-    // are, and the one fact that makes the page safe to keep.
+    // are, and how to store the sheet.
     expect(snap.text).toMatch(/The squares on this page are the backup itself/);
-    expect(snap.text).toMatch(/safe to keep and useless to steal/);
+    expect(snap.text).toMatch(/Keep this sheet private/);
     expect(snap.text).toMatch(/nothing here depends on it still existing/i);
     // The cover points at the procedure rather than repeating it.
     expect(snap.text).toContain("How to open this without Keymaker");
+  });
+
+  test("password-required strips print the same rule in every section", async ({ page }) => {
+    await encryptWithShares(page, 2, 3, { combined: true });
+    await visible(page.locator("#strips-carry-backup")).click();
+    const snap = await capturePrint(page, "dialog");
+    expect(snap.rehearsal).toContain("with the strips and the password");
+    expect(snap.text).not.toMatch(/strips are enough on their own|not the password, and write/);
+    expect(snap.stripNotes).toHaveLength(3);
+    for (const note of snap.stripNotes) expect(note).toContain("2 strips open it together with the password");
+    expect(snap.text).toContain("--shares-from shares.txt");
+  });
+
+  test("independent strips work without the key file required by the password", async ({ page }) => {
+    const { dialog } = await encryptWithShares(page, 2, 3, { keyFile: true });
+    await dialog.getByText("Rehearse now").click();
+    await expect(dialog.locator("#rehearsal-file")).toHaveCount(0);
+    const strips = await dialog.getByText(/^KMSHARE2:/).allTextContents();
+    await dialog.getByLabel("Strips to rehearse with").fill(strips.slice(0, 2).join("\n"));
+    await dialog.getByRole("button", { name: "Open with these strips" }).click();
+    await expect(dialog.getByTestId("rehearsal-result")).toContainText("Opened in", { timeout: 30000 });
+    const snap = await capturePrint(page, "dialog");
+    expect(snap.text).toContain("and the original key file, or 2 of the 3 recovery strips");
+    expect(snap.rehearsal).toContain("with the strips alone");
+  });
+
+  test("combined recovery rehearses with the saved key file and reprints the original rule", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { dialog, key } = await encryptWithShares(page, 3, 4, {
+      combined: true, keyFile: true, previousTotal: 5,
+    });
+    const strips = await dialog.getByText(/^KMSHARE2:/).allTextContents();
+    await dialog.getByText("Rehearse now").click();
+    await dialog.getByLabel("Strips to rehearse with").fill(strips.slice(0, 3).join("\n"));
+    await dialog.getByLabel("Password to rehearse with").fill(STRONG_PASSWORD);
+    const rehearse = dialog.getByRole("button", { name: "Open with these strips" });
+    await rehearse.click();
+    await expect(dialog.getByTestId("rehearsal-result")).toContainText("Select the original key file");
+    const picker = dialog.locator("#rehearsal-file");
+    await picker.setInputFiles({ ...key, buffer: Buffer.alloc(32, 43) });
+    await rehearse.click();
+    await expect(dialog.getByTestId("rehearsal-result")).toContainText("Check that you selected the original key file");
+    await picker.setInputFiles(key);
+    await rehearse.click();
+    await expect(dialog.getByTestId("rehearsal-result")).toContainText("Opened in", { timeout: 30000 });
+    await dialog.getByRole("button", { name: "I have saved these shares" }).click();
+    await visible(page.locator("#shares-need-password")).click();
+    const snap = await capturePrint(page);
+    expect(snap.strips).toBe(0);
+    expect(snap.text).toContain("3 of the 4 recovery strips");
+    expect(snap.text).toContain("--key-file");
+    expect(snap.rehearsal).toContain("with the strips, password and original key file");
+    expect(snap.rehearsal).toContain("with strips 1, 2 and 3");
   });
 
   test("the byte map under the symbols draws one segment per slot the container holds", async ({ page }) => {
@@ -444,8 +519,11 @@ test.describe("the sheet as a procedure", () => {
     // The map grew with the container: two slots in the byte, two segments.
     expect(snap.slotSegments).toBe(trueCount);
     // And the strip says what it is to whoever finds it alone.
-    expect(snap.text).toMatch(/alone, this one reveals nothing/);
-    expect(snap.text).toContain("keym2.py decrypt --share");
+    for (const note of snap.stripNotes) {
+      expect(note).toContain("One strip alone cannot open it.");
+      expect(note).toContain("without the password");
+    }
+    expect(snap.text).toContain("--shares-from shares.txt");
     // The rehearsal line asks which strips were used, one blank per strip needed.
     expect(snap.rehearsal).toMatch(/with strips ______ and ______/);
   });

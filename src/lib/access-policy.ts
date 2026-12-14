@@ -74,6 +74,28 @@ export function accessPolicy(input: AccessPolicyInput): AccessPolicy {
   return { waysIn, sharesOpenAlone: shares !== null, passkeyRuledOut: false };
 }
 
+/** Keep a partially typed pair out of the writer and never lower the
+ * threshold to accommodate a new count. */
+export function editShares(threshold: string, count: string, previous: ShareSetting) {
+  const error = !/^[2-8]$/.test(count) || !/^[2-8]$/.test(threshold)
+    ? "Enter whole numbers from 2 to 8 for both share settings."
+    : Number(count) < Number(threshold)
+      ? "Print at least as many shares as are needed to open the backup. Change the required number separately."
+      : null;
+  return {
+    threshold, count, error,
+    committed: error ? previous : { threshold: Number(threshold), count: Number(count) },
+  };
+}
+
+/** Printed instructions and rehearsals follow the backup as written, even
+ * after its strips have been dismissed or the form settings have changed. */
+export function recoveryRequirements(ways: readonly WayIn[]) {
+  const shares = ways.find((w) => w.kind === "shares" || w.kind === "password-and-shares");
+  const keyFile = ways.some((w) => "keyFile" in w && w.keyFile);
+  return { shares, keyFile, combined: shares?.kind === "password-and-shares" };
+}
+
 /** The share set this policy issues, or null when it issues none. */
 export function sharesOf(policy: AccessPolicy): ShareSetting | null {
   for (const w of policy.waysIn) {
@@ -91,9 +113,7 @@ export function enrolsPasskey(policy: AccessPolicy): boolean {
 
 /** Whether the backup this policy describes needs a key file to open. */
 export function usesKeyFile(policy: AccessPolicy): boolean {
-  return policy.waysIn.some(
-    (w) => (w.kind === "password" || w.kind === "password-and-shares") && w.keyFile
-  );
+  return recoveryRequirements(policy.waysIn).keyFile;
 }
 
 /**

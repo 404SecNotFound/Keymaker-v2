@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { visible, useTextMode, selectCrypto, STRONG_PASSWORD, ARMOR_PREFIXES } from "./helpers";
 
 /**
@@ -187,6 +187,47 @@ test.describe("Use key file with no file chosen", () => {
 });
 
 test.describe("Generate & download new key file", () => {
+  test("a clean session restores the saved backup with the separately saved key file", async ({ page, browser }, info) => {
+    await openForm(page);
+    // Activate by keyboard so a moving Advanced panel cannot redirect a click.
+    const toggle = keyFileSwitch(page);
+    await toggle.press("Space");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    const keyPath = info.outputPath("synthetic.key");
+    const backupPath = info.outputPath("synthetic.keym");
+    const key = page.waitForEvent("download");
+    await visible(page.getByRole("button", { name: /Generate & download new key file/ })).click();
+    await (await key).saveAs(keyPath);
+    await sealAndRead(page);
+    const backup = page.waitForEvent("download");
+    await visible(page.getByRole("button", { name: /Download \.keym/ })).click();
+    await (await backup).saveAs(backupPath);
+    const url = page.url();
+    await page.goto("about:blank");
+
+    const clean = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    try {
+      const restore = await clean.newPage();
+      await restore.goto(url);
+      await restore.getByRole("tab", { name: "Decrypt", exact: true }).click();
+      await restore.locator("#decrypt-file").setInputFiles(backupPath);
+      const next = restore.getByRole("button", { name: "Next", exact: true });
+      await next.click();
+      await expect(restore.getByRole("switch", { name: /Verify only/ })).not.toBeChecked();
+      await restore.getByPlaceholder("Enter decryption password").fill(STRONG_PASSWORD);
+      await keyFileSwitch(restore).click();
+      await restore.locator("#decrypt-keyfile").setInputFiles(keyPath);
+      await next.click();
+      const output = restore.waitForEvent("download");
+      await restore.getByRole("button", { name: "Decrypt File", exact: true }).click();
+      const recovered = await readFile((await (await output).path())!);
+      const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+      expect(digest(recovered)).toBe(digest(SECRET));
+    } finally {
+      await clean.close();
+    }
+  });
+
   test("selects the file it downloaded, and the backup then needs it", async ({ page }) => {
     await openForm(page);
     await switchKeyFileOn(page);

@@ -371,8 +371,7 @@ export function EncryptorTool() {
           parts={paperVault.parts}
           tooLarge={paperVault.tooLarge}
           shares={paperVault.shares}
-          threshold={paperVault.threshold}
-          sharesNeedPassword={paperVault.sharesNeedPassword}
+          waysIn={paperVault.waysIn}
           setCodes={paperVault.setCodes}
           stripBackupPart={paperVault.stripBackupPart}
           printedOn={paperVault.printedOn}

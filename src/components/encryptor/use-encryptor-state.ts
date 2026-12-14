@@ -30,7 +30,7 @@ import type { CommandBarItem } from "@/components/command-bar";
 import { emptySeedWords, seedWordsFromText } from "@/components/seed-grid";
 import { seedSealBlocked, seedSealState, type SeedChecksum } from "@/lib/seed-seal-gate";
 import { armorKeym2, KEYM2_HEADER_PEEK_BYTES, type WriteStage } from "@/lib/keym-v2";
-import { accessPolicy, describeWayIn, enrolsPasskey, shamirRequestOf, type AccessPolicy } from "@/lib/access-policy";
+import { accessPolicy, editShares, recoveryRequirements, describeWayIn, enrolsPasskey, shamirRequestOf, type AccessPolicy } from "@/lib/access-policy";
 import {
   describeAccessRule,
   initialWorkflow,
@@ -217,6 +217,7 @@ export function useEncryptorState() {
    * it; its length is the phrase length, a layout choice that stays.
    */
   const [seedMode, setSeedMode] = useState(false);
+  const [seedOverflow, setSeedOverflow] = useState<string | null>(null);
   const [seedWords, setSeedWords] = useState<string[]>(() => emptySeedWords(12));
   /**
    * What the textarea held when Seed phrase mode was entered, and what entry
@@ -338,6 +339,20 @@ export function useEncryptorState() {
   const [deviceFit, setDeviceFit] = useState<DeviceFit | null>(null);
   const [calibrating, setCalibrating] = useState(false);
   const [calibrationNote, setCalibrationNote] = useState<string | null>(null);
+  const [suggestedMemory, setSuggestedMemory] = useState<number | null>(null);
+  const calibrationRun = useRef(0);
+  const cancelCalibration = useCallback(() => {
+    calibrationRun.current++;
+    setCalibrating(false);
+    setSuggestedMemory(null);
+    setCalibrationNote(null);
+  }, []);
+  const finishCalibration = (accept: boolean) => {
+    if (suggestedMemory === null) return;
+    cancelCalibration();
+    if (accept) setArgonMemoryMiB(suggestedMemory);
+    setCalibrationNote(`Memory set to ${accept ? suggestedMemory : argonMemoryMiB} MiB.`);
+  };
 
   /**
    * One second, and it is a judgement rather than a measurement.
@@ -350,6 +365,8 @@ export function useEncryptorState() {
   const CALIBRATION_BUDGET_MS = 1000;
 
   const runCalibration = useCallback(async () => {
+    const run = ++calibrationRun.current;
+    setSuggestedMemory(null);
     setCalibrating(true);
     setCalibrationNote(null);
     try {
@@ -358,6 +375,7 @@ export function useEncryptorState() {
         argonTimeCost,
         argonParallelism
       );
+      if (calibrationRun.current !== run) return;
       if (!result) {
         setDeviceFit(null);
         setCalibrationNote(
@@ -365,21 +383,31 @@ export function useEncryptorState() {
         );
         return;
       }
-      setDeviceFit(result.fit);
-      // Only the memory slider moves. Time cost and parallelism are what the
-      // user asked to solve *for*, and quietly overwriting a deliberate choice
-      // is worse than a slightly-off answer.
-      if (result.params.kdf === KdfId.ARGON2ID) {
-        setArgonMemoryMiB(result.params.params.memoryKiB / 1024);
+      if (result.limitedBy === "unusable-measurement" || result.params.kdf !== KdfId.ARGON2ID) {
+        setDeviceFit(null);
+        setCalibrationNote("Measurement was inconsistent. Your settings are unchanged.");
+        return;
       }
+      setDeviceFit(result.fit);
+      const proposed = result.params.params.memoryKiB / 1024;
+      if (proposed < argonMemoryMiB) {
+        setSuggestedMemory(proposed);
+        setCalibrationNote(
+          `Memory is still ${argonMemoryMiB} MiB. This measurement suggests ${proposed} MiB. ` +
+          "Lower memory makes password guesses less costly. Try measuring again when this device is idle."
+        );
+        return;
+      }
+      setArgonMemoryMiB(proposed);
       setCalibrationNote(describeCalibration(result, CALIBRATION_BUDGET_MS));
     } catch {
+      if (calibrationRun.current !== run) return;
       setDeviceFit(null);
       setCalibrationNote("Calibration did not finish. Your current settings are unchanged.");
     } finally {
-      setCalibrating(false);
+      if (calibrationRun.current === run) setCalibrating(false);
     }
-  }, [argonTimeCost, argonParallelism]);
+  }, [argonTimeCost, argonParallelism, argonMemoryMiB]);
   const [cipherChoice, setCipherChoice] = useState<CipherId>(CipherId.AES_256_GCM);
   const [obscureFilename, setObscureFilename] = useState(false);
   // Post-decrypt info line: which container format/params were detected.
@@ -703,8 +731,15 @@ export function useEncryptorState() {
   // slot too, which is how the never-travels-alone rule is satisfied here.
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [passkeySupported, setPasskeySupported] = useState(false);
-  const [shamirThreshold, setShamirThreshold] = useState(2);
-  const [shamirCount, setShamirCount] = useState(3);
+  // Keep incomplete number edits out of the policy. Only a valid pair can
+  // replace the last committed rule, and no operation can use a draft.
+  const [shareFields, setShareFields] = useState(() =>
+    editShares("2", "3", { threshold: 2, count: 3 })
+  );
+  const { threshold: shamirThreshold, count: shamirCount } = shareFields.committed;
+  const shareDraft = (threshold: string, count: string) =>
+    setShareFields((previous) => editShares(threshold, count, previous.committed));
+  const shareError = shamirEnabled && mode === "encrypt" ? shareFields.error : null;
   /**
    * §4.8. The strips open the backup only together with the password: one slot
    * that takes both, and nothing beside it. Off by default, because it makes a
@@ -803,6 +838,8 @@ export function useEncryptorState() {
    * cannot put the page back into a success state.
    */
   const [workflow, dispatchWorkflow] = useReducer(workflowReducer, initialWorkflow);
+  const savedAccess = workflow.phase === "created" ? workflow.sealed.waysIn : null;
+  const savedRule = recoveryRequirements(savedAccess ?? []);
   /**
    * Section 06e. The backup this page created, held apart from the output
    * box. `outputText` is shared with the Decrypt tab, where it holds decrypted
@@ -911,9 +948,7 @@ export function useEncryptorState() {
     /** The container needs too many symbols to be a paper backup. */
     tooLarge: boolean;
     shares?: string[];
-    threshold?: number;
-    /** §4.8: the strips open the backup only together with the password. */
-    sharesNeedPassword?: boolean;
+    waysIn: CreationSettings["waysIn"];
     /** §4.6 set codes of the container's share slots, for the owner's sheet. */
     setCodes: string[];
     /** The backup's one paper part, printed on every strip as well, when chosen. */
@@ -1459,6 +1494,7 @@ export function useEncryptorState() {
     // An open scanner holds every strip it has read so far.
     setCameraOpen(false);
 
+    cancelCalibration();
     // Credentials and key material.
     setPassword('');
     setGenerated(null);
@@ -1472,6 +1508,7 @@ export function useEncryptorState() {
     setTextSecret('');
     // The grid's cells are the same secret in another shape. The count is a
     // layout choice and stays.
+    setSeedOverflow(null);
     setSeedWords((w) => w.map(() => ""));
     setSeedChecksum(null);
     setSeedConfirmedPhrase(null);
@@ -1558,7 +1595,7 @@ export function useEncryptorState() {
     // transcription produces none of those. Wiping on a five-minute idle is
     // therefore aimed precisely at the user who is doing the right thing.
     if (!opts?.sparingIssuedShares) setIssuedShares(null);
-  }, [setPending]);
+  }, [setPending, cancelCalibration]);
 
   /**
    * Clear the secrets *and* return the form to its defaults.
@@ -1879,6 +1916,7 @@ export function useEncryptorState() {
       // invented. Leaving seed mode needs nothing: the cells wrote the joined
       // words back on every change.
       const seed = target === 'seed';
+      setSeedOverflow(null);
       setSeedMode(seed);
       // Entering or leaving the grid asks for a checksum confirmation again.
       setSeedConfirmedPhrase(null);
@@ -2165,6 +2203,7 @@ export function useEncryptorState() {
    * to know which editor was used.
    */
   const handleSeedWordsChange = useCallback((words: string[]) => {
+    setSeedOverflow(null);
     setSeedWords(words);
     // A confirmation is for the words it was given on. Any edit, even one
     // that puts the same words back, asks for it again.
@@ -2211,6 +2250,7 @@ export function useEncryptorState() {
         // resetState has just queued the file default; these land after it.
         setInputType("text");
         setSeedMode(true);
+        setSeedOverflow(null);
         setSeedWords(emptySeedWords(12));
       } else if (!handleInputTypeChange("seed")) {
         // The text could not be read into the grid, so the door did not open:
@@ -2595,6 +2635,7 @@ export function useEncryptorState() {
     // produces exactly the state corruption the sequence guard below exists to
     // prevent — so refuse at the door as well.
     if (isLoading || gateWaitRef.current) return;
+    if (shareError || (mode === "encrypt" && seedMode && seedOverflow)) return;
 
     // Claim this operation's sequence number.
     //
@@ -3798,7 +3839,7 @@ export function useEncryptorState() {
     // the render before the user touched any of them, so the share path took
     // the no-credential exit while every control leading to it looked live —
     // a click that did nothing at all, with no error to explain it.
-  }, [checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
+  }, [shareError, seedMode, seedOverflow, checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
   // After the commit in which `processData` changed: a press waiting on the
   // worker reads this to learn that what it was acting on has changed.
   useEffect(() => {
@@ -4038,13 +4079,13 @@ export function useEncryptorState() {
     mode === 'encrypt' &&
     inputType === 'text' &&
     seedMode &&
-    seedSealBlocked(seedSeal);
+    (seedOverflow !== null || seedSealBlocked(seedSeal));
 
   const isProcessButtonDisabled = () => {
     if (isLoading || !isCryptoAvailable) return true;
     const hasInput = inputType === 'file' ? !!file : !!textSecret;
     if (seedIncomplete) return true;
-    if (blockedByMissingKeyFile) return true;
+    if (blockedByMissingKeyFile || shareError) return true;
     // §4.6. An heir holds shares and no password, so shares are a credential
     // in their own right — requiring a password here would leave the one flow
     // this feature exists for permanently unreachable.
@@ -4189,7 +4230,7 @@ export function useEncryptorState() {
    * strings; this is the one from paper.
    */
   const printPaperVault = useCallback(async () => {
-    if (!createdArmor.startsWith("keym2:")) return;
+    if (!savedAccess || !createdArmor.startsWith("keym2:")) return;
     // Section 06: both awaits below are time in which a wipe, a lock or a new
     // job can clear this backup. The print must not go ahead after that.
     const seq = opSeqRef.current;
@@ -4199,6 +4240,7 @@ export function useEncryptorState() {
     if (opSeqRef.current !== seq) return;
     dispatchWorkflow({ type: "export-started", how: "print", at: new Date().toISOString() });
     setPaperVault({
+      waysIn: savedAccess,
       container,
       parts,
       tooLarge,
@@ -4206,7 +4248,7 @@ export function useEncryptorState() {
       printedOn: new Date().toISOString().slice(0, 10),
       rehearsal: rehearsalStamp,
     });
-  }, [createdArmor, rehearsalStamp]);
+  }, [createdArmor, rehearsalStamp, savedAccess]);
 
   const downloadContainer = useCallback(async () => {
     if (!createdArmor.startsWith("keym2:")) return;
@@ -4304,15 +4346,18 @@ export function useEncryptorState() {
   const steps = useMemo(() => workflowSteps({
     workflow,
     hasContent: (inputType === 'file' ? !!file : !!textSecret) && !seedIncomplete,
-    credentialReady: !!password && passwordMeetsPolicy,
+    credentialReady: !!password && passwordMeetsPolicy && !shareError,
     changed: backupDiffers,
     keptOnScreen: receipt ? receipt.onScreen : null,
     exports: exportsStarted,
     printout: printoutCoverage,
     hasShares: !!receipt?.shares,
     rehearsed: rehearsal.kind === "ok",
-  }), [workflow, inputType, file, textSecret, seedIncomplete, password, passwordMeetsPolicy,
+  }), [workflow, inputType, file, textSecret, seedIncomplete, password, passwordMeetsPolicy, shareError,
     backupDiffers, receipt, exportsStarted, printoutCoverage, rehearsal]);
+  const recoveryStep = steps.find((step) => step.id === "recovery");
+  const passkeyNotice = verifyResult?.method === "passkey" && verifyResult.copyMatch === "same"
+    && recoveryStep?.state !== "done" ? recoveryStep?.detail : undefined;
   const accessRule = useMemo(() => describeAccessRule(policy.waysIn.map(describeWayIn)), [policy]);
 
   // Guided mode follows the backup: sealing moves on to saving, and a form
@@ -4373,13 +4418,14 @@ export function useEncryptorState() {
 
   /**
    * The rehearsal itself. Identical to the heir's unlock — the worker, the
-   * shares, no password — and different from every other decrypt in what
+   * shares and any additional factors — and different from other decrypts in what
    * happens next: nothing. The worker keeps the plaintext and sends back its
    * length, which is the only thing that survives (roadmap 9.2). A result that
    * lands after a wipe or a lock has moved the operation counter is discarded,
    * like any other.
    */
-  const runRehearsal = useCallback(async () => {
+  const rehearsalNeedsKey = savedRule.combined && savedRule.keyFile;
+  const runRehearsal = useCallback(async (selected?: File) => {
     if (!issuedShares || !createdArmor.startsWith("keym2:")) return;
     const strips = parseShareLines(rehearsalInput);
     if (strips.length < issuedShares.threshold) return;
@@ -4387,8 +4433,18 @@ export function useEncryptorState() {
     const isStale = () => opSeqRef.current !== seq;
     setRehearsal({ kind: "running" });
     const started = performance.now();
+    let rehearsalKey: ArrayBuffer | null = null;
     try {
+      if (rehearsalNeedsKey) {
+        if (!selected || !selected.size || selected.size > MAX_PLAINTEXT_SIZE) {
+          setRehearsal({ kind: "failed", message: "Select the original key file to rehearse this backup." });
+          return;
+        }
+        validateAndSanitizeFile(selected);
+        rehearsalKey = await selected.arrayBuffer();
+      }
       const { dearmorKeym2 } = await loadKeym2();
+      if (isStale()) return;
       // A copy: the worker takes ownership of the buffer it is handed.
       const container = dearmorKeym2(createdArmor).slice();
       // §4.8. Strips that need the password are rehearsed with it, the way an
@@ -4401,7 +4457,7 @@ export function useEncryptorState() {
       const result = await verifyViaWorker(
         container.buffer as ArrayBuffer,
         issuedShares.withPassword ? rehearsalPassword : "",
-        null,
+        rehearsalKey,
         strips
       );
       if (isStale()) return;
@@ -4431,10 +4487,12 @@ export function useEncryptorState() {
           issuedShares.threshold,
           issuedShares.shares.length,
           issuedShares.withPassword
-        ),
+        ) + (rehearsalNeedsKey ? " Check that you selected the original key file." : ""),
       });
+    } finally {
+      secureErase(rehearsalKey);
     }
-  }, [issuedShares, createdArmor, rehearsalInput, rehearsalPassword]);
+  }, [issuedShares, createdArmor, rehearsalInput, rehearsalPassword, rehearsalNeedsKey]);
 
   /**
    * What the command bar offers, and when.
@@ -4701,12 +4759,10 @@ export function useEncryptorState() {
       setInputType("text");
       setTextSecret(armored);
     }
-    // The passkey control is hidden while shares are in use, so a passkey
-    // choice made earlier on the Decrypt tab would stay set with nothing on
-    // screen to show or undo it, and Verify would be enabled with no strips
-    // and no password.
-    if (withShares) setUsePasskey(false);
+    // A recovery test must not reuse an earlier passkey choice.
+    setUsePasskey(false);
     setUseShares(withShares);
+    if (savedRule.keyFile && (!withShares || savedRule.combined)) setUseKeyFile(true);
     setVerifyOnly(true);
   };
 
@@ -4720,7 +4776,7 @@ export function useEncryptorState() {
     inputType, setInputType,
     seedMode, setSeedMode,
     seedWords, setSeedWords,
-    seedChecksum, seedSeal, confirmSeedPhrase,
+    seedChecksum, seedSeal, confirmSeedPhrase, seedOverflow, setSeedOverflow,
     bip39, setBip39,
     file, setFile,
     qrScanBusy, setQrScanBusy,
@@ -4744,7 +4800,7 @@ export function useEncryptorState() {
     argonParallelism, setArgonParallelism,
     deviceFit, setDeviceFit,
     calibrating, setCalibrating,
-    calibrationNote, setCalibrationNote,
+    calibrationNote, suggestedMemory, finishCalibration, cancelCalibration,
     runCalibration,
     cipherChoice, setCipherChoice,
     obscureFilename, setObscureFilename,
@@ -4785,14 +4841,13 @@ export function useEncryptorState() {
     shamirEnabled, setShamirEnabled,
     passkeyEnabled, setPasskeyEnabled,
     passkeySupported,
-    shamirThreshold, setShamirThreshold,
-    shamirCount, setShamirCount,
+    shamirThreshold, shamirCount, shareFields, shareDraft, shareError,
     sharesNeedPassword, setSharesNeedPassword,
     issuedShares, setIssuedShares,
     stripsCarryBackup, setStripsCarryBackup,
     backupFitsOnStrip,
     rehearsalOpen, setRehearsalOpen,
-    workflow, backupDiffers, exportsStarted, accessRule, steps, verifyDiffers,
+    workflow, savedAccess, savedRule, passkeyNotice, backupDiffers, exportsStarted, accessRule, steps, verifyDiffers,
     operationToken, isCurrentOperation, recordExport,
     rehearsalInput, setRehearsalInput,
     rehearsalPassword, setRehearsalPassword,

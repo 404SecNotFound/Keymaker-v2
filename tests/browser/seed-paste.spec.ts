@@ -924,6 +924,8 @@ test.describe("numbering that is not one run of numbers places nothing", () => {
       twoColumns(TWELVE).split("\n").slice(1).join("\n"),
       /run from 2 to 12, with gaps/,
     ],
+    ["more than 24 plain words", [...TWENTY_FOUR, "zzfixture"].join(" "), /25 words, and a seed phrase has at most 24/],
+    ["24 plain words from box three", TWENTY_FOUR.join(" "), /Only 22 of 24 words fit from box 3/],
     ["more than 24 numbered words", TWENTY_FIVE, /25 numbered words, and a seed phrase has at most 24/],
   ];
 

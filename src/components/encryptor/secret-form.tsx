@@ -87,26 +87,26 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
   const nextRef = useRef<HTMLButtonElement>(null);
   const savedCopyForm = state.checkingSavedFile && state.guideScreen === "content" && !!state.file;
   const {
-    inputType, seedMode, seedWords, seedChecksum, seedSeal, confirmSeedPhrase, bip39, file, setFile, qrScanBusy,
+    inputType, seedMode, seedWords, seedChecksum, seedSeal, confirmSeedPhrase, seedOverflow, setSeedOverflow, bip39, file, setFile, qrScanBusy,
     qrInputRef, shareQrInputRef, textSecret, outputText, password,
     guided, guideScreen,
     generated, generatedSeen, showPassword, setShowPassword, showTextSecret, setShowTextSecret,
     isAdvancedOpen, setIsAdvancedOpen,
     kdfChoice, setKdfChoice, argon2Available, argonTimeCost, setArgonTimeCost,
     argonMemoryMiB, setArgonMemoryMiB, argonParallelism, setArgonParallelism,
-    deviceFit, calibrating, calibrationNote, runCalibration,
+    deviceFit, calibrating, calibrationNote, runCalibration, suggestedMemory, finishCalibration, cancelCalibration,
     cipherChoice, setCipherChoice, obscureFilename, setObscureFilename,
     decryptInfo, slotTableWarning, showDecryptedText, setShowDecryptedText,
     hideSize, setHideSize, resealOffer, startReseal, resealNotice,
     useKeyFile, keyFile, setKeyFile, isLoading, unlockCostNotice,
     isCryptoAvailable, isQrModalOpen, setIsQrModalOpen, verifyOnly, setVerifyOnly,
-    verifyResult, inheritanceOpen, setInheritanceOpen, accessPolicy,
+    verifyResult, passkeyNotice, inheritanceOpen, setInheritanceOpen, accessPolicy,
     isDecryptedQrModalOpen, setIsDecryptedQrModalOpen,
     isDecryptedQrRevealed, setIsDecryptedQrRevealed, decryptedQrStatus,
     textInputRejected, textSecretSeedStatus, outputTextForQr,
     passwordMeetsPolicy, shamirEnabled, setShamirEnabled, passkeyEnabled,
-    setPasskeyEnabled, passkeySupported, shamirThreshold, setShamirThreshold,
-    shamirCount, setShamirCount, sharesNeedPassword, setSharesNeedPassword,
+    setPasskeyEnabled, passkeySupported, shamirThreshold, shamirCount,
+    shareFields, shareDraft, shareError, sharesNeedPassword, setSharesNeedPassword,
     rehearsalOpen, cameraAvailable, setCameraOpen, receipt,
     useShares, setUseShares, usePasskey, setUsePasskey, shareInput, setShareInput,
     shareInputRejected, shareLines, handleShareInputChange, revealingPassword,
@@ -124,6 +124,11 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
     pendingSave, savedDecrypt, savePendingFile, discardPendingSave,
     processError,
   } = state;
+  const shareWarning = shareError && (
+    <p id="share-error" role="alert" className="text-sm text-destructive">
+      {!isAdvancedOpen && "Advanced → Recovery shares. "}{shareError}
+    </p>
+  );
   const verifyWarning = slotTableWarning || (verifyResult?.checked.inputType === "file" && verifyResult.copyMatch === "different");
   const VerifyIcon = verifyWarning ? TriangleAlert : ShieldCheck;
   const failure = processError && processError.mode === mode ? processError.message : null;
@@ -323,6 +328,8 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             checksum={seedChecksum}
             seal={seedSeal}
             onConfirmChange={confirmSeedPhrase}
+            overflow={seedOverflow}
+            onOverflow={setSeedOverflow}
           />
         ) : (
           <div className="space-y-2">
@@ -948,7 +955,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                       <div className="km-kdf-choices">
                         <button
                           type="button"
-                          onClick={() => setKdfChoice("pbkdf2")}
+                          onClick={() => { cancelCalibration(); setKdfChoice("pbkdf2"); }}
                           aria-pressed={kdfChoice === "pbkdf2"}
                           className={cn(
                             "km-choice rounded-lg border p-3 text-left transition-colors",
@@ -1022,7 +1029,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                                 max={max}
                                 step={step}
                                 value={value}
-                                onChange={(e) => set(Number(e.target.value))}
+                                onChange={(e) => { cancelCalibration(); set(Number(e.target.value)); }}
                                 aria-label={`Argon2id ${label.toLowerCase()}`}
                                 // 16px tall by default, a hard strip to grab
                                 // with a finger. 24px everywhere (WCAG 2.5.8's
@@ -1062,6 +1069,17 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                             >
                               {calibrationNote ?? ""}
                             </p>
+                            {suggestedMemory !== null && (
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" size="sm" onClick={() => finishCalibration(false)}>
+                                  Keep {argonMemoryMiB} MiB
+                                </Button>
+                                <Button type="button" variant="outline" size="sm" disabled={isLoading}
+                                  data-testid="apply-memory-reduction" onClick={() => finishCalibration(true)}>
+                                  Reduce to {suggestedMemory} MiB
+                                </Button>
+                              </div>
+                            )}
                           </div>
                         </div>
                       )}
@@ -1237,10 +1255,9 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                                   need the password too" instead of contradicting it. */}
                               {accessPolicy.waysIn.some((w) => w.kind === "password-and-shares") ? (
                                 <p>
-                                  Splits a way in across several printed codes. As set below, they
-                                  open this container only together with the password, so it takes
-                                  the password and any {shamirThreshold} of the {shamirCount}. Fewer
-                                  than {shamirThreshold} reveal nothing at all.
+                                  Any {shamirThreshold} of the {shamirCount} printed codes open this
+                                  backup only together with the password{useKeyFile && " and the key file"}.
+                                  Fewer than {shamirThreshold} codes cannot open it.
                                 </p>
                               ) : (
                                 <p>
@@ -1271,11 +1288,8 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                                 <button
                                   key={`${k}-of-${n}`}
                                   type="button"
-                                  aria-pressed={shamirThreshold === k && shamirCount === n}
-                                  onClick={() => {
-                                    setShamirCount(n);
-                                    setShamirThreshold(k);
-                                  }}
+                                  aria-pressed={!shareError && shamirThreshold === k && shamirCount === n}
+                                  onClick={() => shareDraft(String(k), String(n))}
                                   className="km-input-choice km-choice"
                                 >
                                   {k} of {n}
@@ -1291,15 +1305,12 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                                   id="shamir-threshold"
                                   type="number"
                                   min={2}
-                                  max={shamirCount}
-                                  value={shamirThreshold}
-                                  onChange={(e) => {
-                                    // Clamped here rather than trusting min/max, which are a
-                                    // UI affordance: typing 9 into a number field sets 9.
-                                    const n = Math.round(Number(e.target.value));
-                                    if (!Number.isFinite(n)) return;
-                                    setShamirThreshold(Math.min(Math.max(n, 2), shamirCount));
-                                  }}
+                                  max={8}
+                                  inputMode="numeric"
+                                  value={shareFields.threshold}
+                                  aria-invalid={!!shareError}
+                                  aria-describedby={shareError ? "share-error" : undefined}
+                                  onChange={(e) => shareDraft(e.target.value, shareFields.count)}
                                   className="h-10 rounded-lg border-input bg-inset"
                                 />
                               </div>
@@ -1312,21 +1323,16 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                                   type="number"
                                   min={2}
                                   max={8}
-                                  value={shamirCount}
-                                  onChange={(e) => {
-                                    const n = Math.round(Number(e.target.value));
-                                    if (!Number.isFinite(n)) return;
-                                    const next = Math.min(Math.max(n, 2), 8);
-                                    setShamirCount(next);
-                                    // The threshold cannot exceed the count, and silently
-                                    // producing a set nobody can ever reach would be the
-                                    // worst possible outcome for a backup feature.
-                                    setShamirThreshold((t) => Math.min(t, next));
-                                  }}
+                                  inputMode="numeric"
+                                  value={shareFields.count}
+                                  aria-invalid={!!shareError}
+                                  aria-describedby={shareError ? "share-error" : undefined}
+                                  onChange={(e) => shareDraft(shareFields.threshold, e.target.value)}
                                   className="h-10 rounded-lg border-input bg-inset"
                                 />
                               </div>
                             </div>
+                            {isAdvancedOpen && shareWarning}
                             {/*
                               Roadmap, "Honest framing to preserve": any k shares
                               open the container without the password, so each
@@ -1355,7 +1361,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                               </div>
                               {sharesNeedPassword ? (
                                 <p className="text-[0.75rem] leading-snug text-muted-foreground" data-testid="shares-need-password-cost">
-                                  Then neither opens it alone: it takes the password and{" "}
+                                  Then neither opens it alone. It takes the password{useKeyFile && ", the key file"} and{" "}
                                   {shamirThreshold} strips together. A forgotten password, or fewer than{" "}
                                   {shamirThreshold} strips, loses the backup for good, and nothing else can
                                   stand in for either. Versions of Keymaker and keym2.py from before this
@@ -1366,7 +1372,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                             {sharesNeedPassword ? (
                               <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
                                 Keep the password and the strips in different hands. Anyone holding
-                                the password and {shamirThreshold} strips opens this container.
+                                the password{useKeyFile && ", the key file"} and {shamirThreshold} strips opens this container.
                               </p>
                             ) : (
                               <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
@@ -1441,10 +1447,11 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               : verifyResult.method === "shares"
                 ? "these recovery shares"
                 : verifyResult.method === "passphrase-and-shares"
-                  ? "this password and these recovery shares"
+                  ? verifyResult.checked.keyFile ? "this password, key file and recovery shares" : "this password and these recovery shares"
                   : verifyResult.checked.keyFile ? "this password and key file" : "this password"}
           </p>
           <p className="mt-1 text-[0.75rem] leading-snug text-foreground">
+            {passkeyNotice && <span className="block">{passkeyNotice}</span>}
             {atDetail(verifyResult.detail, formatDetail)} · {formatBytes(verifyResult.bytes)} of contents,
             authenticated and discarded without being shown.
           </p>
@@ -2037,6 +2044,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
         aria-describedby={[
           mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : null,
           blockedByMissingKeyFile ? "keyfile-missing" : null,
+          shareError ? "share-error" : null,
           failure ? `${mode}-process-error` : null,
         ].filter(Boolean).join(" ") || undefined}
         data-guide={savedCopyForm ? "content" : "review"}
@@ -2113,6 +2121,8 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           {' '}{PASSWORD_POLICY_HINT}
         </p>
       )}
+
+      {!isAdvancedOpen && shareWarning}
 
       {blockedByMissingKeyFile && (
         <p

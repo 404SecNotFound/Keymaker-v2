@@ -349,19 +349,12 @@ test.describe("an operation that loses the UI falls silent", () => {
     const inFlight = startOperation(page, /^Encrypt Text$/i);
     await confirmInFlight(page);
 
-    // The precondition `confirmRaceOpened` used to check by comparing timings
-    // is now a fact instead: the stub means the request cannot have completed,
-    // ever. What can still go wrong is the stub itself not taking — this is
-    // what proves it did, rather than the app having quietly taken a
-    // different path.
-    const asks = await page.evaluate(
-      () => (window as unknown as { __encryptAsks: number }).__encryptAsks
-    );
-    expect(
-      asks,
-      "the encrypt request never reached the worker boundary — either the stub did not take, " +
-        "or the app took a path that does not use the worker, and a real derivation is racing " +
-        "the tab switch below exactly as it used to"
+    // The spinner can render before the worker is ready. Wait for the
+    // intercepted request itself before switching tabs. The stub keeps it
+    // pending until cancellation and a missing or duplicate request fails.
+    await expect.poll(
+      () => page.evaluate(() => (window as unknown as { __encryptAsks: number }).__encryptAsks),
+      { timeout: 20_000, message: "Expected exactly one pending encryption request at the worker boundary" }
     ).toBe(1);
 
     await visible(page.getByRole("tab", { name: "Decrypt" })).click();

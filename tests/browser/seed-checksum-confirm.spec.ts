@@ -48,6 +48,33 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
+test("an overflowing paste preserves the cells and blocks sealing until a correction", async ({ page }) => {
+  await enterSeedMode(page);
+  await fillGrid(page, VALID_12);
+  await expect(encryptButton(page)).toBeEnabled();
+  // Firefox does not reliably preserve clipboardData passed to the
+  // ClipboardEvent constructor. Provide the clipboard read directly and
+  // check that the handler took over. seed-paste.spec.ts uses native paste.
+  const paste = async (value: string) => {
+    const prevented = await cell(page, 1).evaluate((el, text) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { getData: (type: string) => type === "text" || type === "text/plain" ? text : "" },
+      });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, value);
+    expect(prevented).toBe(true);
+  };
+  await paste(Array(25).fill("zzfixture").join(" "));
+  await expect(status(page)).toContainText("24");
+  await expect(cell(page, 1)).toHaveValue("legal");
+  await expect(cell(page, 12)).toHaveValue("yellow");
+  await expect(encryptButton(page)).toBeDisabled();
+  await paste(VALID_12);
+  await expect(encryptButton(page)).toBeEnabled();
+});
+
 test("a matching checksum asks for nothing: no confirmation, the button is live", async ({ page }) => {
   await enterSeedMode(page);
   await fillGrid(page, VALID_12);

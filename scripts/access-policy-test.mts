@@ -25,6 +25,8 @@
  */
 import {
   accessPolicy,
+  editShares,
+  recoveryRequirements,
   describeWayIn,
   enrolsPasskey,
   shamirRequestOf,
@@ -84,6 +86,16 @@ const buf = (u: Uint8Array) => u.slice().buffer as ArrayBuffer;
 // 1. The policy on its own: slot list and receipt wording.
 // ---------------------------------------------------------------------------
 const TWO_OF_THREE = { threshold: 2, count: 3 };
+for (let threshold = 2; threshold <= 8; threshold++) {
+  const original = { threshold, count: 8 };
+  for (const field of ["", "0", "1", "9", "2.5", "-1", "3e0", "2", "3", "4", "5", "6", "7", "8"]) {
+    const draft = editShares(String(threshold), field, original);
+    const allowed = field.length === 1 && Number(field) >= threshold && Number(field) <= 8;
+    check(`count "${field}" preserves ${threshold} required holders`,
+      draft.committed.threshold === threshold && (draft.error === null) === allowed &&
+      draft.committed.count === (allowed ? Number(field) : original.count));
+  }
+}
 const cases: { input: AccessPolicyInput; kinds: string[]; words: string[] }[] = [
   { input: { keyFile: false, shares: null, sharesNeedPassword: false, passkey: false }, kinds: ["password"], words: ["Passphrase"] },
   { input: { keyFile: true, shares: null, sharesNeedPassword: false, passkey: false }, kinds: ["password"], words: ["Passphrase + key file"] },
@@ -94,12 +106,17 @@ const cases: { input: AccessPolicyInput; kinds: string[]; words: string[] }[] = 
   { input: { keyFile: true, shares: TWO_OF_THREE, sharesNeedPassword: true, passkey: false }, kinds: ["password-and-shares"], words: ["Passphrase + key file and 2-of-3 recovery shares, both needed"] },
   { input: { keyFile: false, shares: null, sharesNeedPassword: false, passkey: true }, kinds: ["password", "passkey"], words: ["Passphrase", "passkey"] },
   { input: { keyFile: false, shares: TWO_OF_THREE, sharesNeedPassword: false, passkey: true }, kinds: ["password", "shares", "passkey"], words: ["Passphrase", "2-of-3 recovery shares", "passkey"] },
+  { input: { keyFile: true, shares: TWO_OF_THREE, sharesNeedPassword: false, passkey: true }, kinds: ["password", "shares", "passkey"], words: ["Passphrase + key file", "2-of-3 recovery shares", "passkey"] },
   // §4.8 rules the passkey out, even with the switch still on.
   { input: { keyFile: false, shares: TWO_OF_THREE, sharesNeedPassword: true, passkey: true }, kinds: ["password-and-shares"], words: ["Passphrase and 2-of-3 recovery shares, both needed"] },
 ];
 for (const c of cases) {
   const p = accessPolicy(c.input);
   const label = JSON.stringify(c.input);
+  const saved = recoveryRequirements(p.waysIn);
+  check(`recovery factors ${label}`, saved.keyFile === c.input.keyFile &&
+    saved.combined === c.kinds.includes("password-and-shares") &&
+    saved.shares?.threshold === c.input.shares?.threshold && saved.shares?.count === c.input.shares?.count);
   check(`policy slots ${label}`, JSON.stringify(p.waysIn.map((w) => w.kind)) === JSON.stringify(c.kinds), p.waysIn.map((w) => w.kind).join(","));
   check(`policy wording ${label}`, JSON.stringify(p.waysIn.map(describeWayIn)) === JSON.stringify(c.words), p.waysIn.map(describeWayIn).join(" | "));
 }

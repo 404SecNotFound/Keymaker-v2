@@ -5,6 +5,7 @@
  * issued, with the print/rehearse actions that follow from it. Moved
  * verbatim out of `encryptor-tool.tsx`'s `issuedShares` Dialog.
  */
+import { useRef } from "react";
 import {
   ShieldAlert,
   Copy,
@@ -36,7 +37,7 @@ import { useEncryptorContext } from "./context";
 
 export function SharesDialog() {
   const {
-    issuedShares, setIssuedShares, setRehearsalOpen, setRehearsalInput,
+    savedAccess, savedRule, issuedShares, setIssuedShares, setRehearsalOpen, setRehearsalInput,
     setRehearsalPassword, setRehearsalInputRejected, lockSecondsLeft,
     keepOpen, backupFitsOnStrip, stripsCarryBackup, setStripsCarryBackup,
     handleCopy, createdArmor, toast, setPaperVault, rehearsalStamp,
@@ -44,6 +45,8 @@ export function SharesDialog() {
     rehearsalInputRejected, rehearsalPassword, rehearsal, rehearsalLines,
     runRehearsal, operationToken, isCurrentOperation, recordExport,
   } = useEncryptorContext();
+  const rehearsalFile = useRef<HTMLInputElement>(null);
+  const needsKeyFile = savedRule.combined && savedRule.keyFile;
 
   return (
       <Dialog
@@ -90,7 +93,7 @@ export function SharesDialog() {
               {issuedShares?.withPassword ? (
                 <>
                   Any {issuedShares?.threshold} of them open this container together with the
-                  password, and only with it.
+                  password{needsKeyFile ? " and the original key file" : ", and only with it"}.
                 </>
               ) : (
                 <>
@@ -132,10 +135,9 @@ export function SharesDialog() {
 
           {issuedShares?.withPassword ? (
             <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
-              Keep the strips apart from each other and from the password. Anyone
-              holding {issuedShares.threshold} of them, the password and a copy of the
-              backup opens it. With fewer strips, or without the password, nobody
-              does, you included.
+              Store strips separately from one another and from the password.
+              Opening this backup requires {issuedShares.threshold} strips and the password
+              {needsKeyFile ? " plus the original key file" : ""}.
             </p>
           ) : (
             <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
@@ -165,12 +167,15 @@ export function SharesDialog() {
                 </Label>
               </div>
               <p className="text-[0.75rem] leading-snug text-muted-foreground">
-                This backup is small enough to print on each strip. Then any{" "}
-                {issuedShares.threshold} strips{issuedShares.withPassword ? " and the password" : ""} open it,
-                with no sheet and no file from you. That is also the cost:{" "}
-                {issuedShares.threshold} holders who get together
-                {issuedShares.withPassword ? " and have the password" : ""} need nothing else. Leave
-                this off to keep the backup itself with you.
+                This backup is small enough to print on each strip.{" "}
+                {issuedShares.withPassword ? (
+                  <>You will need {issuedShares.threshold} strips and the password
+                    {needsKeyFile ? " plus the original key file" : ""}. No separate copy of the backup is needed.</>
+                ) : (
+                  <>Any {issuedShares.threshold} strips open it without the sheet or a file from you.{" "}
+                    {issuedShares.threshold} holders who get together need nothing else.</>
+                )}{" "}
+                Leave this off to keep the backup itself with you.
               </p>
             </div>
           ) : null}
@@ -214,7 +219,7 @@ export function SharesDialog() {
               // retry and the shares are gone.
               disabled={!createdArmor.startsWith("keym2:")}
               onClick={async () => {
-                if (!issuedShares || !createdArmor.startsWith("keym2:")) return;
+                if (!savedAccess || !issuedShares || !createdArmor.startsWith("keym2:")) return;
                 // Section 06: a wipe or lock during the two awaits below clears
                 // the shares on the page, and this would still print them.
                 const token = operationToken();
@@ -234,8 +239,7 @@ export function SharesDialog() {
                     // trusting that.
                     stripBackupPart: stripsCarryBackup && parts.length === 1 ? parts[0] : undefined,
                     shares: issuedShares.shares,
-                    threshold: issuedShares.threshold,
-                    sharesNeedPassword: issuedShares.withPassword ?? false,
+                    waysIn: savedAccess,
                     printedOn: new Date().toISOString().slice(0, 10),
                     rehearsal: rehearsalStamp,
                   });
@@ -301,7 +305,7 @@ export function SharesDialog() {
                 {issuedShares?.shares.length} strips above and paste them here, one per
                 line.{" "}
                 {issuedShares?.withPassword
-                  ? "The backup is opened with them and the password, and closed again without showing anything."
+                  ? `The backup is opened with them and the password${needsKeyFile ? " plus the original key file" : ""}, and closed again without showing anything.`
                   : "The backup is opened with them alone — no password — and closed again without showing anything."}
               </p>
               {issuedShares?.withPassword ? (
@@ -316,6 +320,12 @@ export function SharesDialog() {
                   className="h-10 rounded-xl border-input bg-inset"
                 />
               ) : null}
+              {needsKeyFile && (
+                <div>
+                  <Label htmlFor="rehearsal-file">Choose the saved key file again</Label>
+                  <Input id="rehearsal-file" type="file" ref={rehearsalFile} />
+                </div>
+              )}
               <Textarea
                 id="rehearsal-input"
                 autoComplete="off"
@@ -353,7 +363,11 @@ export function SharesDialog() {
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() => void runRehearsal()}
+                  onClick={() => {
+                    const picker = rehearsalFile.current;
+                    void runRehearsal(picker?.files?.[0]);
+                    if (picker) picker.value = "";
+                  }}
                   disabled={
                     rehearsal.kind === "running" ||
                     rehearsalLines.length < (issuedShares?.threshold ?? 1)
@@ -384,7 +398,9 @@ export function SharesDialog() {
                     Opened in {rehearsal.seconds < 1 ? "under a second" : `${rehearsal.seconds.toFixed(1)} s`} with{" "}
                     {rehearsal.strips.length > 0
                       ? `strips ${rehearsal.strips.length === 1 ? rehearsal.strips[0] : `${rehearsal.strips.slice(0, -1).join(", ")} and ${rehearsal.strips[rehearsal.strips.length - 1]}`}`
-                      : "the strips pasted"}{" "}
+                      : "the strips pasted"}
+                    {issuedShares?.withPassword ? " and the password" : ""}
+                    {needsKeyFile ? " plus the key file" : ""}{" "}
                     — {rehearsal.bytes.toLocaleString("en-US")} bytes, kept hidden. The next
                     paper vault records this as a rehearsal.
                     {!rehearsal.inWorker &&

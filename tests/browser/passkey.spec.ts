@@ -145,6 +145,35 @@ test.describe("§4.7 passkey slots", () => {
     "the virtual authenticator is a CDP feature"
   );
 
+  test("passkey verification confirms a saved copy while the fallback remains untested", async ({ page }) => {
+    const { cdp } = await addVirtualAuthenticator(page);
+    try {
+      await prepareEncrypt(page, true);
+      await encryptAndRead(page, "Public synthetic backup");
+      const file = page.waitForEvent("download");
+      await visible(page.getByRole("button", { name: /Download \.keym/ })).click();
+      const saved = await (await file).path();
+      const tab = (name: string) => visible(page.getByRole("tab", { name, exact: true })).click();
+      await tab("Decrypt");
+      await page.locator("#decrypt-file").setInputFiles(saved!);
+      await visible(page.getByRole("button", { name: /^Use a passkey$/i })).click();
+      const toggle = visible(page.getByLabel(/Verify only/i));
+      if (!(await toggle.isChecked())) await toggle.click();
+      await visible(page.getByRole("button", { name: /^Verify File$/i })).click();
+      await expect(visible(page.getByTestId("verify-result"))).toBeVisible({ timeout: 30000 });
+      await expect(visible(page.getByTestId("verify-result"))).toContainText("Recovery method untested");
+      await tab("Recovery");
+      await expect(visible(page.getByTestId("recovery-saved-copy"))).toContainText("matched this backup");
+      await expect(visible(page.getByTestId("recovery-test"))).toContainText(/passkey verified.*untested/i);
+      await tab("Encrypt");
+      const steps = page.getByTestId("workflow-steps");
+      await expect(steps.locator('li[data-step="saved-copy"]')).toHaveAttribute("data-state", "done");
+      await expect(steps.locator('li[data-step="recovery"]')).toHaveAttribute("data-state", "current");
+    } finally {
+      await cdp.detach();
+    }
+  });
+
   test("a container enrolled with a passkey opens with the passkey alone", async ({ page }) => {
     const { cdp } = await addVirtualAuthenticator(page);
     try {
