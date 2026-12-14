@@ -482,7 +482,7 @@ function limitLabel(bytes: number): string {
 }
 
 /** The file dropzone's second line: the limit that applies in this browser, short. */
-export function dropzoneLabel(mode: "encrypt" | "decrypt", caps: BrowserCaps): string {
+export function dropzoneLabel(mode: "encrypt" | "decrypt", caps: BrowserCaps, guided = false): string {
   const limits = fileLimits(caps);
   if (mode === "decrypt") {
     const open = limitLabel(limits.decryptOpen);
@@ -492,6 +492,7 @@ export function dropzoneLabel(mode: "encrypt" | "decrypt", caps: BrowserCaps): s
       ? `a .keym container, or a QR image to scan · ${open} max`
       : `a .keym container, or a QR image to scan · ${open} to open here · ${verify} to verify`;
   }
+  if (guided) return `Any file · Up to ${limitLabel(limits.encrypt)}`;
   return caps.toDisk && caps.worker
     ? `or click to browse · ${limitLabel(limits.encrypt)} max, saved where you choose`
     : `or click to browse · ${limitLabel(limits.encrypt)} max in this browser`;

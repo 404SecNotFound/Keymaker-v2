@@ -27,14 +27,11 @@ import {
   KEYM2_SLOT_TYPE_SHAMIR,
   KEYM2_SLOT_TYPE_BOTH,
   KEYM2_VERSION,
-  KEYM2_VERSION_V2,
-  KEYM2_VERSION_V3,
   KEYM2_VERSION_V4,
   keym2HasAuthenticatedTable,
-  keym2SlotCountOffset,
   keym2SlotTableOffset,
   keym2SlotLen,
-  parseKeym2CoreHeader,
+  inspectKeym2Head,
   parseKeym2Slot,
   keym2UnlockCost,
   describeUnlockCost,
@@ -45,6 +42,7 @@ import { SealedStatus } from "@/components/sealed-status";
 import { Switch } from "@/components/ui/switch";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InfoTip } from "@/components/encryptor/shared-ui";
+import { containerFields, FieldDetail, type ContainerField } from "./container-fields";
 import { atDetail } from "@/lib/detail-level";
 
 /** What the encrypt form has declared, restated — not predicted. */
@@ -212,8 +210,8 @@ interface ParsedPeek {
   slotCount: number;
   slots: SlotRow[];
   costNote: string | null;
-  headHex: string[];
-  slotCountOffset: number;
+  fields: ContainerField[];
+  header: Uint8Array;
 }
 
 const cipherLabelOf = (cipher: number): string =>
@@ -230,24 +228,18 @@ const cipherLabelOf = (cipher: number): string =>
  * headers this inspector does not itemise; the unlock path explains them.
  * null is anything else, including a paste that is not a container at all.
  */
-function parsePeek(peek: Uint8Array): ParsedPeek | "legacy" | null {
+function parsePeek(peek: Uint8Array, totalLength: number | null): ParsedPeek | "legacy" | null {
   if (peek.length >= 5) {
     const magic = String.fromCharCode(...peek.subarray(0, 4));
     if (magic === "IBTZ") return "legacy";
     if (magic === "KEYM" && peek[4] === 0x01) return "legacy";
   }
   try {
-    const core = parseKeym2CoreHeader(peek);
-    const countOffset = keym2SlotCountOffset(core.version);
-    const table = keym2SlotTableOffset(core.version);
-    const slotCount = peek[countOffset] as number;
-    const width = keym2SlotLen(core.cipher);
-
+    const head = inspectKeym2Head(peek, totalLength);
+    const { core, records } = head;
     const slots: SlotRow[] = [];
-    for (let i = 0; i < slotCount; i++) {
-      const start = table + i * width;
-      if (start + width > peek.length) break;
-      const slot = parseKeym2Slot(peek.subarray(start, start + width));
+    for (const [i, record] of records.entries()) {
+      const slot = parseKeym2Slot(record);
       if (slot === null) {
         slots.push({ index: i, label: "Unrecognised slot", detail: "" });
       } else if (slot.slotType === KEYM2_SLOT_TYPE_PASSKEY) {
@@ -286,13 +278,11 @@ function parsePeek(peek: Uint8Array): ParsedPeek | "legacy" | null {
       version: core.version,
       cipher: core.cipher,
       cipherLabel: cipherLabelOf(core.cipher),
-      slotCount,
+      slotCount: records.length,
       slots,
       costNote: describeUnlockCost(keym2UnlockCost(peek)),
-      headHex: Array.from(peek.subarray(0, 10), (b) =>
-        b.toString(16).padStart(2, "0").toUpperCase()
-      ),
-      slotCountOffset: countOffset,
+      fields: containerFields(head, totalLength),
+      header: peek.subarray(0, head.payloadOffset),
     };
   } catch {
     return null;
@@ -333,6 +323,7 @@ function ContainerInspectorView({
   mode,
   plan,
   peek,
+  totalLength,
   className,
   sealing = false,
   formatDetail = true,
@@ -341,6 +332,7 @@ function ContainerInspectorView({
   mode: "encrypt" | "decrypt";
   plan: InspectorPlan | null;
   peek: Uint8Array | null;
+  totalLength: number | null;
   className?: string;
   /** True while the worker is writing the container the plan describes. */
   sealing?: boolean;
@@ -353,7 +345,8 @@ function ContainerInspectorView({
   /** Present when the page offers the switch. */
   onFormatDetailChange?: (on: boolean) => void;
 }) {
-  const parsed = useMemo(() => (peek ? parsePeek(peek) : null), [peek]);
+  const parsed = useMemo(() => (peek ? parsePeek(peek, totalLength) : null), [peek, totalLength]);
+  const [field, setField] = useState("core");
 
   /**
    * §"Anticipation": before there is input, the encrypt side is describing a
@@ -379,7 +372,7 @@ function ContainerInspectorView({
         : "What you loaded";
 
   const versionShown =
-    parsed && parsed !== "legacy" ? parsed.version : mode === "encrypt" ? KEYM2_VERSION : null;
+    parsed && parsed !== "legacy" ? parsed.version : mode === "encrypt" && !peek ? KEYM2_VERSION : null;
 
   return (
     <aside
@@ -439,38 +432,11 @@ function ContainerInspectorView({
       {parsed && parsed !== "legacy" ? (
         <>
           {formatDetail && (
-          <>
-          <div data-testid="inspector-hex" className="mx-4 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[0.75rem] leading-relaxed">
-            <span className="mr-2 text-subtle-foreground">0000</span>
-            {parsed.headHex.map((hex, i) => (
-              <span
-                key={i}
-                className={cn(
-                  "mr-1.5",
-                  i < 4 && "font-medium text-muted-foreground",
-                  i === 4 && "font-medium text-foreground",
-                  i > 4 && "text-subtle-foreground"
-                )}
-              >
-                {hex}
-              </span>
-            ))}
-            <span className="text-subtle-foreground">…</span>
-          </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pb-1 pt-2 font-mono text-[0.75rem] text-subtle-foreground">
-            <span>&quot;KEYM&quot; magic</span>
-            <span className="text-foreground">version {parsed.version}</span>
-            <span>
-              slot count @ 0x{parsed.slotCountOffset.toString(16).toUpperCase().padStart(2, "0")}
-            </span>
-          </div>
-          </>
+            <div className="px-4" data-testid="inspector-hex">
+              <FieldDetail fields={parsed.fields} selectedId={field} select={setField}
+                windows={[{ label: "Observed", bytes: parsed.header }]}/>
+            </div>
           )}
-
-          {/* Widths from the parsed offsets, so the map cannot disagree with
-              the rows below it. `slots.length` rather than the count byte: a
-              truncated peek itemises fewer rows, and the map draws what the
-              pane actually shows. */}
           <ByteMap spans={byteMapSpans(parsed.version, parsed.cipher, parsed.slots.length)} />
 
           {/* ── The slot table, as parsed ───────────────────────── */}
@@ -507,8 +473,10 @@ function ContainerInspectorView({
         <p className="px-4 pb-3 text-[0.78125rem] leading-relaxed text-muted-foreground">
           A first-generation container (KEYM v1 or IttyBitz). It opens the same
           way — the unlock explains what it finds. This pane itemises only
-          KEYM v2 and v3 headers.
+          KEYM v2, v3 and v4 headers.
         </p>
+      ) : peek ? (
+        <p className="px-4 pb-3 text-sm text-muted-foreground">This header could not be read. No byte ranges are available.</p>
       ) : mode === "encrypt" && plan && !showPlanDetail ? (
         <>
         <ByteMap spans={byteMapSpans(KEYM2_VERSION, plan.cipherId, waysIn)} filling={sealing} />

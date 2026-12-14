@@ -51,7 +51,9 @@ import { SeedGrid } from "@/components/seed-grid";
 import { InheritancePlan } from "@/components/inheritance-plan";
 import { SelfExtractExport } from "@/components/self-extract-export";
 import { cn } from "@/lib/utils";
-import { PASSWORD_POLICY_HINT } from "@/lib/password-policy";
+import { CheckFileIdentity, FileReview, MatchedFile, SavedFile } from "./file-summary";
+import { fileJourneyScreen } from "./file-journey";
+import { MIN_TYPED_LENGTH, PASSWORD_POLICY_HINT } from "@/lib/password-policy";
 import { usesKeyFile } from "@/lib/access-policy";
 import { MAX_PASSWORD_LENGTH, CipherId } from "@/lib/keymaker-crypto";
 import { predictArgon2Ms } from "@/lib/kdf-calibration";
@@ -80,6 +82,10 @@ import { GuideHeading, GuideNav, GuideRecovery, GuideReview } from "./guide";
 import { atDetail } from "@/lib/detail-level";
 
 export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObject<FilePickerHandle | null> }) {
+  const state = useEncryptorContext();
+  const journey = fileJourneyScreen(state);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const savedCopyForm = state.checkingSavedFile && state.guideScreen === "content" && !!state.file;
   const {
     inputType, seedMode, seedWords, bip39, file, setFile, qrScanBusy,
     qrInputRef, shareQrInputRef, textSecret, outputText, password,
@@ -117,10 +123,11 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
     saveToDisk, workerAvailable, saveProgress, saveCommitting, exportsStarted, createdDigest,
     pendingSave, savedDecrypt, savePendingFile, discardPendingSave,
     processError,
-  } = useEncryptorContext();
+  } = state;
   const verifyWarning = slotTableWarning || (verifyResult?.checked.inputType === "file" && verifyResult.copyMatch === "different");
   const VerifyIcon = verifyWarning ? TriangleAlert : ShieldCheck;
   const failure = processError && processError.mode === mode ? processError.message : null;
+  const checkWarning = journey?.scene === "warning" && mode === "decrypt";
   // The message renders under the button, which is often at the bottom of the
   // window; bring it into view so a sighted user sees it as well as a screen
   // reader hearing it. The smallest scroll that shows it, instant under
@@ -200,7 +207,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
 
 
   return (
-    <div className="km-workform space-y-5" data-guided-screen={guided ? guideScreen : undefined}>
+    <div className="km-workform space-y-5" data-file-scene={journey?.scene} data-file-check={savedCopyForm || undefined} data-guided-screen={guided ? guideScreen : undefined}>
       {guided && <GuideHeading />}
       {mode === "encrypt" && inheritanceOpen && (
         <InheritancePlan
@@ -215,7 +222,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           <h2 id={`${mode}-content-title`}>{mode === "encrypt" ? "Content" : "Encrypted content"}</h2>
           <span>{mode === "encrypt" ? "Choose what to protect" : "Choose a backup to open"}</span>
         </div>
-        <div className="km-choice-track flex gap-0.5 bg-inset p-1">
+        <div className="km-choice-track flex gap-0.5 bg-inset p-1" hidden={savedCopyForm}>
           <button
             type="button"
             onClick={(e) => {
@@ -274,6 +281,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           <FileSelector
             id={`${mode}-file`}
             pickerRef={pickerRef}
+            guidedFile={guided && (mode === "encrypt" || verifyOnly)}
             onFileChange={(e) => {
               // A QR PNG dropped on the Decrypt file box is the natural
               // instinct ("upload the picture"), but it is not a container.
@@ -299,11 +307,11 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             onClear={() => setFile(null)}
             selectedFile={file}
             icon={<FileText className="h-5 w-5" />}
-            label="Drop a file here"
+            label={journey && mode === "decrypt" ? "Drop your backup here" : "Drop a file here"}
             description={dropzoneLabel(mode === 'decrypt' ? 'decrypt' : 'encrypt', {
               toDisk: saveToDisk,
               worker: workerAvailable,
-            })}
+            }, guided)}
           />
         ) : mode === 'encrypt' && seedMode ? (
           <SeedGrid
@@ -506,7 +514,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
         )}
 
         </section>
-        <section className="km-form-section" data-guide="access" aria-labelledby={`${mode}-protection-title`}>
+        <section className="km-form-section" data-guide={savedCopyForm ? "content" : "access"} aria-labelledby={`${mode}-protection-title`}>
         <div className="km-section-heading">
           <span className="km-section-number">02</span>
           <h2 id={`${mode}-protection-title`}>{mode === "encrypt" ? "Protection" : "Unlock method"}</h2>
@@ -517,7 +525,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 the row past a phone's edge. */}
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
               <Label htmlFor="password" className="text-[0.8125rem] font-medium text-muted-foreground">
-                Password
+                {journey ? "Passphrase" : "Password"}
               </Label>
               <InfoTip label="Password requirements">
                 <p>
@@ -678,6 +686,14 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 type={showPassword ? "text" : "password"}
                 onChange={(e) => handlePasswordChange(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.repeat) return;
+                  // Use the same availability checks as the visible guide
+                  // action, including the generated-password acknowledgement.
+                  if (e.key === "Enter" && journey && guideScreen === "access") {
+                    e.preventDefault();
+                    nextRef.current?.click();
+                    return;
+                  }
                   // U23. Enter in a password field means submit, everywhere
                   // else on the web. Doing nothing is safe but it silently
                   // costs a keyboard user a Tab to a button they cannot see
@@ -742,7 +758,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               column beside the inspector had about 416px, and at 1024px the
               Passphrase label ran past its button.
             */}
-            <div className="@container mt-2.5">
+            <div className="@container mt-2.5 kf-password-tools">
             <div className="grid grid-cols-2 gap-2 @lg:flex">
               <Button
                 variant="outline"
@@ -771,7 +787,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                     title={`${PASSWORD_LENGTH} random characters — ${PASSWORD_ENTROPY_BITS} bits`}
                     className="km-action min-w-0 flex-1 rounded-lg border-border bg-inset text-[0.8125rem] font-medium hover:bg-raised"
                   >
-                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />Random
+                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />{journey ? "Generate password" : "Random"}
                   </Button>
                   <Button
                     variant="outline"
@@ -780,7 +796,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                     title={`${PASSPHRASE_WORDS} words from the EFF long list — ${PASSPHRASE_ENTROPY_BITS} bits`}
                     className="km-action min-w-0 flex-1 rounded-lg border-border bg-inset text-[0.8125rem] font-medium hover:bg-raised"
                   >
-                    <Dices className="mr-1.5 h-3.5 w-3.5" />Passphrase
+                    <Dices className="mr-1.5 h-3.5 w-3.5" />{journey ? "Generate phrase" : "Passphrase"}
                   </Button>
                 </>
               )}
@@ -817,14 +833,16 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 </p>
               ) : passwordMeetsPolicy ? (
                 <p id="password-feedback" className="mt-2 text-[0.75rem] leading-snug text-muted-foreground">
+                  {journey ? <>Minimum requirements met. Strength depends on how you chose it.</> : <>
                   <span className="text-success">Minimum policy met.</span>{" "}
                   This is a floor, not a strength rating — Keymaker
                   cannot tell how you chose this password. Use <strong>Random</strong> or{' '}
-                  <strong>Passphrase</strong> for a figure it can stand behind.
+                  <strong>Passphrase</strong> for a figure it can stand behind.</>}
                 </p>
               ) : (
                 <p id="password-feedback" className="mt-2 text-[0.75rem] leading-snug text-destructive">
-                  Below the minimum policy: {PASSWORD_POLICY_HINT}
+                  {journey ? `Use at least ${MIN_TYPED_LENGTH} characters and avoid common or repetitive passwords.` :
+                    <>Below the minimum policy: {PASSWORD_POLICY_HINT}</>}
                 </p>
               )
             )}
@@ -837,7 +855,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             it does not claim.
           */}
           {mode === 'decrypt' && (
-            <div className="flex items-start gap-3 rounded-xl border border-border px-4 py-3">
+            <div className="kf-verify-only flex items-start gap-3 rounded-xl border border-border px-4 py-3">
               <Switch
                 id="verify-only"
                 checked={verifyOnly}
@@ -846,11 +864,11 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               />
               <div className="min-w-0 space-y-0.5">
                 <Label htmlFor="verify-only" className="cursor-pointer text-[0.8125rem] font-medium">
-                  Verify only — don&apos;t reveal the contents
+                  {journey ? "Verify only" : "Verify only — don’t reveal the contents"}
                 </Label>
                 <p id="verify-only-help" className="text-[0.75rem] leading-snug text-muted-foreground">
-                  Checks that the backup still opens with this password, then discards
-                  what it found. Nothing is displayed, downloaded, or copied.
+                  {journey ? "Contents won’t be shown or saved." :
+                    "Checks that the backup still opens with this password, then discards what it found. Nothing is displayed, downloaded, or copied."}
                 </p>
               </div>
             </div>
@@ -1403,21 +1421,25 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           The last check no longer describes what is entered here. Changed since:{" "}
           <span className="text-foreground">{verifyDiffers.join(", ")}</span>. Verify again to check it.
         </p>
-      ) : verifyResult && mode === 'decrypt' ? (
+      ) : verifyResult && journey?.scene === "matched" ? (
+        <MatchedFile result={verifyResult}/>
+      ) : verifyResult && mode === 'decrypt' && (!journey || guideScreen === "review") ? (
         <div
           role="status"
           data-testid="verify-result"
-          className={cn("animate-in fade-in-50 rounded-xl border px-4 py-3", verifyWarning ? "border-warning/40 bg-warning/10" : "border-success/40 bg-success/10")}
+          data-warning={verifyWarning}
+          className={checkWarning ? "kf-summary kf-caution" : cn("animate-in fade-in-50 rounded-xl border px-4 py-3", verifyWarning ? "border-warning/40 bg-warning/10" : "border-success/40 bg-success/10")}
         >
+          {checkWarning && verifyResult.checked.file && <CheckFileIdentity file={verifyResult.checked.file}/>}
           <p className={cn("flex items-center gap-2 text-[0.8125rem] font-medium", verifyWarning ? "text-warning" : "text-success")}>
-            <VerifyIcon className="h-4 w-4 shrink-0" />
+            {!checkWarning && <VerifyIcon className="h-4 w-4 shrink-0" />}
             The backup opens with {verifyResult.method === "passkey"
               ? "this passkey"
               : verifyResult.method === "shares"
                 ? "these recovery shares"
                 : verifyResult.method === "passphrase-and-shares"
                   ? "this password and these recovery shares"
-                  : "this password"}
+                  : verifyResult.checked.keyFile ? "this password and key file" : "this password"}
           </p>
           <p className="mt-1 text-[0.75rem] leading-snug text-foreground">
             {atDetail(verifyResult.detail, formatDetail)} · {formatBytes(verifyResult.bytes)} of contents,
@@ -1433,10 +1455,10 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           <p className="mt-1.5 text-[0.75rem] leading-snug text-muted-foreground">
             {verifyResult.checked.inputType === "file" && verifyResult.copyMatch !== "unknown"
               ? (verifyResult.copyMatch === "same" ? "This file matches the backup created in this session." : "This file differs from the backup created in this session.")
-              : "Check the size against the contents you expected."}
+              : "Check the size against the contents you expected. The right password on the wrong backup still verifies."}
           </p>
         </div>
-      ) : decryptInfo && mode === 'decrypt' ? (
+      ) : decryptInfo && mode === 'decrypt' && !journey ? (
         <p className="animate-in fade-in-50 rounded-lg bg-inset px-3 py-2 text-[0.75rem] text-muted-foreground">
           <Info className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" />
           {atDetail(decryptInfo, formatDetail)}
@@ -1582,6 +1604,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           tabIndex={-1}
           className="animate-in fade-in-0 slide-in-from-bottom-2 space-y-3 rounded-xl border border-border p-4 duration-500"
         >
+          {journey && !receipt.onScreen ? <SavedFile receipt={receipt}/> : <>
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
             <h3 id="receipt-title" className="text-[0.9375rem] font-medium text-foreground">
@@ -1616,6 +1639,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               nothing
             </dd>
           </dl>
+          </>}
           {/* Section 06. The receipt describes the backup below it. Once the
               form above has moved on, say so, and say what moved, rather than
               leaving a "Sealed." that reads as a description of the form. */}
@@ -1646,7 +1670,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 Download .keym
               </Button>
             </div>
-          ) : (
+          ) : journey ? null : (
             <p className="text-[0.75rem] leading-snug text-muted-foreground">
               {exportsStarted.save
                 ? "The file was saved where you chose; nothing else of it is kept here."
@@ -1979,8 +2003,10 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
       {/* Section 06: the exact rule, in the receipt's words, before the
           backup exists. Each way in opens it on its own, hence "or"; a way in
           that needs two things says "both needed" inside its own wording. */}
-      {mode === "encrypt" && guided && guideScreen === "review" && <GuideReview />}
-      {mode === 'encrypt' && accessRule && (
+      {journey && guideScreen === "review" && (!verifyResult || verifyDiffers || mode === "encrypt") &&
+        (!failure || mode === "encrypt") && <FileReview/>}
+      {!journey && mode === "encrypt" && guided && guideScreen === "review" && <GuideReview />}
+      {!journey && mode === 'encrypt' && accessRule && (
         <p data-testid="access-rule" data-guide="review" className="mt-3 text-[0.78125rem] leading-snug text-muted-foreground">
           Opens with: <span className="text-foreground">{accessRule}</span>
         </p>
@@ -2010,7 +2036,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           blockedByMissingKeyFile ? "keyfile-missing" : null,
           failure ? `${mode}-process-error` : null,
         ].filter(Boolean).join(" ") || undefined}
-        data-guide="review"
+        data-guide={savedCopyForm ? "content" : "review"}
         data-testid="process-button"
         ref={processButtonRef}
         className="mt-2 h-auto w-full py-3.5 text-[0.9375rem] font-medium aria-disabled:cursor-progress"
@@ -2026,6 +2052,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
         )}
         {isLoading
           ? mode === 'encrypt' ? 'Encrypting…' : verifyOnly ? 'Verifying…' : 'Decrypting…'
+          : journey ? (mode === "encrypt" ? "Encrypt & save" : "Verify backup")
           : mode === 'encrypt'
             ? `Encrypt ${inputType === 'file' ? 'File' : 'Text'}`
             : verifyOnly
@@ -2033,15 +2060,16 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               : `Decrypt ${inputType === 'file' ? 'File' : 'Text'}`}
       </Button>
 
-      {failure && !isLoading && (
+      {failure && !isLoading && (!journey || guideScreen === "review") && (
         <div
           id={`${mode}-process-error`}
           ref={failureRef}
           role="alert"
           data-testid="process-error"
-          className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-[0.8125rem] leading-snug"
+          className={checkWarning ? "kf-summary kf-caution" : "mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-[0.8125rem] leading-snug"}
         >
-          <p className="font-medium text-destructive">Processing Error</p>
+          {checkWarning && file && <CheckFileIdentity file={file}/>}
+          {!journey && <p className="font-medium text-destructive">Processing Error</p>}
           <p className="mt-0.5 text-foreground">{failure}</p>
         </div>
       )}
@@ -2073,7 +2101,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
         control the user is looking at, not an interruption, and it appears and
         disappears as they type.
       */}
-      {blockedByPasswordPolicy && (
+      {blockedByPasswordPolicy && !journey && (
         <p
           role="status"
           className="mt-2 text-center text-[0.75rem] leading-snug text-muted-foreground"
@@ -2096,7 +2124,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
       )}
 
       {mode === "encrypt" && guided && guideScreen === "recovery" && <GuideRecovery />}
-      {guided && <GuideNav />}
+      {guided && <GuideNav nextRef={nextRef} />}
 
       {/*
         Always available while there is something to wipe — the panic button

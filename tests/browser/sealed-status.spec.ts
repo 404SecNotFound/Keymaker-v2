@@ -355,6 +355,9 @@ test("a waiting update does not make the running build fail its own check", asyn
       .poll(() => swState(second), { message: "the second tab is served by the old worker" })
       .toMatchObject({ controlled: true, waiting: "installed" });
 
+    // This origin is new and starts in the guide. Its integrity controls
+    // live inside the circuit's collapsed container inspector.
+    await second.locator(".kc-inspector > summary").click();
     await toggle(second).click();
     await panel(second).getByRole("button", { name: /^Check now$/ }).click();
     await expect(result(second)).toHaveAttribute("data-outcome", "ok", { timeout: 60_000 });

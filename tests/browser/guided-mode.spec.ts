@@ -27,7 +27,7 @@ test.describe("guided mode", () => {
     await expect(page.getByTestId("guide-heading")).toHaveCount(0);
     // The whole form is back.
     await expect(visible(page.getByPlaceholder("Enter a strong password"))).toBeVisible();
-    await expect(visible(page.getByRole("button", { name: /^Encrypt (File|Text)$/ }))).toBeVisible();
+    await expect(visible(page.getByRole("button", { name: /^Encrypt (File|Text|& save)$/ }))).toBeVisible();
 
     await page.reload();
     await expect(
@@ -72,12 +72,15 @@ test.describe("guided mode", () => {
     // Only the content step is on screen: the password field and the Encrypt
     // button exist but are not shown.
     await expect(page.getByPlaceholder("Enter a strong password").locator("visible=true")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^Encrypt (File|Text)$/ }).locator("visible=true")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Encrypt (File|Text|& save)$/ }).locator("visible=true")).toHaveCount(0);
 
     const next = visible(page.getByRole("button", { name: /^Next$/ }));
-    await expect(next, "Next was available with nothing to protect").toBeDisabled();
+    await expect(next).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Set passphrase", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Browse files/ })).toBeVisible();
 
     await useTextMode(page);
+    await expect(next, "Next was available with nothing to protect").toBeDisabled();
     await visible(page.getByPlaceholder("Enter text to encrypt")).fill("a private note");
     await expect(next).toBeEnabled();
     await next.click();
@@ -122,12 +125,12 @@ test.describe("guided mode", () => {
       mimeType: "text/plain",
       buffer: Buffer.from("a file to protect"),
     });
-    await visible(page.getByRole("button", { name: /^Next$/ })).click();
+    await visible(page.getByRole("button", { name: /^Set passphrase$/ })).click();
     await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
-    await visible(page.getByRole("button", { name: /^Next$/ })).click();
+    await visible(page.getByRole("button", { name: /^Review backup$/ })).click();
     await expect(page.getByTestId("guide-review")).toContainText("note.txt");
     const download = page.waitForEvent("download");
-    await visible(page.getByRole("button", { name: /^Encrypt File$/ })).click();
+    await visible(page.getByRole("button", { name: "Encrypt & save", exact: true })).click();
     await download;
 
     const heading = page.getByTestId("guide-heading");
@@ -135,9 +138,9 @@ test.describe("guided mode", () => {
     await expect(
       heading,
       "the Save step asked for a download that had already happened"
-    ).toContainText("Find the encrypted file in your downloads");
+    ).toContainText("Find the .keym file in your downloads.");
     await expect(heading).not.toContainText("print the paper vault");
-    await expect(visible(page.getByRole("button", { name: "Test saved copy" }))).toBeEnabled();
+    await expect(visible(page.getByRole("button", { name: "Verify saved backup" }))).toBeEnabled();
   });
 
   test("a seed phrase is named on the review step, and Back from a made backup is not a dead end", async ({ page }) => {

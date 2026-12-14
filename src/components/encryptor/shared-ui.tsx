@@ -9,7 +9,7 @@
  */
 import { type ChangeEvent, type DragEvent, type ReactNode, type RefObject, useCallback, useImperativeHandle, useRef, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
-import { TriangleAlert, X, Eye, EyeOff, Download, QrCode, Info, Copy } from "lucide-react";
+import { TriangleAlert, X, Eye, EyeOff, Download, QrCode, Info, Copy, ArrowUp, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -72,11 +72,11 @@ export function LockWarning({
 }
 
 export interface FilePickerHandle {
-  open: () => void;
   drop: (event: DragEvent<HTMLElement>) => void;
 }
 
 interface FileSelectorProps {
+  guidedFile?: boolean;
   pickerRef?: RefObject<FilePickerHandle | null>;
   id: string;
   onFileChange: (event: ChangeEvent<HTMLInputElement> | DragEvent<HTMLElement>) => void;
@@ -97,6 +97,7 @@ interface FileSelectorProps {
 // Not memoized: callers pass fresh inline callbacks/icon each render, so
 // React.memo could never bail out — it would only add a comparison cost.
 export const FileSelector = ({
+  guidedFile = false,
   pickerRef,
   id,
   onFileChange,
@@ -160,7 +161,7 @@ export const FileSelector = ({
     );
   }, [onFileChange]);
 
-  useImperativeHandle(pickerRef, () => ({ open: handleContainerClick, drop: handleDrop }), [handleContainerClick, handleDrop]);
+  useImperativeHandle(pickerRef, () => ({ drop: handleDrop }), [handleDrop]);
 
   return (
     <div>
@@ -210,9 +211,15 @@ export const FileSelector = ({
           }
         }}
       >
-        <div className="km-upload-icon mb-3 grid h-12 w-12 place-items-center rounded-xl border border-border bg-inset">
-          {icon}
-        </div>
+        {guidedFile ? (
+          <span className="kf-file-art" aria-hidden="true">
+            <i/><i/><span><ArrowUp size={20}/></span>
+          </span>
+        ) : (
+          <div className="km-upload-icon mb-3 grid h-12 w-12 place-items-center rounded-xl border border-border bg-inset">
+            {icon}
+          </div>
+        )}
         <div className="w-full overflow-hidden">
           {/*
             U18. The only headings on the page are the hero h1 and this one, so
@@ -231,6 +238,7 @@ export const FileSelector = ({
             {description}
           </p>
         </div>
+        {guidedFile && <span className="kf-browse"><FolderOpen size={16} aria-hidden="true"/><span>Browse files</span></span>}
       </div>
       )}
       {dropRejected && (

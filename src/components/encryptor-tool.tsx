@@ -39,7 +39,8 @@ import { InputSwitchDialog } from "./encryptor/input-switch-dialog";
 import { RecoveryKitDialog } from "./encryptor/recovery-kit-dialog";
 import { OfflineDownload } from "./encryptor/offline-download";
 import { WorkflowSteps } from "./encryptor/workflow-steps";
-import { FileJourneyScene, FileJourneySteps, fileJourneyScreen } from "./encryptor/file-journey";
+import { FileJourneySteps, fileJourneyScreen } from "./encryptor/file-journey";
+import { CircuitShowcase } from "./encryptor/circuit-showcase";
 import { GuidePageIntro } from "./encryptor/guide";
 import { cn } from "@/lib/utils";
 import type { FilePickerHandle } from "./encryptor/shared-ui";
@@ -60,8 +61,19 @@ export function EncryptorTool() {
   const pickerRef = useRef<FilePickerHandle>(null);
   const journey = fileJourneyScreen(state);
   const inspector = (mode === "encrypt" || mode === "decrypt") && (
-    <ContainerInspector mode={mode} plan={inspectorPlan} peek={mode === "encrypt" ? sealedPeek : decryptPeek}
+    <ContainerInspector mode={mode} plan={inspectorPlan} peek={mode === "encrypt" ? sealedPeek : decryptPeek?.bytes ?? null}
+      totalLength={mode === "encrypt" ? state.receipt?.bytes ?? null : decryptPeek?.totalLength ?? null}
       sealing={isLoading && mode === "encrypt"} formatDetail={formatDetail} onFormatDetailChange={setFormatDetail} className="km-inspector" />
+  );
+
+  const intents = (mode === "encrypt" || mode === "decrypt") && (
+    <div className="km-intents" role="group" aria-label="Start with" data-testid="intent-doors">
+      {DOORS.map(({ id, icon: Icon, title }) => (
+        <button key={id} type="button" onClick={(e) => openDoor(id, e.currentTarget)} aria-pressed={currentDoor === id} data-testid={`door-${id}`}>
+          <Icon className="h-4 w-4" aria-hidden="true" />{title}
+        </button>
+      ))}
+    </div>
   );
 
   // Radix focuses a tab from script inside its mousedown handler, and Chromium
@@ -104,13 +116,13 @@ export function EncryptorTool() {
 
   return (
     <EncryptorContext.Provider value={state}>
-    <Tabs value={activePage} onValueChange={navigateWorkspace} orientation={compactNavigation ? "horizontal" : "vertical"} className="km-app flex min-h-screen flex-col">
+    <Tabs value={activePage} onValueChange={navigateWorkspace} orientation={compactNavigation ? "horizontal" : "vertical"} className={cn("km-app flex min-h-screen flex-col", guided && "km-guided", journey && "km-file-guide")}>
       <header className="km-topbar">
         <div className="km-brand">
           <img src={`${BASE_PATH}/logo.svg`} alt="Keymaker" width={24} height={24} />
           <span>Keymaker</span>
           <span className="km-brand-divider" aria-hidden="true" />
-          <span className="km-topbar-context">Secure workspace</span>
+          <span className="km-topbar-context"><Lock size={14} aria-hidden="true"/>Runs locally</span>
         </div>
         {/* The guide. In the top bar because it covers every page, and a
             switch rather than a button because it has two states and says
@@ -148,8 +160,7 @@ export function EncryptorTool() {
       <div className="km-notice" role="note" data-testid="disclaimer">
         <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
         <span>
-          Reviewed by its author, not independently audited. Free software with no warranty. It cannot protect
-          a compromised device, a weak password, or a password you forget. Test that a backup opens before you rely on it.
+          Reviewed by its author, not independently audited. Free software with no warranty. {!journey && "It cannot protect a compromised device, a weak password, or a password you forget. "}Test that a backup opens before you rely on it.
         </span>
         <button
           type="button"
@@ -173,7 +184,7 @@ export function EncryptorTool() {
                 className="km-nav-item"
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
-                {label}
+                <span>{label}</span>
               </TabsTrigger>
             ))}
           </TabsList>
@@ -183,11 +194,13 @@ export function EncryptorTool() {
           </div>
         </aside>
         <div className="km-main">
-          <div className="km-page-heading">
-            <p className="km-breadcrumb">Workspace <span aria-hidden="true">/</span> {pageCopy[activePage][0]}</p>
-            <h1>{journey ? "File backup" : pageCopy[activePage][0]}</h1>
-            {!journey && <p>{pageCopy[activePage][1]}</p>}
-          </div>
+          {!journey && (
+            <div className="km-page-heading">
+              <p className="km-breadcrumb">Workspace <span aria-hidden="true">/</span> {pageCopy[activePage][0]}</p>
+              <h1>{pageCopy[activePage][0]}</h1>
+              <p>{pageCopy[activePage][1]}</p>
+            </div>
+          )}
 
           {guided && <GuidePageIntro page={activePage} />}
           <WorkspaceTab />
@@ -197,15 +210,7 @@ export function EncryptorTool() {
           </TabsContent>
 
           <div hidden={workspacePage !== "workbench"}>
-            {(mode === "encrypt" || mode === "decrypt") && (
-              <div className="km-intents" role="group" aria-label="Start with" data-testid="intent-doors">
-                {DOORS.map(({ id, icon: Icon, title }) => (
-                  <button key={id} type="button" onClick={(e) => openDoor(id, e.currentTarget)} aria-pressed={currentDoor === id} data-testid={`door-${id}`}>
-                    <Icon className="h-4 w-4" aria-hidden="true" />{title}
-                  </button>
-                ))}
-              </div>
-            )}
+            {!journey && intents}
             <div
               className={cn(
                 mode === "tools" || mode === "audio" ? "km-utility-panel" : "km-workbench",
@@ -225,9 +230,16 @@ export function EncryptorTool() {
                 <TabsContent value="tools" className="mt-0" tabIndex={-1} forceMount hidden={mode !== "tools" || workspacePage !== "workbench"}><DiceEntropyTool /></TabsContent>
               </section>
               {workspacePage === "workbench" && (journey
-                ? <FileJourneyScene view={journey} pickerRef={state.guideScreen === "content" && !isLoading ? pickerRef : null}>{inspector}</FileJourneyScene>
+                ? <CircuitShowcase scene={journey.scene} status={journey.caption} plan={inspectorPlan}
+                    receipt={state.receipt} padded={state.hideSize} verify={mode === "decrypt"}
+                    activity={state.fileActivity} headerRead={state.decryptPeek !== null}
+                    progress={state.saveProgress} comparing={state.createdDigest !== null}
+                    pickerRef={state.guideScreen === "content" && !isLoading ? pickerRef : null}>
+                    {inspector}
+                  </CircuitShowcase>
                 : inspector)}
             </div>
+            {journey && intents}
             {(mode === "encrypt" || mode === "decrypt") && (
               <button type="button" onClick={openInheritance} data-testid="inheritance-open" className="km-inheritance-link">
                 <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />Planning for someone to inherit this? Set up an inheritance plan.
