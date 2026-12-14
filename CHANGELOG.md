@@ -1,5 +1,20 @@
 # Changelog
 
+## Keymaker v2.5.1
+
+With **Guide** on, the blue circuit stays visible as you move between
+**Encrypt**, **Decrypt** and **Workspace**. The circuit rests on Workspace
+and lights up as the app processes a file.
+
+### Fixed
+- Returning to Encrypt from Workspace or Tools keeps the selected file and
+  the current step.
+- Restoring a file and verifying the exact backup saved in this session
+  now show distinct results. Only a matching saved copy earns the match seal.
+
+The backup format, cryptography and access rules are unchanged. Existing
+backups need no conversion.
+
 ## Keymaker v2.5.0
 
 Create a file backup and verify the copy you saved.
