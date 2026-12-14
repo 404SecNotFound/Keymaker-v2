@@ -1108,11 +1108,16 @@ def hash_anchor(record: list[str], check_cmds: list[str], doc: str) -> None:
           f"{len(check_cmds)} found: {check_cmds}")
     if len(record) != 1 or len(check_cmds) != 1:
         return
-    record_cmd, check_cmd = record[0], check_cmds[0]
-    if shutil.which("sha256sum") is None:
-        check(False, "sha256sum is installed, which the page's commands need",
-              "install coreutils; the page names no other tool")
+    # Follow the macOS instructions even where a BSD sha256sum is present.
+    # It can exit successfully with no output for a 63-digit record.
+    tool = "shasum -a 256" if sys.platform == "darwin" else "sha256sum"
+    check("On macOS, use `shasum -a 256`" in doc, "the page names the macOS checksum command")
+    if shutil.which(tool.split()[0]) is None:
+        check(False, f"the documented checksum tool is installed ({tool})")
         return
+    record_cmd = record[0].replace("sha256sum", tool, 1)
+    check_cmd = check_cmds[0].replace("sha256sum", tool, 1)
+    manifest_cmd = f"{tool} -c SHA256SUMS"
 
     def manifest_for(root: Path) -> bytes:
         names = sorted(f"recovery/{n}" for n in ("keym.py", "keym2.py"))
@@ -1146,7 +1151,7 @@ def hash_anchor(record: list[str], check_cmds: list[str], doc: str) -> None:
               (r.stdout + r.stderr).strip()[:160])
         check("SHA256SUMS: OK" in doc and "FAILED" in doc,
               "the page quotes the words the check prints for a match and for a mismatch")
-        r = run_doc_command("sha256sum -c SHA256SUMS", tmp, stdin="")
+        r = run_doc_command(manifest_cmd, tmp, stdin="")
         check(r.returncode == 0, "and then the manifest's own check over the files passes",
               (r.stdout + r.stderr).strip()[:160])
 
@@ -1158,7 +1163,7 @@ def hash_anchor(record: list[str], check_cmds: list[str], doc: str) -> None:
         # tampered tarball's own manifest go unanchored.
         with tempfile.TemporaryDirectory() as beside:
             (Path(beside) / "SHA256SUMS").write_bytes(genuine)
-            r = run_doc_command("sha256sum -c SHA256SUMS", Path(beside), stdin="")
+            r = run_doc_command(manifest_cmd, Path(beside), stdin="")
             check(r.returncode != 0,
                   "the manifest's own check fails beside the tarball, where its paths do not resolve",
                   (r.stdout + r.stderr).strip()[:160])
@@ -1191,7 +1196,7 @@ def hash_anchor(record: list[str], check_cmds: list[str], doc: str) -> None:
         (tmp / "recovery" / "keym2.py").write_bytes(b"# altered\n")
         forged = manifest_for(tmp)
         sums.write_bytes(forged)
-        r = run_doc_command("sha256sum -c SHA256SUMS", tmp, stdin="")
+        r = run_doc_command(manifest_cmd, tmp, stdin="")
         check(r.returncode == 0,
               "a self-consistent forged manifest passes the manifest's own check",
               "this is what makes the anchor necessary; if it fails, the control is wrong")
