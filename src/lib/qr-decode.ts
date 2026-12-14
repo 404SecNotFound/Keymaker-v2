@@ -21,7 +21,7 @@
  * `connect-src 'none'` CSP.
  */
 
-import { describePaperPart } from "./keym-v2-paper";
+import { describePaperPart, PAPER_QR_VERSION } from "./keym-v2-paper";
 
 /**
  * Longest edge, in pixels, a source image is scaled down to before decoding.
@@ -255,9 +255,11 @@ function quadArea(loc: QrCorners): number {
  *  symbol a camera or a photo would carry at a readable size. */
 const MIN_TILE_EDGE = 200;
 
+type InkBand = { start: number; length: number };
+
 /** Continuous bands of ink. Discard thin runs such as lines of text. */
 function inkBands(counts: Uint16Array, threshold: number) {
-  const bands: { start: number; length: number }[] = [];
+  const bands: InkBand[] = [];
   let start = 0;
   for (let i = 0; i <= counts.length; i++) {
     if (i < counts.length && counts[i]! >= threshold) continue;
@@ -265,6 +267,34 @@ function inkBands(counts: Uint16Array, threshold: number) {
     start = i + 1;
   }
   return bands;
+}
+
+/**
+ * Full paper symbols have a known module count. Sample each module at its
+ * centre before any canvas interpolation can blend neighbouring cells.
+ * jsQR still has to decode the square and the reader still checks every part.
+ */
+function samplePrintGrid(dark: (x: number, y: number) => boolean, row: InkBand, col: InkBand) {
+  const modules = 17 + 4 * PAPER_QR_VERSION;
+  const scale = 4;
+  const margin = 4;
+  const size = (modules + 2 * margin) * scale;
+  const pixels = new Uint8ClampedArray(size * size * 4).fill(255);
+  const centre = (band: InkBand, i: number) => band.start + Math.floor((i + 0.5) * band.length / modules);
+  for (let y = 0; y < modules; y++) {
+    const sourceY = centre(row, y);
+    for (let x = 0; x < modules; x++) {
+      if (!dark(centre(col, x), sourceY)) continue;
+      for (let dy = 0; dy < scale; dy++) {
+        const offset = ((y + margin) * scale + dy) * size + (x + margin) * scale;
+        for (let dx = 0; dx < scale; dx++) {
+          const i = 4 * (offset + dx);
+          pixels[i] = pixels[i + 1] = pixels[i + 2] = 0;
+        }
+      }
+    }
+  }
+  return { pixels, size };
 }
 
 /**
@@ -286,11 +316,12 @@ async function scanPrintedRows(bitmap: ImageBitmap, add: (value: string) => bool
   }
 
   const canvas = document.createElement("canvas");
-  // Try four pixels per version-25 module first. A different sampling grid
-  // recovers dense squares when the first resampling blurs their edges.
-  const sides = [117 * 4, 600];
+  // The last symbol can have fewer modules. Keep a general crop for that
+  // case and for photos where the square isn't perfectly aligned.
+  const side = 600;
   const border = 16;
-  canvas.width = canvas.height = Math.max(...sides) + 2 * border;
+  const size = side + 2 * border;
+  canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return;
   const sx = bitmap.width / width;
@@ -308,20 +339,21 @@ async function scanPrintedRows(bitmap: ImageBitmap, add: (value: string) => bool
     if (squares.length < 2) continue;
     const jsqr = await loadJsqr();
     for (const col of squares) {
-      for (const side of sides) {
-        if (attempts++ >= MAX_CODES_PER_IMAGE) return;
-        const size = side + 2 * border;
-        ctx.fillStyle = "white";
-        ctx.fillRect(0, 0, size, size);
-        ctx.drawImage(bitmap, col.start * sx, row.start * sy, col.length * sx, row.length * sy,
-          border, border, side, side);
-        const pixels = ctx.getImageData(0, 0, size, size);
-        const code = jsqr(pixels.data, size, size, { inversionAttempts: "dontInvert" });
-        if (code?.data) {
-          add(code.data);
-          break;
-        }
+      if (attempts++ >= MAX_CODES_PER_IMAGE) return;
+      const grid = samplePrintGrid(dark, row, col);
+      const dense = jsqr(grid.pixels, grid.size, grid.size, { inversionAttempts: "dontInvert" });
+      if (dense?.data) {
+        add(dense.data);
+        continue;
       }
+      if (attempts++ >= MAX_CODES_PER_IMAGE) return;
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(bitmap, col.start * sx, row.start * sy, col.length * sx, row.length * sy,
+        border, border, side, side);
+      const pixels = ctx.getImageData(0, 0, size, size);
+      const code = jsqr(pixels.data, size, size, { inversionAttempts: "dontInvert" });
+      if (code?.data) add(code.data);
     }
   }
 }
