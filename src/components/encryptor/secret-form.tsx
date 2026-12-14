@@ -87,7 +87,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
   const nextRef = useRef<HTMLButtonElement>(null);
   const savedCopyForm = state.checkingSavedFile && state.guideScreen === "content" && !!state.file;
   const {
-    inputType, seedMode, seedWords, bip39, file, setFile, qrScanBusy,
+    inputType, seedMode, seedWords, seedChecksum, seedSeal, confirmSeedPhrase, bip39, file, setFile, qrScanBusy,
     qrInputRef, shareQrInputRef, textSecret, outputText, password,
     guided, guideScreen,
     generated, generatedSeen, showPassword, setShowPassword, showTextSecret, setShowTextSecret,
@@ -320,6 +320,9 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             revealed={showTextSecret}
             onRevealedChange={setShowTextSecret}
             bip39={bip39}
+            checksum={seedChecksum}
+            seal={seedSeal}
+            onConfirmChange={confirmSeedPhrase}
           />
         ) : (
           <div className="space-y-2">

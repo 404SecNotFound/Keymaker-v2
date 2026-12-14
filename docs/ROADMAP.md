@@ -1844,6 +1844,25 @@ whether a pending proof may be published and upgraded later; what the
 verification section would teach, and with which client; and whether this is
 worth a release asset for a project with one maintainer.
 
+### Seed checksum confirmation before sealing, shipped
+
+A BIP-39 phrase carries its own checksum, so a phrase that fails it was almost
+always copied wrong: a word swapped for another word on the list, or two words
+in the wrong order. Seed Phrase mode reported that in its status line and left
+Encrypt live, so a mistyped phrase could be sealed without anyone reading the
+warning. Now Encrypt waits until the checksum has been computed for the phrase
+as it stands, and a phrase that fails it is held until the person ticks a
+confirmation for that exact phrase. Any edit, including one that puts the same
+words back, and any trip through the text box, asks again. A phrase from a
+wallet that never followed the standard is still sealable. The rule is
+`src/lib/seed-seal-gate.ts`, pinned by `npm run test:seed-seal-gate` and
+`tests/browser/seed-checksum-confirm.spec.ts`.
+
+Not covered: the plain Text input. A phrase typed there is reported ("A word
+isn't recognised") and not held, because the text box is the way to seal
+anything that is not a phrase. Whether a phrase-shaped text with a failed
+checksum should ask the same question is open.
+
 ---
 
 ## Ongoing — not a phase, a standing obligation
