@@ -1255,10 +1255,9 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                                   need the password too" instead of contradicting it. */}
                               {accessPolicy.waysIn.some((w) => w.kind === "password-and-shares") ? (
                                 <p>
-                                  Splits a way in across several printed codes. As set below, they
-                                  require the password{useKeyFile && " and key file"} plus
-                                  any {shamirThreshold} of the {shamirCount}. Fewer
-                                  than {shamirThreshold} reveal nothing at all.
+                                  Any {shamirThreshold} of the {shamirCount} printed codes open this
+                                  backup only together with the password{useKeyFile && " and the key file"}.
+                                  Fewer than {shamirThreshold} codes cannot open it.
                                 </p>
                               ) : (
                                 <p>
