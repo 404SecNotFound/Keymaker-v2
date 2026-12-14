@@ -34,7 +34,7 @@
 import { decryptFile as legacyDecryptFile } from "./crypto";
 // Types only, erased at build time: the runtime dependency on keym-v2.ts stays
 // the one lazy `loadKeym2()` below (see `decryptData`).
-import type { Keym2ByteSink, Keym2Slot } from "./keym-v2";
+import type { Keym2ByteSink, Keym2Slot, WriteObserver } from "./keym-v2";
 
 export const KEYM_MAGIC = new Uint8Array([0x4b, 0x45, 0x59, 0x4d]); // "KEYM"
 export const KEYM_VERSION = 1;
@@ -1216,7 +1216,7 @@ export async function encryptContainer(
   dataBuffer: ArrayBuffer,
   password: string,
   keyFileBuffer: ArrayBuffer | null,
-  options: KeymakerOptions
+  options: KeymakerOptions & WriteObserver
 ): Promise<ArrayBuffer> {
   try {
     validateCommon(dataBuffer, password, true);
@@ -1246,7 +1246,7 @@ export async function encryptContainer(
         new Uint8Array(dataBuffer),
         password,
         keyFileBuffer ? new Uint8Array(keyFileBuffer) : null,
-        { kdf: options.kdf, cipher },
+        { kdf: options.kdf, cipher, onWriteStage: options.onWriteStage },
         options.padded ? KEYM2_VERSION_V4 : KEYM2_VERSION
       );
       return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
@@ -1277,7 +1277,7 @@ export async function encryptContainerWithSharesRequired(
   dataBuffer: ArrayBuffer,
   password: string,
   keyFileBuffer: ArrayBuffer | null,
-  options: KeymakerOptions,
+  options: KeymakerOptions & WriteObserver,
   threshold: number,
   count: number
 ): Promise<{ data: ArrayBuffer; shares: string[] }> {
@@ -1298,7 +1298,7 @@ export async function encryptContainerWithSharesRequired(
         new Uint8Array(dataBuffer),
         password,
         keyFileBuffer ? new Uint8Array(keyFileBuffer) : null,
-        { kdf: options.kdf, cipher: options.cipher },
+        { kdf: options.kdf, cipher: options.cipher, onWriteStage: options.onWriteStage },
         threshold,
         count,
         options.padded ? KEYM2_VERSION_V4 : KEYM2_VERSION
@@ -1336,7 +1336,7 @@ export async function encryptContainerWithSlots(
   dataBuffer: ArrayBuffer,
   password: string,
   keyFileBuffer: ArrayBuffer | null,
-  options: KeymakerOptions,
+  options: KeymakerOptions & WriteObserver,
   slots: {
     shamir?: { threshold: number; count: number } | undefined;
     passkey?: { prfOutput: Uint8Array; salt: Uint8Array } | undefined;
@@ -1364,7 +1364,7 @@ export async function encryptContainerWithSlots(
         new Uint8Array(dataBuffer),
         password,
         keyFileBuffer ? new Uint8Array(keyFileBuffer) : null,
-        { kdf: options.kdf, cipher },
+        { kdf: options.kdf, cipher, onWriteStage: options.onWriteStage },
         slots,
         options.padded ? KEYM2_VERSION_V4 : KEYM2_VERSION
       );
@@ -1970,7 +1970,7 @@ export async function encryptContainerToSink(
   file: Blob,
   password: string,
   keyFileBuffer: ArrayBuffer | null,
-  options: KeymakerOptions,
+  options: KeymakerOptions & WriteObserver,
   slots: StreamSlots,
   sink: Keym2ByteSink
 ): Promise<{ bytes: number; head: Uint8Array; shares?: string[] }> {
@@ -2009,7 +2009,7 @@ export async function encryptContainerToSink(
     const version = options.padded ? keym2.KEYM2_VERSION_V4 : keym2.KEYM2_VERSION;
     const source = keym2.blobSource(file);
     const keyFile = keyFileBuffer ? new Uint8Array(keyFileBuffer) : null;
-    const kopts = { kdf: options.kdf, cipher };
+    const kopts = { kdf: options.kdf, cipher, onWriteStage: options.onWriteStage };
     let written: { bytes: number; head: Uint8Array; shares?: string[] };
     if (shamir?.withPassword) {
       written = await keym2.encryptKeym2WithSharesRequiredToSink(
