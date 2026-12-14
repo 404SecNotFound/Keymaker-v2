@@ -714,6 +714,35 @@ test.describe("a printed backup can be scanned back in", () => {
   });
 });
 
+test("the printer sample leaves no workspace layout to produce blank pages", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Recovery", exact: true }).click();
+  await page.getByText("Test your printer", { exact: true }).click();
+  // Retain just the sheet handed to print so Playwright can apply print media
+  // after the synchronous print call and React's cleanup have both finished.
+  await page.evaluate(() => {
+    window.print = () => {
+      const sheet = document.querySelector("body > .km-test-sheet")!;
+      const snapshot = sheet.cloneNode(true) as HTMLElement;
+      snapshot.id = "sample-snapshot";
+      document.body.append(snapshot);
+    };
+  });
+  await page.getByRole("button", { name: "Print test sheet" }).click();
+  const sample = page.locator("#sample-snapshot");
+  await expect(sample).toHaveCount(1);
+  await expect(page.locator(".km-test-sheet")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  await expect(sample).toBeVisible();
+  expect(await page.locator("body > :not(.km-test-sheet)").evaluateAll(nodes =>
+    nodes.filter(node => node.getClientRects().length).map(node => node.tagName)
+  )).toEqual([]);
+  const mm = (px: number) => px * 25.4 / 96;
+  const width = (selector: string) => sample.locator(selector).evaluate(el => el.getBoundingClientRect().width);
+  expect(mm(await width("svg"))).toBeCloseTo(46, 1);
+  expect(mm(await width(".km-ruler"))).toBeCloseTo(50, 1);
+});
+
 test("a printer test is readable but never verifies a real backup", async ({ page }) => {
   await page.goto("/");
   await useTextMode(page);

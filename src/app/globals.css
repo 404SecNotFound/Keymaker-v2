@@ -1679,6 +1679,10 @@ div.kc-probe[data-state=done] svg { color: white; background: #146eff; border-ra
 .km-printer-test[open] { padding-bottom: 12px; }
 .km-printer-test p:empty { display: none; }
 @media print {
+  /* The sample is a direct child of body. Hidden workspace content would
+     still occupy space and push a blank second page through the printer. */
+  body:has(> .km-test-sheet) { min-height: 0; }
+  body:has(> .km-test-sheet) > :not(.km-test-sheet) { display: none !important; }
   .km-test-sheet { text-align: center; }
   .km-test-sheet .pv-qr { margin: 12mm auto; }
   .km-test-sheet svg { margin: 0 auto; }

@@ -1,8 +1,8 @@
 import { test, expect, type Page, type Browser, type TestInfo } from "@playwright/test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { STRONG_PASSWORD } from "./helpers";
-import { chosenFile, hasDialog, instrument, picker, type PickerRecord, workerOps, writePlaintext } from "./stream-helpers";
+import { chosenFile, exportChosenFile, hasDialog, instrument, picker, type PickerRecord, workerOps, writePlaintext } from "./stream-helpers";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -459,6 +459,50 @@ test("a spare repeats only ciphertext, checks independently and restores in a cl
   await expect(status).toContainText("Choose the spare");
   await page.keyboard.press("Escape");
   await restoreAndCompare(page, browser, info, spare);
+});
+
+test("a streamed backup checks a file-manager spare through the final byte", async ({ page }, info) => {
+  await instrument(page);
+  await page.goto("/");
+  test.skip(!(await hasDialog(page)), "requires a browser with a save dialog");
+  await expect(scene(page)).toHaveAttribute("data-scene", "tray");
+  await page.locator("#encrypt-file").setInputFiles(writePlaintext(info));
+  await page.getByRole("button", { name: "Set passphrase" }).click();
+  await page.getByPlaceholder("Enter a strong password").fill(STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Review backup" }).click();
+  await page.getByRole("button", { name: "Encrypt & save" }).click();
+  await expect(scene(page)).toHaveAttribute("data-scene", "saved", { timeout: 60_000 });
+
+  // Export the picker stand-in's committed file to disk, then copy it just
+  // as a file manager would. Both checks use the same path and size.
+  const saved = info.outputPath("streamed.keym");
+  const spare = info.outputPath("manual-copy.keym");
+  await exportChosenFile(page, saved);
+  await copyFile(saved, spare);
+  await page.getByRole("button", { name: "Verify saved backup" }).click();
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Make a spare copy" }).click({ timeout: 60_000 });
+  expect(await workerOps(page)).toContain("open-stream");
+  const dialog = page.getByRole("dialog", { name: "Make a spare copy" });
+  await expect(dialog).toContainText("with your file manager");
+  await expect(dialog.getByRole("button", { name: "Download spare" })).toHaveCount(0);
+  const status = page.getByTestId("spare-status");
+  const input = page.getByTestId("spare-input");
+  await input.setInputFiles(spare);
+  await expect(status).toContainText("File matches");
+
+  const file = await open(spare, "r+");
+  try {
+    const last = (await file.stat()).size - 1;
+    const byte = Buffer.alloc(1);
+    await file.read(byte, 0, 1, last);
+    byte[0] = byte[0]! ^ 1;
+    await file.write(byte, 0, 1, last);
+  } finally {
+    await file.close();
+  }
+  await input.setInputFiles(spare);
+  await expect(status).toContainText("This file differs");
 });
 
 test("a multi-chunk spare can be cancelled without a late download", async ({ page }, info) => {
