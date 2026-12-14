@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { visible, useTextMode, selectCrypto, capturePrintedSymbols, STRONG_PASSWORD } from "./helpers";
+import { appReady, visible, useTextMode, selectCrypto, capturePrintedSymbols, STRONG_PASSWORD } from "./helpers";
 
 /**
  * The visible step order (roadmap Section 06, part b).
@@ -150,6 +150,9 @@ test("each step's label and state share its row at the width the screenshots use
   // row it names.
   await page.setViewportSize({ width: 1180, height: 1140 });
   await page.goto("/");
+  // This list replaces the guided stepper when the stored preference loads.
+  await appReady(page);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const rows = await page.getByTestId("workflow-steps").locator("li").evaluateAll((items) =>
     items.map((li) => {
       const mid = (el: Element | null) => {
