@@ -1,20 +1,52 @@
 # Changelog
 
-## Unreleased
+## Keymaker v2.5.0
+
+Create a file backup and verify the copy you saved.
+
+Turn **Guide** on and choose **Encrypt → File**. Drop a file or browse for
+one. The blue circuit follows encryption automatically. After the download
+finishes, choose **Verify saved backup** and open that file from disk.
+The shield appears only when the file authenticates and its SHA-256 matches
+the encrypted backup created in this session.
+
+**Verify only** checks the backup without exporting plaintext. To restore
+the file, choose **Decrypt** and turn **Verify only** off. The backup format
+is unchanged. Existing backups do not need conversion.
+
+This release also adds streaming for large files in supported browsers,
+startup self-tests, a checksum confirmation for seed phrases and clearer
+recovery instructions.
 
 ### Added
+- **A guided file backup and verification screen.** The circuit follows the
+  writer through key derivation, key wrapping and payload encryption. You
+  can pause the animation or use your device's reduced motion setting.
+  A download that has started and a direct save that has finished have
+  distinct messages. Neither earns the verification shield.
+- **A receipt for the selected copy.** A different valid backup, a fresh
+  session with no original fingerprint and a change to recovery options
+  each have their own result. After an unsuccessful check, you can retry
+  with the same file or choose another copy.
+- **An interactive example.** Replay the stages and compare two copies of
+  a public sample before and after a passphrase change. The example leaves
+  your file untouched. The inspector limits its live preview to validated
+  header fields.
+- **Startup self-tests.** The page and its crypto worker check published
+  test vectors before processing data. The page also checks that the
+  worker belongs to the same build.
+- **Checksum confirmation for seed phrases.** If the BIP-39 checksum
+  fails, Encrypt waits for you to confirm the exact words. Editing them
+  clears that confirmation.
 - **A "Download for offline use" control in the top bar.** It opens a short
   dialog with links to the latest release on GitHub, to the steps that check it
   and to the README's steps for serving it locally. The release is a tarball
   that has to be checked and then served from a local web server, and the
   dialog says so; it does not open from a `file://` address. The links are
   plain links and the page makes no request of its own.
-- **A guide.** On a first visit the app walks through its pages. Encrypt and
-  Decrypt show their form one step at a time, with a heading that says what
-  to do now and Back and Next. Recovery, Audio, Tools and the workspace show
-  a short numbered how-to. A Guide switch in the top bar turns it off and on.
-  The form itself is unchanged, and with the guide off it is shown whole, as
-  before.
+- **A guide across the app.** On a first visit, Encrypt and Decrypt show
+  one step at a time. Recovery, Audio, Tools and the workspace show short
+  instructions. Turn Guide off in the top bar to see the full form.
 - **A generated password must be shown before it can seal a backup.** The
   field is masked and the password is cleared once the backup is sealed, so
   Encrypt is held until Show has been pressed, and so is Next on the guide's
@@ -36,6 +68,12 @@
   dialog.
 
 ### Fixed
+- **The verified circuit fits on short phones** even when the fingerprint
+  wraps onto a second line. WebKit can deliver the final progress signal
+  after the worker finishes without changing the completed receipt.
+- **Chromium session restore.** The result, recovery strip and rehearsal
+  fields now turn off autocomplete so Chromium omits their contents from
+  session restore.
 - **Encrypt for a file above 100 MB no longer opens the save dialog before the
   background worker has answered, and the file limit now follows the worker.**
   The page asked once, at load, whether a worker could run, and kept that
@@ -251,6 +289,12 @@
   the directory.
 
 ### Changed
+- **New backups using Argon2id require at least 19 MiB and two passes.**
+  Older backups with lower settings can still be opened.
+- **Release verification.** The release workflow checks that the tagged
+  commit is on `main`, compares independently built manifests and checks the
+  packaged files before publication. The recovery and verification recipes
+  use the same directory for checking and serving a downloaded build.
 - **The file box says which limit applies in this browser.** It reads "1 GB
   max, saved where you choose" where the browser can stream, and "100 MB max
   in this browser" where it cannot. Firefox and Safari have no save dialog and
