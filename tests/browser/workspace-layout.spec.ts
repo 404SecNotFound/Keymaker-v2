@@ -79,6 +79,7 @@ test("visiting recovery preserves the controlled form without duplicate secret f
 });
 
 test("typography accents separate structure, body copy and actual password feedback", async ({ page }) => {
+  await appReady(page);
   await expect(page.locator(".km-section-number").first()).toHaveCSS("color", "rgb(158, 197, 255)");
   await expect(page.locator("#encrypt-content-title")).toHaveCSS("color", "rgb(158, 197, 255)");
   await expect(page.locator("#encrypt-protection-title")).toHaveCSS("color", "rgb(158, 197, 255)");

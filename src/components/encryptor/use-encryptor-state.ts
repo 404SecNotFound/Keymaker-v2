@@ -29,7 +29,7 @@ import type { InspectorPlan } from "@/components/container-inspector";
 import type { CommandBarItem } from "@/components/command-bar";
 import { emptySeedWords, seedWordsFromText } from "@/components/seed-grid";
 import { seedSealBlocked, seedSealState, type SeedChecksum } from "@/lib/seed-seal-gate";
-import { armorKeym2, KEYM2_HEADER_PEEK_BYTES } from "@/lib/keym-v2";
+import { armorKeym2, KEYM2_HEADER_PEEK_BYTES, type WriteStage } from "@/lib/keym-v2";
 import { accessPolicy, describeWayIn, enrolsPasskey, shamirRequestOf, type AccessPolicy } from "@/lib/access-policy";
 import {
   describeAccessRule,
@@ -411,6 +411,9 @@ export function useEncryptorState() {
   const [useKeyFile, setUseKeyFile] = useState(false);
   const [keyFile, setKeyFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  // Visual activity only. Completion still comes exclusively from the receipt
+  // or the verifier. Never put file contents or credentials in this state.
+  const [fileActivity, setFileActivity] = useState<WriteStage | "assembling" | "verifying" | null>(null);
   // The last failure of Encrypt/Decrypt/Verify, kept beside the button until
   // the next attempt. A toast alone vanished after a few seconds, leaving no
   // record of why nothing happened. Tagged with its mode because the form is
@@ -855,7 +858,13 @@ export function useEncryptorState() {
    */
   const [wipeAck, setWipeAck] = useState(false);
   /** Decrypt-side twin: read live off the loaded input, before any unlock. */
-  const [decryptPeek, setDecryptPeekState] = useState<Uint8Array | null>(null);
+  const decryptSource = mode === "decrypt" ? (inputType === "file" ? file : textSecret) : null;
+  // An old peek cannot describe a replacement input. Keep only a token with
+  // the header, so the inspector never retains a File or a full armored paste.
+  const peekSourceId = useMemo(() => Symbol(), [decryptSource]);
+  type InputPeek = { bytes: Uint8Array; sourceId: symbol; totalLength: number | null };
+  const [observed, setDecryptPeekState] = useState<InputPeek | null>(null);
+  const decryptPeek = observed?.sourceId === peekSourceId ? observed : null;
   /**
    * What `decryptPeek` will hold once the writes made so far have rendered.
    *
@@ -870,8 +879,8 @@ export function useEncryptorState() {
    * queued. The value stored is the one most recently written, in the order
    * the writes were made, which is also the order React applies them in.
    */
-  const decryptPeekRef = useRef<Uint8Array | null>(null);
-  const setDecryptPeek = useCallback((next: Uint8Array | null) => {
+  const decryptPeekRef = useRef<InputPeek | null>(null);
+  const setDecryptPeek = useCallback((next: InputPeek | null) => {
     if (next === null && decryptPeekRef.current === null) return;
     decryptPeekRef.current = next;
     setDecryptPeekState(next);
@@ -1490,6 +1499,7 @@ export function useEncryptorState() {
     setResealOffer(null);
     setResealNotice(null);
     setVerifyResult(null);
+    setProcessError(null);
     // A streamed decrypt waiting to be saved. The worker holds its keys and
     // chunk 0, and `cancelAllCryptoWork` above has just terminated it, which
     // is what ends the session; this takes the page's half.
@@ -1557,8 +1567,8 @@ export function useEncryptorState() {
    * choice rather than a secret — so it is the one line that does not belong
    * in `clearSensitiveState`.
    */
-  const resetState = useCallback(() => {
-    clearSensitiveState({ keepingBackup: true });
+  const resetState = useCallback((keepingBackup = true) => {
+    clearSensitiveState({ keepingBackup });
     setInputType('file');
     setSeedMode(false);
     setWipeAck(false);
@@ -2293,7 +2303,7 @@ export function useEncryptorState() {
    *   in-memory cap everywhere.
    */
   const handleFileChange = useCallback((
-    e: ChangeEvent<HTMLInputElement> | DragEvent<HTMLDivElement>,
+    e: ChangeEvent<HTMLInputElement> | DragEvent<HTMLElement>,
     setter: (file: File | null) => void,
     kind: "keyfile" | "plaintext" | "container" = "keyfile"
   ) => {
@@ -2574,6 +2584,8 @@ export function useEncryptorState() {
     [useKeyFile, keyFile, shamirEnabled, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled]
   );
 
+  const checkingSavedFile = guided && mode === "decrypt" && verifyOnly &&
+    inputType === "file" && created?.inputType === "file" && receipt?.onScreen === false;
   const processData = useCallback(async () => {
     // Reentrancy guard.
     //
@@ -2853,6 +2865,13 @@ export function useEncryptorState() {
       setSaveProgress(0);
     }
 
+    setFileActivity(null);
+    const onWriteStage = inputType === "file" && guided ? (stage: WriteStage) => {
+      if (!isStale()) setFileActivity(stage);
+    } : undefined;
+    // In the guided read-back, the file and credentials share one form.
+    // Only a job that passed validation may replace it with the result view.
+    if (checkingSavedFile) setGuideScreen("review");
     setIsLoading(true);
     setProcessError(null);
     setOutputText('');
@@ -3057,7 +3076,8 @@ export function useEncryptorState() {
               }
             },
             shamirRequestOf(policy),
-            passkey
+            passkey,
+            onWriteStage
           );
           // Transferred to the worker; nothing of it is left here.
           keyFileBuffer = null;
@@ -3069,6 +3089,7 @@ export function useEncryptorState() {
           // written with must reach the page with it.
           if (isStale()) return;
           committingRef.current = true;
+          setFileActivity("assembling");
           setSaveCommitting(true);
           await saveTo.commit();
           committingRef.current = false;
@@ -3109,9 +3130,11 @@ export function useEncryptorState() {
           keyFileBuffer,
           { kdf, cipher: cipherChoice, padded: hideSize },
           shamirRequestOf(policy),
-          passkey
+          passkey,
+          onWriteStage
         );
         resultBuffer = encrypted.data;
+        if (!isStale() && inputType === "file") setFileActivity("assembling");
         // The inspector's copy of what was just written: header and slot
         // table only, sliced synchronously — the note below forbids an await
         // in this window, and this needs none.
@@ -3515,6 +3538,7 @@ export function useEncryptorState() {
           let inputDigest: string | null;
           let verified: Awaited<ReturnType<typeof verifyViaWorker>>;
           if (streamVerify) {
+            setFileActivity("verifying");
             const streamed = await verifyFileViaWorker(
               file!,
               mutablePassword,
@@ -3528,6 +3552,7 @@ export function useEncryptorState() {
           } else {
             inputDigest = createdDigest ? await sha256Hex(new Uint8Array(inputBuffer!)) : null;
             if (isStale()) return;
+            if (inputType === "file") setFileActivity("verifying");
             verified = await verifyViaWorker(
               inputBuffer!,
               mutablePassword,
@@ -3542,20 +3567,25 @@ export function useEncryptorState() {
           setSlotTableWarning(verified.slotTable === "changed");
           // Nothing was kept that could be carried over.
           setResealOffer(null);
+          const copyMatch = createdDigest === null || inputDigest === null ? "unknown"
+            : inputDigest === createdDigest ? "same" : "different";
           setVerifyResult({
+            copyMatch,
             detail: info,
             bytes: verified.bytes,
             method: verified.openedBy,
             inWorker: verified.inWorker,
             checked: checkedInput,
           });
-          if (createdDigest && inputDigest === createdDigest) {
+          if (copyMatch === "same") {
             dispatchWorkflow({
               type: "verified",
               check: { how: verified.openedBy, fromFile: inputType === 'file', at: new Date().toISOString() },
             });
           }
-          finishOperation(null, {
+          // The guided receipt announces the actual verdict, including any
+          // mismatch. A second success toast can obscure or contradict it.
+          finishOperation(null, guided && inputType === "file" ? null : {
             title: "Verified — the backup opens",
             description: "The contents were checked and discarded without being shown.",
           });
@@ -3715,9 +3745,11 @@ export function useEncryptorState() {
         // saved, and what may be left where the user chose to save.
         const safeMessage = error instanceof SaveFailed || isUserFacingError(error)
           ? error.message
-          : mode === 'decrypt'
-            ? 'Decryption failed. The password or key file may be incorrect, or the data may be corrupted.'
-            : 'Processing failed. Please try again.';
+          : guided && mode === 'decrypt' && verifyOnly && inputType === 'file'
+            ? 'The unlock details may be incorrect, or the file may be damaged.'
+            : mode === 'decrypt'
+              ? 'Decryption failed. The password or key file may be incorrect, or the data may be corrupted.'
+              : 'Processing failed. Please try again.';
 
         if (!isStale()) {
           // Inline and announced (role="alert" beside the button), in place of
@@ -3766,7 +3798,7 @@ export function useEncryptorState() {
     // the render before the user touched any of them, so the share path took
     // the no-credential exit while every control leading to it looked live —
     // a click that did nothing at all, with no error to explain it.
-  }, [file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
+  }, [checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
   // After the commit in which `processData` changed: a press waiting on the
   // worker reads this to learn that what it was acting on has changed.
   useEffect(() => {
@@ -4079,7 +4111,7 @@ export function useEncryptorState() {
       try {
         if (inputType === "file" && file) {
           const head = await file.slice(0, KEYM2_HEADER_PEEK_BYTES).arrayBuffer();
-          if (!cancelled) setDecryptPeek(new Uint8Array(head));
+          if (!cancelled) setDecryptPeek({ bytes: new Uint8Array(head), sourceId: peekSourceId, totalLength: file.size });
           return;
         }
         if (inputType === "text") {
@@ -4095,7 +4127,11 @@ export function useEncryptorState() {
             const head = dearmorKeym2(
               trimmed.slice(0, KEYM_V2_TEXT_PREFIX.length + 1392)
             );
-            if (!cancelled) setDecryptPeek(head.subarray(0, KEYM2_HEADER_PEEK_BYTES));
+            if (!cancelled) setDecryptPeek({
+              bytes: head.subarray(0, KEYM2_HEADER_PEEK_BYTES),
+              sourceId: peekSourceId,
+              totalLength: trimmed.length <= KEYM_V2_TEXT_PREFIX.length + 1392 ? head.length : null,
+            });
             return;
           }
         }
@@ -4107,7 +4143,7 @@ export function useEncryptorState() {
     return () => {
       cancelled = true;
     };
-  }, [mode, inputType, file, textSecret]);
+  }, [mode, inputType, file, textSecret, peekSourceId]);
 
   /**
    * The encrypt side of the pane restates the form, it does not predict the
@@ -4632,6 +4668,32 @@ export function useEncryptorState() {
     }
   };
 
+  const retryFileCheck = (chooseAnother: boolean) => {
+    if (isLoading || !guided || mode !== "decrypt" || !verifyOnly || inputType !== "file") return;
+    if (chooseAnother) resetState();
+    setProcessError(null);
+    setVerifyResult(null);
+    setSlotTableWarning(false);
+    setDecryptInfo(null);
+    // Standalone checks have a separate access screen. Clear the old verdict
+    // before review, or it can hide the submit button on the next attempt.
+    setGuideScreen(chooseAnother || checkingSavedFile ? "content" : "access");
+  };
+
+  // This explicit new task is different from a tab visit, which keeps the
+  // receipt and its digest available for further recovery checks.
+  const protectAnotherFile = () => {
+    if (isLoading || committingRef.current || mode !== "decrypt" || !verifyOnly ||
+        verifyResult?.copyMatch !== "same" || verifyDiffers || slotTableWarning ||
+        created?.inputType !== "file" || inputType !== "file") return;
+    resetState(false);
+    setVerifyOnly(false);
+    setIsAdvancedOpen(false);
+    formModeRef.current = "encrypt";
+    setMode("encrypt");
+    setGuideScreen("content");
+  };
+
   const returnToBackupTest = (withShares: boolean) => {
     const armored = receipt?.onScreen ? createdArmor : "";
     handleModeChange("decrypt");
@@ -4670,7 +4732,8 @@ export function useEncryptorState() {
     password, setPassword,
     generated, setGenerated,
     showPassword, setShowPassword,
-    guided, setGuided, guideScreen, setGuideScreen, generatedSeen, backupExists,
+    guided, setGuided, guideScreen, setGuideScreen, generatedSeen, backupExists, protectAnotherFile,
+    checkingSavedFile, retryFileCheck,
     showTextSecret, setShowTextSecret,
     isAdvancedOpen, setIsAdvancedOpen,
     formatDetail, setFormatDetail,
@@ -4692,7 +4755,7 @@ export function useEncryptorState() {
     showDecryptedText, setShowDecryptedText,
     useKeyFile, setUseKeyFile,
     keyFile, setKeyFile,
-    isLoading, setIsLoading,
+    isLoading, setIsLoading, fileActivity: isLoading ? fileActivity : null,
     isLoadingRef,
     unlockCostNotice, setUnlockCostNotice,
     isCryptoAvailable, setIsCryptoAvailable,

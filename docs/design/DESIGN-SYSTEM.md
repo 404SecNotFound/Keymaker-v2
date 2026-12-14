@@ -119,6 +119,34 @@ A downloaded file is only a download request; the user must confirm their saved
 copy. Recovery shares configured is not the same as shares issued. Verification
 states which method was tested and never renders or downloads plaintext.
 
+## Guided file verification
+
+The file guide pairs one form with an automatic circuit. At phone widths the
+form comes first. Short screens use compact labels and show the illustration
+before secondary controls. Each live indicator has a text equivalent. Only the
+sample replay has selectable chapters. **Container details** holds the byte
+inspector and the build integrity check.
+
+The same-origin circuit plate and SVG share a 1536 × 1024 coordinate system.
+The writer signals power the traces. The reader reports unlocking and
+authentication together. A download gets a lock. An authenticated match with
+the current creation digest earns all four indicators and the blue shield.
+A fresh session, changed recovery options, mismatched copy or failed attempt
+cannot earn it. The receipt reports the method, size and encrypted fingerprint.
+
+The shield rises, draws its check and sends one ring across the board. Light
+effects stay within the illustration and completed checks. Pause and reduced
+motion show the settled result. No animation delays the receipt, enables a
+control or changes verification state.
+
+For a failed check, the circuit returns to idle. The amber alert identifies
+the selected file and size. **Try again** retains that selection and opens
+the unlock controls. **Choose another file** clears the inputs and becomes
+primary when the selected file opens but differs from the original download.
+Use the same authentication message for an incorrect passphrase and damaged
+ciphertext. The circuit must never suggest which of those checks failed.
+The warning settles once, without a flash or a repeating pulse.
+
 ## Illustration plates
 
 Three raster plates, one each on Workspace, Docs and Recovery: a cipher field,

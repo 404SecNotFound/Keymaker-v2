@@ -539,6 +539,11 @@ function parseKeym2Head(head: Uint8Array, totalLength: number): Keym2Head {
     // be answering a different question from the one §6 asks.
     throw new Error("KEYM: parseKeym2Head needs the container's leading bytes.");
   }
+  return readKeym2Table(head, totalLength);
+}
+
+/** The writer keeps only the complete table after a direct save. */
+function readKeym2Table(head: Uint8Array, totalLength: number): Keym2Head {
   const core = parseKeym2CoreHeader(head);
 
   const slotCount = head[keym2SlotCountOffset(core.version)] as number;
@@ -550,7 +555,7 @@ function parseKeym2Head(head: Uint8Array, totalLength: number): Keym2Head {
 
   // §6: shorter than payload_offset plus the minimum payload for one chunk.
   // The smallest chunk is zero plaintext bytes and its tag(s).
-  if (totalLength < payloadOffset + core.tagOverhead) reject();
+  if (head.length < payloadOffset || totalLength < payloadOffset + core.tagOverhead) reject();
 
   const records: Uint8Array[] = [];
   for (let i = 0; i < slotCount; i++) {
@@ -568,6 +573,15 @@ function parseKeym2Head(head: Uint8Array, totalLength: number): Keym2Head {
         : null,
     payloadOffset,
   };
+}
+
+/** Read-only layout for the inspector. A partial armored paste supplies no
+ * total length. Its bounded prefix can establish header ranges only. */
+export function inspectKeym2Head(peek: Uint8Array, totalLength: number | null): Keym2Head {
+  if (totalLength !== null && (!Number.isSafeInteger(totalLength) || totalLength < peek.length)) reject();
+  const head = readKeym2Table(peek, totalLength ?? peek.length);
+  if (totalLength !== null) chunkGeometry(totalLength - head.payloadOffset, head.core.tagOverhead);
+  return head;
 }
 
 /**
@@ -1633,7 +1647,18 @@ async function opensFirstChunk(container: Keym2Container, master: Uint8Array): P
 // Public API
 // ---------------------------------------------------------------------------
 
-export interface Keym2Options {
+/** Optional local presentation observer. A stage is never a success signal. */
+export type WriteStage = "deriving" | "wrapping" | "sealing";
+export interface WriteObserver {
+  onWriteStage?: ((stage: WriteStage) => void) | undefined;
+}
+
+function signalWrite(observer: WriteObserver, stage: WriteStage): void {
+  // A disconnected display must never interrupt the writer.
+  try { observer.onWriteStage?.(stage); } catch { /* no effect on the container */ }
+}
+
+export interface Keym2Options extends WriteObserver {
   kdf: KdfParams;
   cipher: CipherId;
   /** See `KeymakerOptions.enforceWritePolicy`: the conformance bridge's opt-out. */
@@ -2000,7 +2025,7 @@ export async function encryptKeym2WithExplicitSecretsToSink(
     throw new KeymakerError("invalid-input", `KEYM: unknown container version ${version}.`);
   }
   const prefix = packSlotPrefix(options.kdf, keyFile ? SLOT_FLAG_KEYFILE : 0, salt);
-  return writeKeym2ToSink(source, options.cipher, masterKey, version, containerId, prefix, sink, async () => {
+  return writeKeym2ToSink(source, options, masterKey, version, containerId, prefix, sink, async () => {
     // `finally`, not a trailing call: `kdfInput` holds the NFC password bytes and
     // the key-file digest, and `deriveSlotKey` throws on reachable input — an
     // Argon2id slot at §6's memory ceiling on a device that cannot allocate it,
@@ -2026,7 +2051,7 @@ export async function encryptKeym2WithExplicitSecretsToSink(
  */
 async function writeKeym2ToSink(
   source: Keym2ByteSource,
-  cipher: CipherId,
+  options: Keym2Options,
   masterKey: Uint8Array,
   version: number,
   containerId: Uint8Array,
@@ -2034,7 +2059,7 @@ async function writeKeym2ToSink(
   sink: Keym2ByteSink,
   slotKey: () => Promise<Uint8Array>
 ): Promise<Keym2WriteSummary> {
-  return writeKeym2SlotsToSink(source, cipher, masterKey, version, containerId, [{ prefix, slotKey }], sink);
+  return writeKeym2SlotsToSink(source, options, masterKey, version, containerId, [{ prefix, slotKey }], sink);
 }
 
 /** One slot to write: its prefix, and how to derive the key that wraps the master key into it. */
@@ -2072,13 +2097,14 @@ interface Keym2SlotSpec {
  */
 async function writeKeym2SlotsToSink(
   source: Keym2ByteSource,
-  cipher: CipherId,
+  options: Keym2Options,
   masterKey: Uint8Array,
   version: number,
   containerId: Uint8Array,
   slots: Keym2SlotSpec[],
   sink: Keym2ByteSink
 ): Promise<Keym2WriteSummary> {
+  const { cipher } = options;
   if (!isKnownKeym2Version(version)) {
     throw new KeymakerError("invalid-input", `KEYM: unknown container version ${version}.`);
   }
@@ -2115,9 +2141,12 @@ async function writeKeym2SlotsToSink(
   const streamLength = padded ? keym2PaddedLen(PAD_PREFIX_LEN + plaintextLength) : plaintextLength;
 
   const records: Uint8Array[] = [];
+  // One signal per boundary, independent of the number of access methods.
+  signalWrite(options, "deriving");
   for (const { prefix, slotKey } of slots) {
     const key = await slotKey();
     try {
+      if (records.length === 0) signalWrite(options, "wrapping");
       records.push(concat([prefix, await wrapMasterKey(cipher, key, masterKey, concat([coreBytes, prefix]))]));
     } finally {
       secureErase(key);
@@ -2142,6 +2171,7 @@ async function writeKeym2SlotsToSink(
     const summaryHead = head.slice();
     await sink.write(head);
     let written = summaryHead.length;
+    signalWrite(options, "sealing");
 
     for (let i = 0; i < count; i++) {
       const start = i * KEYM2_CHUNK_SIZE;
@@ -2267,7 +2297,7 @@ export async function encryptKeym2WithSharesRequiredToSink(
     const prefix = packSlotPrefix(options.kdf, keyFile ? SLOT_FLAG_KEYFILE : 0, salt, KEYM2_SLOT_TYPE_BOTH);
     const summary = await writeKeym2ToSink(
       source,
-      options.cipher,
+      options,
       masterKey,
       version,
       containerId,
@@ -2466,7 +2496,7 @@ export async function encryptKeym2WithSlotsToSink(
       });
     }
 
-    const summary = await writeKeym2SlotsToSink(source, options.cipher, masterKey, version, containerId, specs, sink);
+    const summary = await writeKeym2SlotsToSink(source, options, masterKey, version, containerId, specs, sink);
 
     if (!shareSalt || !shamirModule || !slots.shamir) return summary;
     // Encoded only once the container exists: a write that failed returns no

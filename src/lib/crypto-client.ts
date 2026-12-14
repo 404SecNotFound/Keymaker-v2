@@ -32,6 +32,7 @@ import {
   type DetectedFormat,
   type OpenedBy,
 } from "./keymaker-crypto";
+import type { WriteStage } from "./keym-v2";
 import type { CryptoRequest, CryptoResponse } from "./crypto-worker";
 import { ProbePolicy, PROBE_TIMEOUT_MS } from "./worker-probe-policy";
 import { calibrateArgon2, type Calibration } from "./kdf-calibration";
@@ -562,7 +563,8 @@ export function cancelAllCryptoWork(): boolean {
 function post<T extends CryptoResponse>(
   w: Worker,
   request: CryptoRequest,
-  transfer: Transferable[]
+  transfer: Transferable[],
+  display?: MessagePort
 ): Promise<T> {
   // The worker ends an opened backup's session on every request but a drain
   // (and an ack, which is never posted through here).
@@ -578,8 +580,62 @@ function post<T extends CryptoResponse>(
         ? "verify"
         : ANSWER_OP[request.op as keyof typeof ANSWER_OP];
     pending.set(request.id, { resolve: resolve as (v: never) => void, reject, expect });
-    w.postMessage(request, transfer);
+    try {
+      if (display) {
+        try {
+          w.postMessage(request, [...transfer, display]);
+          return;
+        } catch (error) {
+          // Some hosts expose MessageChannel but cannot transfer a port.
+          // Only a synchronous clone refusal precedes dispatch. Never retry
+          // a job after the worker might have started it.
+          if (!(error instanceof DOMException && error.name === "DataCloneError")) throw error;
+        }
+      }
+      w.postMessage(request, transfer);
+    } catch (error) {
+      pending.delete(request.id);
+      reject(error);
+    }
   });
+}
+
+/**
+ * Optional, single-job display channel. Keep the request, terminal response,
+ * chunk acknowledgements and verify-only protocol unchanged. No port is ever
+ * sent with a reader request. Its only possible inputs here are three names.
+ */
+async function postWrite<T extends CryptoResponse>(
+  worker: Worker,
+  request: Extract<CryptoRequest, { op: "encrypt" | "encrypt-stream" }>,
+  transfer: Transferable[],
+  observe?: (stage: WriteStage) => void
+): Promise<T> {
+  if (!observe || typeof MessageChannel === "undefined") return post<T>(worker, request, transfer);
+  let display: MessageChannel;
+  try {
+    display = new MessageChannel();
+  } catch {
+    // A display channel is optional even when the constructor is exposed.
+    return post<T>(worker, request, transfer);
+  }
+  const { port1, port2 } = display;
+  port1.onmessage = ({ data }: MessageEvent<unknown>) => {
+    if (data === "sealing") port1.close();
+    if (data === "deriving" || data === "wrapping" || data === "sealing") observe?.(data);
+  };
+  try {
+    return await post<T>(worker, request, transfer, port2);
+  } catch (error) {
+    port1.close();
+    throw error;
+  } finally {
+    // The worker reply and the display port have separate queues. WebKit
+    // can deliver success before the last stage. Let the port drain through
+    // sealing, but release the UI immediately so it cannot regress from saved.
+    observe = undefined;
+    port2.close();
+  }
 }
 
 export interface EncryptOutcome {
@@ -594,10 +650,11 @@ export async function encryptViaWorker(
   keyFile: ArrayBuffer | null,
   options: KeymakerOptions,
   shamir?: { threshold: number; count: number; withPassword?: boolean },
-  passkey?: { prfOutput: Uint8Array; salt: Uint8Array }
+  passkey?: { prfOutput: Uint8Array; salt: Uint8Array },
+  onWriteStage?: (stage: WriteStage) => void
 ): Promise<EncryptOutcome> {
   try {
-    return await encryptViaWorkerInner(data, password, keyFile, options, shamir, passkey);
+    return await encryptViaWorkerInner(data, password, keyFile, options, shamir, passkey, onWriteStage);
   } finally {
     // §4.7. The page's own copy of the PRF output, which the worker's copy
     // (structured-cloned, not transferred) does not cover. Both halves have to
@@ -619,12 +676,14 @@ async function encryptViaWorkerInner(
   keyFile: ArrayBuffer | null,
   options: KeymakerOptions,
   shamir?: { threshold: number; count: number; withPassword?: boolean },
-  passkey?: { prfOutput: Uint8Array; salt: Uint8Array }
+  passkey?: { prfOutput: Uint8Array; salt: Uint8Array },
+  onWriteStage?: (stage: WriteStage) => void
 ): Promise<EncryptOutcome> {
   const w = (await ready()) ? spawn() : null;
   if (!w) {
     lastRunUsedWorker = false;
     try {
+      const localOptions = { ...options, onWriteStage };
       // The same three branches the worker takes, through the same calls, so a
       // browser without a Worker writes the same backup, slot for slot.
       if (shamir?.withPassword) {
@@ -637,18 +696,18 @@ async function encryptViaWorkerInner(
           );
         }
         return await encryptContainerWithSharesRequired(
-          data, password, keyFile, options, shamir.threshold, shamir.count
+          data, password, keyFile, localOptions, shamir.threshold, shamir.count
         );
       }
       if (shamir || passkey) {
         // Roadmap 9.3: every way in, in one write, so the password is derived
         // once. It used to be derived again for each slot enrolled after it.
-        return await encryptContainerWithSlots(data, password, keyFile, options, {
+        return await encryptContainerWithSlots(data, password, keyFile, localOptions, {
           shamir: shamir ? { threshold: shamir.threshold, count: shamir.count } : undefined,
           passkey,
         });
       }
-      return { data: await encryptContainer(data, password, keyFile, options) };
+      return { data: await encryptContainer(data, password, keyFile, localOptions) };
     } finally {
       // The worker path transfers `data`, which detaches it here and leaves
       // the worker holding the only copy; the worker erases that copy in its
@@ -674,10 +733,11 @@ async function encryptViaWorkerInner(
   const transfer: Transferable[] = [data];
   if (keyFile) transfer.push(keyFile);
 
-  const res = await post<Extract<CryptoResponse, { op: "encrypt"; ok: true }>>(
+  const res = await postWrite<Extract<CryptoResponse, { op: "encrypt"; ok: true }>>(
     w,
     { id, op: "encrypt", data, password, keyFile, options, shamir, passkey },
-    transfer
+    transfer,
+    onWriteStage
   );
   return { data: res.data, shares: res.shares };
 }
@@ -906,7 +966,8 @@ export async function encryptFileViaWorker(
   options: KeymakerOptions,
   onChunk: (bytes: Uint8Array) => Promise<void>,
   shamir?: { threshold: number; count: number; withPassword?: boolean },
-  passkey?: { prfOutput: Uint8Array; salt: Uint8Array }
+  passkey?: { prfOutput: Uint8Array; salt: Uint8Array },
+  onWriteStage?: (stage: WriteStage) => void
 ): Promise<StreamEncryptOutcome> {
   try {
     const w = (await ready()) ? spawn() : null;
@@ -939,10 +1000,11 @@ export async function encryptFileViaWorker(
 
     try {
       const transfer: Transferable[] = keyFile ? [keyFile] : [];
-      const res = await post<Extract<CryptoResponse, { op: "encrypt-stream"; ok: true }>>(
+      const res = await postWrite<Extract<CryptoResponse, { op: "encrypt-stream"; ok: true }>>(
         w,
         { id, op: "encrypt-stream", file, password, keyFile, options, shamir, passkey },
-        transfer
+        transfer,
+        onWriteStage
       );
       // The worker answers only once every chunk is acknowledged, so this has
       // already settled; awaiting it keeps "resolved" meaning "all written"

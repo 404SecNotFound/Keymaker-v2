@@ -256,6 +256,9 @@ test("a click outside the question keeps the backup", async ({ page }) => {
   const before = await snapshot(page);
   await pill(page, "File").click();
   await expect(ask(page)).toBeVisible();
+  // The dialog becomes visible before its outside pointer listener attaches.
+  // A trial waits for an actionable, stable dialog without pressing Keep.
+  await keepButton(page).click({ trial: true });
   await page.mouse.click(4, 4);
   await expectUnchanged(page, before);
 });

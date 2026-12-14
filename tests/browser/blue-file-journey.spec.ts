@@ -1,0 +1,413 @@
+import { test, expect, type Page } from "@playwright/test";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { STRONG_PASSWORD } from "./helpers";
+import { chosenFile, hasDialog, instrument, picker, type PickerRecord, workerOps, writePlaintext } from "./stream-helpers";
+
+test.use({ storageState: { cookies: [], origins: [] } });
+
+const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
+const scene = (page: Page) => page.getByTestId("file-journey-scene");
+const fixture = "Public file used to exercise the saved-copy reader.";
+
+async function createBackup(page: Page, destination: string) {
+  await page.goto("/");
+  await expect(scene(page)).toHaveAttribute("data-scene", "tray");
+  const transfer = await page.evaluateHandle(contents => {
+    const data = new DataTransfer();
+    data.items.add(new File([contents], "journey.txt", { type: "text/plain" }));
+    return data;
+  }, fixture);
+  await page.locator(".km-dropzone").dispatchEvent("drop", { dataTransfer: transfer });
+  await transfer.dispose();
+  await expect(scene(page)).toHaveAttribute("data-scene", "selected");
+  await page.getByRole("button", { name: "Set passphrase", exact: true }).click();
+  await page.getByPlaceholder("Enter a strong password").fill(STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Review backup", exact: true }).click();
+  await expect(scene(page)).toHaveAttribute("data-scene", "layers");
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Encrypt & save", exact: true }).click();
+  const download = await pending;
+  await download.saveAs(destination);
+  await expect(scene(page)).toHaveAttribute("data-scene", "saved");
+  await expect(scene(page).locator(".kc-matched")).toHaveCount(0);
+  await expect(scene(page).locator('.kc-traces[data-state="done"]')).toHaveCount(4);
+  await page.getByRole("button", { name: "Verify saved backup" }).click();
+  await expect(scene(page)).toHaveAttribute("data-scene", "reader");
+}
+
+async function loadAndVerify(page: Page, path: string, password: string) {
+  await page.locator("#decrypt-file").setInputFiles(path);
+  await expect(page.getByRole("button", { name: "Verify backup", exact: true })).toBeDisabled();
+  await expect(next(page)).toHaveCount(0);
+  await page.getByPlaceholder("Enter decryption password").fill(password);
+  await page.getByRole("button", { name: "Verify backup", exact: true }).click();
+}
+
+test("real write signals light the board and verification waits for one complete answer", async ({ page }, info) => {
+  // Observe only the public stage names and the rendered lights. No clock,
+  // worker replies, user inputs, or cryptographic operations are mocked.
+  await page.addInitScript(() => {
+    const names: string[] = [];
+    const paints: string[] = [];
+    Object.assign(window, { circuitEvidence: { names, paints } });
+    window.MessageChannel = class extends MessageChannel {
+      constructor() {
+        super();
+        this.port1.addEventListener("message", ({ data }) => {
+          if (data === "deriving" || data === "wrapping" || data === "sealing") names.push(data);
+        });
+      }
+    };
+    new MutationObserver(() => {
+      const board = document.querySelector(".kc-showcase");
+      if (!board) return;
+      const lights = Array.from(board.querySelectorAll(".kc-traces"), path => path.getAttribute("data-state"));
+      const paint = [board.getAttribute("data-scene"), ...lights].join(" ");
+      if (paints.at(-1) !== paint) paints.push(paint);
+    }).observe(document, { subtree: true, childList: true, attributeFilter: ["data-state", "data-scene"] });
+  });
+  const saved = info.outputPath("automatic.keym");
+  await createBackup(page, saved);
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+  await expect(scene(page)).toHaveAttribute("data-scene", "matched");
+  await expect(scene(page).locator(".kc-matched")).toHaveAttribute("data-animate", "true");
+  await expect(page.getByTestId("verify-result")).toContainText("SHA-256 match");
+  const sha = createHash("sha256").update(await readFile(saved)).digest("hex");
+  await expect(page.locator(".kf-proof code")).toHaveAttribute("title", sha);
+  await page.getByRole("button", { name: "Pause circuit motion" }).click();
+  await expect(scene(page).locator(".kc-matched")).toHaveAttribute("data-animate", "false");
+  await page.getByRole("button", { name: "Resume circuit motion" }).click();
+  await expect(scene(page).locator(".kc-matched")).toHaveAttribute("data-animate", "false");
+  const results = await page.evaluate(() =>
+    (window as Window & { circuitEvidence?: { names: string[]; paints: string[] } }).circuitEvidence!);
+  expect(results.names).toEqual(["deriving", "wrapping", "sealing"]);
+  expect(results.paints).toContain("encrypt active idle idle idle");
+  expect(results.paints).toContain("checking done active active idle");
+  expect(results.paints).toContain("matched done done done done");
+  expect(results.paints.filter(s => s.startsWith("checking ")).every(s => s.endsWith(" idle"))).toBe(true);
+});
+
+test("a refused display port never duplicates the write or reaches a reader", async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    Object.assign(window, { channelCalls: calls });
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, options?: Transferable[] | StructuredSerializeOptions) {
+      const op = message?.op;
+      const transfer = Array.isArray(options) ? options : options?.transfer;
+      if (transfer?.some(item => item instanceof MessagePort)) {
+        calls.push(op + "-refused");
+        throw new DOMException("Host cannot transfer the display port", "DataCloneError");
+      }
+      if (op === "encrypt" || op === "verify") calls.push(op);
+      return post.call(this, message, { transfer: transfer ?? [] });
+    };
+  });
+  const saved = info.outputPath("journey.txt.keym");
+  await createBackup(page, saved);
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+  await expect(scene(page)).toHaveAttribute("data-scene", "matched");
+  expect(await page.evaluate(() => (window as Window & { channelCalls?: string[] }).channelCalls))
+    .toEqual(["encrypt-refused", "encrypt", "verify"]);
+});
+
+test("the file actually downloaded must reopen to earn a saved-copy receipt", async ({ page }, info) => {
+  const saved = info.outputPath("journey.txt.keym");
+  await createBackup(page, saved);
+  await loadAndVerify(page, saved, STRONG_PASSWORD + "-wrong");
+  await expect(scene(page)).toHaveAttribute("data-scene", "warning");
+  await expect(scene(page).locator('.kc-probe[data-state="idle"]')).toHaveCount(4);
+  await expect(scene(page).locator(".kc-matched")).toBeHidden();
+  await expect(page.getByTestId("process-error")).toBeVisible();
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByTestId("process-error")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Unlock the saved copy." })).toBeVisible();
+  await page.getByPlaceholder("Enter decryption password").fill(STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Verify backup", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Saved backup verified." })).toBeVisible();
+  await expect(scene(page)).toHaveAttribute("data-scene", "matched");
+  await expect(scene(page).locator(".kc-matched")).toBeVisible();
+  await expect(page.getByTestId("verify-result")).toContainText("matches the backup created in this session");
+  await expect(page.getByText(fixture)).toHaveCount(0);
+  await expect(page.locator(".kf-steps [data-done=true]")).toHaveCount(6);
+  await expect(page.getByTestId("verify-result")).toContainText("journey.txt.keym");
+  await expect(page.getByTestId("verify-result")).toContainText("AES-256-GCM");
+  await page.getByRole("button", { name: "Protect another file" }).press("Enter");
+  await expect(scene(page)).toHaveAttribute("data-scene", "tray");
+  await expect(page.getByTestId("verify-result")).toHaveCount(0);
+  await expect(scene(page).locator(".kc-matched")).toHaveCount(0);
+  await expect(page.getByTestId("seal-receipt")).toHaveCount(0);
+  await expect(page.locator(".kf-steps [data-done=true]")).toHaveCount(0);
+  await expect(page.locator("#password")).toHaveValue("");
+  await expect(page.locator(".kc-traces[data-state=idle]")).toHaveCount(4);
+  await page.locator("#encrypt-file").setInputFiles({ name: "second.txt", mimeType: "text/plain", buffer: Buffer.from("second sample") });
+  await page.getByRole("button", { name: "Set passphrase", exact: true }).click();
+  await expect(page.getByPlaceholder("Enter a strong password")).toHaveValue("");
+  await page.getByPlaceholder("Enter a strong password").fill(STRONG_PASSWORD);
+  await page.getByPlaceholder("Enter a strong password").press("Enter");
+  await expect(scene(page)).toHaveAttribute("data-scene", "layers");
+  await expect(page.getByTestId("guide-review")).toContainText("second.txt");
+});
+
+test("failed credentials and damaged ciphertext have the same recovery UI and never export plaintext", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const saved = info.outputPath("journey.txt.keym");
+  await createBackup(page, saved);
+  const downloads: string[] = [];
+  page.on("download", download => downloads.push(download.suggestedFilename()));
+  const damaged = await readFile(saved);
+  damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1;
+  await mkdir(info.outputPath("damaged"), { recursive: true });
+  const copy = info.outputPath("damaged/journey.txt.keym");
+  await writeFile(copy, damaged);
+  const messages: string[] = [];
+  for (const [file, password] of [[saved, STRONG_PASSWORD + "-typo"], [copy, STRONG_PASSWORD]] as const) {
+    await loadAndVerify(page, file, password);
+    await expect(scene(page)).toHaveAttribute("data-scene", "warning");
+    const alert = page.getByTestId("process-error");
+    await expect(alert).toHaveAttribute("role", "alert");
+    await expect(alert).toContainText("journey.txt.keym");
+    await expect(alert).not.toContainText(password);
+    messages.push(await alert.innerText());
+    await expect(page.locator(".kc-matched, .kf-proof, .kc-probe[data-state=done]")).toHaveCount(0);
+    await expect(page.locator(".kc-caution")).toBeVisible();
+    expect(await page.locator(".kc-caution").evaluate(e => e.getAnimations().length)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "Choose another file" }).press("Enter");
+    await expect(scene(page)).toHaveAttribute("data-scene", "reader");
+    await expect(page.locator("#password")).toHaveValue("");
+  }
+  expect(messages[0]).toEqual(messages[1]);
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+  await expect(scene(page)).toHaveAttribute("data-scene", "matched");
+  expect(downloads).toEqual([]);
+});
+
+test("a standalone retry clears the previous verdict before review", async ({ page }, info) => {
+  const saved = info.outputPath("journey.txt.keym");
+  await createBackup(page, saved);
+  await page.reload();
+  await page.getByRole("tab", { name: "Decrypt", exact: true }).click();
+  await page.locator("#decrypt-file").setInputFiles(saved);
+  await next(page).press("Enter");
+  await page.getByRole("switch", { name: /Verify only/ }).check();
+  for (const pass of [STRONG_PASSWORD + "-typo", STRONG_PASSWORD]) {
+    const password = page.getByPlaceholder("Enter decryption password");
+    await password.fill(pass);
+    await password.press("Enter");
+    await expect(page.getByTestId("process-error")).toHaveCount(0);
+    await page.getByRole("button", { name: "Verify backup", exact: true }).press("Enter");
+    if (pass !== STRONG_PASSWORD) {
+      await expect(scene(page)).toHaveAttribute("data-scene", "warning");
+      await page.getByRole("button", { name: "Try again" }).press("Enter");
+      await expect(password).toHaveValue(pass);
+    }
+  }
+  await expect(scene(page)).toHaveAttribute("data-scene", "opened");
+  await expect(scene(page).locator(".kc-matched")).toHaveCount(0);
+});
+
+test("a cancelled save and a failed commit cannot advance the guide or create a receipt", async ({ page }, info) => {
+  await instrument(page);
+  await page.goto("/");
+  test.skip(!(await hasDialog(page)), "requires a browser with a save dialog");
+  await expect(scene(page)).toHaveAttribute("data-scene", "tray");
+  await page.locator("#encrypt-file").setInputFiles(writePlaintext(info));
+  await page.getByRole("button", { name: "Set passphrase" }).click();
+  await page.getByPlaceholder("Enter a strong password").fill(STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Review backup" }).click();
+  const write = page.getByRole("button", { name: "Encrypt & save", exact: true });
+  const setMode = (mode: PickerRecord["mode"]) =>
+    page.evaluate(m => { (window as unknown as { __picker: PickerRecord }).__picker.mode = m; }, mode);
+  await setMode("cancel");
+  await write.click();
+  await expect(page.getByText(/No file was chosen, so nothing was encrypted/).first()).toBeVisible();
+  await expect(scene(page)).toHaveAttribute("data-scene", "layers");
+  expect(await workerOps(page)).not.toContain("encrypt-stream");
+  await setMode("close-rejects");
+  await write.click();
+  await expect(scene(page)).toHaveAttribute("data-scene", "warning", { timeout: 60_000 });
+  await expect(page.getByTestId("process-error")).toContainText("nothing was saved");
+  expect((await picker(page)).settled).toBe("aborted");
+  expect((await chosenFile(page)).size).toBe(0);
+  await expect(page.getByTestId("seal-receipt")).toHaveCount(0);
+  await expect(page.locator(".kc-matched, .kc-probe[data-state=done]")).toHaveCount(0);
+  await setMode("ok");
+  await write.press("Enter");
+  await expect(scene(page)).toHaveAttribute("data-scene", "saved", { timeout: 60_000 });
+  expect((await picker(page)).settled).toBe("closed");
+  await expect(page.getByTestId("process-error")).toHaveCount(0);
+  await expect(page.locator(".kc-matched")).toHaveCount(0);
+});
+
+test("a previous match cannot verify a second valid file with the same name and password", async ({ page, context }, info) => {
+  const original = info.outputPath("one/journey.txt.keym");
+  const other = info.outputPath("two/journey.txt.keym");
+  const otherTab = await context.newPage();
+  await createBackup(otherTab, other);
+  await otherTab.close();
+  await createBackup(page, original);
+  await loadAndVerify(page, original, STRONG_PASSWORD);
+  await expect(scene(page)).toHaveAttribute("data-scene", "matched");
+  await expect(scene(page).locator(".kc-matched")).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByTestId("verify-result")).toHaveCount(0);
+  await page.locator("#decrypt-file").setInputFiles(other);
+  await expect(scene(page)).not.toHaveAttribute("data-scene", "matched");
+  await loadAndVerify(page, other, STRONG_PASSWORD);
+  await expect(page.getByRole("heading", { name: "A different backup opened." })).toBeVisible();
+  await expect(scene(page).locator(".kc-matched")).toHaveCount(0);
+  await expect(page.getByText("SHA-256 match")).toHaveCount(0);
+  await expect(scene(page)).toHaveAttribute("data-scene", "warning");
+  await expect(scene(page).locator('.kc-probe[data-state="idle"]')).toHaveCount(4);
+  await expect(page.getByTestId("verify-result")).toContainText("differs from the backup created in this session");
+  await expect(page.getByRole("button", { name: "Protect another file" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose another file" }).click();
+  await expect(scene(page)).toHaveAttribute("data-scene", "reader");
+  await expect(page.getByTestId("selected-file")).toHaveCount(0);
+  await expect(page.getByTestId("verify-result")).toHaveCount(0);
+  await loadAndVerify(page, original, STRONG_PASSWORD);
+  await expect(scene(page)).toHaveAttribute("data-scene", "matched");
+});
+
+test("a saved backup opened in a fresh session earns an authenticated result without a copy match", async ({ page }, info) => {
+  const saved = info.outputPath("journey.txt.keym");
+  await createBackup(page, saved);
+  await page.reload();
+  await page.getByRole("tab", { name: "Decrypt", exact: true }).click();
+  await page.locator("#decrypt-file").setInputFiles(saved);
+  await next(page).click();
+  await page.getByRole("switch", { name: /Verify only/ }).check();
+  await page.getByPlaceholder("Enter decryption password").fill(STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Review check", exact: true }).click();
+  await page.getByRole("button", { name: "Verify backup", exact: true }).click();
+  await expect(scene(page)).toHaveAttribute("data-scene", "opened");
+  await expect(scene(page).locator(".kc-matched")).toHaveCount(0);
+  await expect(scene(page).locator('.kc-probe[data-state="done"]')).toHaveCount(3);
+  await expect(scene(page).locator(".kc-probe").last()).toHaveAttribute("data-state", "idle");
+  await expect(page.getByRole("heading", { name: "This backup opens." })).toBeVisible();
+  await expect(page.getByTestId("verify-result")).not.toContainText("matches the backup");
+});
+
+for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+  test.describe(`phone backup at ${viewport.width}px`, () => {
+    test.use({ hasTouch: true, viewport });
+
+    test("the live circuit stays in view through the write, check and receipt", async ({ page }, info) => {
+      if (viewport.width === 320) await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      await expect(scene(page)).toHaveAttribute("data-scene", "tray");
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        const visible: Record<string, boolean> = {};
+        Object.assign(window, { phoneCircuit: visible });
+        const panel = document.querySelector(".kc-showcase")!;
+        // Short jobs can finish before Playwright polls. Measure the actual
+        // board and its labels as the writer and verifier change their lights.
+        new MutationObserver(() => {
+          const state = panel.getAttribute("data-scene")!;
+          if (!panel.querySelector('.kc-traces[data-lit=true]')) return;
+          const board = panel.querySelector(".kc-board")!.getBoundingClientRect();
+          visible[state] = visible[state] !== false && board.top >= 0 && board.bottom <= innerHeight;
+        }).observe(panel, { subtree: true, attributeFilter: ["data-lit", "data-scene"] });
+      });
+      const tap = async (name: string) => {
+        const button = page.getByRole("button", { name, exact: true });
+        await expect(button).toBeInViewport({ ratio: 1 });
+        await button.tap();
+      };
+      await page.locator("#encrypt-file").setInputFiles({
+        name: "Atlas.zip", mimeType: "application/zip", buffer: Buffer.from(fixture),
+      });
+      await tap("Set passphrase");
+      await page.getByPlaceholder("Enter a strong password").fill(STRONG_PASSWORD);
+      await tap("Review backup");
+      const saved = info.outputPath("Atlas.zip.keym");
+      const pending = page.waitForEvent("download");
+      await tap("Encrypt & save");
+      await (await pending).saveAs(saved);
+      const board = scene(page).locator(".kc-board");
+      await expect(board).toBeInViewport({ ratio: 1 });
+      await tap("Verify saved backup");
+      await page.locator("#decrypt-file").setInputFiles(saved);
+      await page.getByPlaceholder("Enter decryption password").fill(STRONG_PASSWORD);
+      await tap("Verify backup");
+      await expect(scene(page)).toHaveAttribute("data-scene", "matched");
+      await expect(board).toBeInViewport({ ratio: 1 });
+      await expect(board.locator(".kc-tick")).toBeVisible();
+      if (viewport.width === 320) {
+        expect(await board.locator(".kc-matched").evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+      }
+      await expect(page.getByTestId("verify-result")).toBeInViewport({ ratio: 1 });
+      if (viewport.width === 320) {
+        // Font metrics vary by host. Exercise the two-line receipt even
+        // when the fingerprint happens to fit beside its label locally.
+        const digest = page.getByTestId("verify-result").locator(".kf-print code");
+        await digest.evaluate(el => { el.style.flexBasis = "100%"; });
+        await expect(digest).toBeInViewport({ ratio: 1 });
+        await expect(board).toBeInViewport({ ratio: 1 });
+      }
+      const seen = await page.evaluate(() => (window as Window & { phoneCircuit?: Record<string, boolean> }).phoneCircuit);
+      expect(seen).toEqual({ encrypt: true, checking: true });
+    });
+  });
+}
+
+test("a phone with reduced motion can open the illustrated trace without starting a job", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(scene(page)).toBeVisible();
+  await page.getByText("How encryption works", { exact: true }).click();
+  await page.getByRole("button", { name: "3. Encrypt payload" }).click();
+  await expect(page.getByText("Keys derived from the master key", { exact: false })).toBeVisible();
+  await expect(scene(page)).toHaveAttribute("data-scene", "tray");
+  expect(await page.locator(".kf-trace .kc-packet").first().evaluate(el => getComputedStyle(el).animationName)).toBe("none");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("a clean session restores the exact saved file and its plaintext digest", async ({ page, browser }, info) => {
+  const saved = info.outputPath("journey.txt.keym");
+  await createBackup(page, saved);
+  const url = page.url();
+  await page.goto("about:blank");
+  const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+  const savedDigest = sha256(await readFile(saved));
+  const clean = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const restore = await clean.newPage();
+    await restore.goto(url);
+    await restore.getByRole("tab", { name: "Decrypt", exact: true }).click();
+    const picker = restore.locator("#decrypt-file");
+    // Capture the disk selection on change. The picker clears its native
+    // value after accepting a file so selecting the same path can fire again.
+    const capture = await picker.evaluateHandle(input => ({
+      digest: new Promise<string>((resolve, reject) => {
+        input.addEventListener("change", () => {
+          const diskFile = (input as HTMLInputElement).files![0]!;
+          diskFile.arrayBuffer().then(bytes => crypto.subtle.digest("SHA-256", bytes))
+            .then(digest => resolve(Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("")), reject);
+        }, { once: true, capture: true });
+      }),
+    }));
+    await picker.setInputFiles(saved);
+    expect(await capture.evaluate(selection => selection.digest)).toBe(savedDigest);
+    await capture.dispose();
+    await next(restore).click();
+    await expect(restore.getByRole("switch", { name: /Verify only/ })).not.toBeChecked();
+    await restore.getByPlaceholder("Enter decryption password").fill(STRONG_PASSWORD);
+    await next(restore).click();
+    const pending = restore.waitForEvent("download");
+    await restore.getByRole("button", { name: "Decrypt File", exact: true }).click();
+    const downloaded = await pending;
+    const destination = info.outputPath("restored-journey.txt");
+    await downloaded.saveAs(destination);
+    const restored = await readFile(destination);
+    expect(sha256(restored)).toBe(sha256(fixture));
+    expect(restored.equals(Buffer.from(fixture))).toBe(true);
+  } finally {
+    await clean.close();
+  }
+});

@@ -48,7 +48,7 @@ import {
   type OpenedBy,
   type OpenedContainer,
 } from "./keymaker-crypto";
-import type { Keym2ByteSink } from "./keym-v2";
+import type { Keym2ByteSink, WriteStage } from "./keym-v2";
 import { describeSelfTestFailure, runSelfTests, type SelfTestReport } from "./self-test";
 import type { Argon2Sample } from "./kdf-calibration";
 
@@ -651,6 +651,11 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
       );
     }
 
+    // An optional transfer-only port keeps stage names separate from results.
+    // The reader deliberately never reports partial credential outcomes.
+    const display = event.ports?.[0];
+    const onWriteStage = display ? (stage: WriteStage) => display.postMessage(stage) : undefined;
+
     if (req.op === "encrypt-stream") {
       const state: StreamState = { sent: 0, acked: 0, wake: null };
       streams.set(req.id, state);
@@ -661,7 +666,7 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
         req.file,
         req.password,
         req.keyFile,
-        req.options,
+        { ...req.options, onWriteStage },
         { shamir: req.shamir, passkey: req.passkey },
         chunkSink(req.id, state, hasher)
       );
@@ -817,6 +822,7 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
     }
 
     if (req.op === "encrypt") {
+      const options = { ...req.options, onWriteStage };
       let out: ArrayBuffer;
       let shares: string[] | undefined;
       if (req.shamir?.withPassword) {
@@ -830,7 +836,7 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
           );
         }
         const written = await encryptContainerWithSharesRequired(
-          req.data, req.password, req.keyFile, req.options, req.shamir.threshold, req.shamir.count
+          req.data, req.password, req.keyFile, options, req.shamir.threshold, req.shamir.count
         );
         out = written.data;
         shares = written.shares;
@@ -841,14 +847,14 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
         // enrolment per extra way in, and each enrolment opened the container
         // again, which meant deriving the password again. The share secret and
         // the coefficients are still generated, used and dropped in this heap.
-        const written = await encryptContainerWithSlots(req.data, req.password, req.keyFile, req.options, {
+        const written = await encryptContainerWithSlots(req.data, req.password, req.keyFile, options, {
           shamir: req.shamir ? { threshold: req.shamir.threshold, count: req.shamir.count } : undefined,
           passkey: req.passkey,
         });
         out = written.data;
         shares = written.shares;
       } else {
-        out = await encryptContainer(req.data, req.password, req.keyFile, req.options);
+        out = await encryptContainer(req.data, req.password, req.keyFile, options);
       }
 
       const response: CryptoResponse = { id: req.id, ok: true, op: "encrypt", data: out, shares };
@@ -918,6 +924,7 @@ ctx.addEventListener("message", async (event: MessageEvent<CryptoRequest>) => {
     };
     ctx.postMessage(response);
   } finally {
+    event.ports?.[0]?.close();
     // A PRF output is a 32-byte secret that unwraps a slot on its own — the
     // same asset class as the master key, and worth as much to anyone who
     // finds it in a heap snapshot. Unlike the plaintext it is

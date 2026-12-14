@@ -19,6 +19,7 @@
  * paints a ghost copy of it across the top of the hero.
  */
 import { chromium } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -91,7 +92,51 @@ async function shotRegion(from, to, path, pad = 20) {
   await page.screenshot({ path, clip: { x: 0, y, width, height } });
 }
 
+// Use a new visitor context so the expert shots keep their own preference.
+async function captureFileGuide() {
+  const guide = await browser.newPage({
+    viewport: { width: VIEWPORT.width, height: 880 },
+    deviceScaleFactor: SCALE, colorScheme: 'dark', reducedMotion: 'reduce',
+  });
+  try {
+    const passphrase = 'Fictional-itinerary-2026-dummy-only!';
+    const press = (name) => guide.getByRole('button', { name, exact: true }).click();
+    const capture = async (scene) => {
+      await guide.locator(`.kc-showcase[data-scene="${scene}"]`).waitFor();
+      await guide.evaluate(async () => {
+        await document.fonts.ready;
+        await document.querySelector('.kc-board img').decode();
+        window.scrollTo(0, 0);
+      });
+      await guide.screenshot({ path: join(SHOTS, `file-guide-${scene}.png`) });
+    };
+    await guide.goto(BASE);
+    await capture('tray');
+    await guide.locator('#encrypt-file').setInputFiles({
+      name: 'Itinerary.txt', mimeType: 'text/plain', buffer: Buffer.from('Museum at 10. Lunch by the river.'),
+    });
+    await press('Set passphrase');
+    await guide.getByPlaceholder('Enter a strong password').fill(passphrase);
+    await press('Review backup');
+    const pending = guide.waitForEvent('download');
+    await press('Encrypt & save');
+    const download = await pending;
+    await capture('saved');
+    await press('Verify saved backup');
+    await guide.locator('#decrypt-file').setInputFiles({
+      name: download.suggestedFilename(), mimeType: 'application/octet-stream',
+      buffer: await readFile(await download.path()),
+    });
+    await guide.getByPlaceholder('Enter decryption password').fill(passphrase);
+    await press('Verify backup');
+    await capture('matched');
+  } finally {
+    await guide.close();
+  }
+}
+
 try {
+  await captureFileGuide();
   // ---- 01: landing, File mode, untouched ----
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await settle();

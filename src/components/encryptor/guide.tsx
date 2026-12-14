@@ -15,9 +15,11 @@
  * been shown, because the field is masked and the password is cleared once
  * the backup is sealed.
  */
-import { useEffect, useRef } from "react";
-import { ArrowLeft, ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, type RefObject } from "react";
+import { ArrowLeft, ArrowRight, KeyRound, ShieldCheck, FilePlus2 } from "lucide-react";
+import { MIN_TYPED_LENGTH } from "@/lib/password-policy";
 import { Button } from "@/components/ui/button";
+import { fileJourneyScreen } from "./file-journey";
 import { useEncryptorContext } from "./context";
 import { GUIDE_SCREENS, GUIDE_SCREENS_DECRYPT, type GuideScreen } from "./use-encryptor-state";
 
@@ -117,7 +119,9 @@ export function GuidePageIntro({ page }: { page: string }) {
 
 /** The heading above the current screen's part of the form. */
 export function GuideHeading() {
-  const { guideScreen, mode, receipt } = useEncryptorContext();
+  const state = useEncryptorContext();
+  const { guideScreen, mode, receipt } = state;
+  const journey = fileJourneyScreen(state);
   const screens = screensFor(mode);
   const position = screens.indexOf(guideScreen) + 1;
   const title = (mode === "decrypt" && TITLE_DECRYPT[guideScreen]) || TITLE[guideScreen];
@@ -132,21 +136,32 @@ export function GuideHeading() {
   // Focus moves with it, so a screen reader announces the new step.
   const ref = useRef<HTMLDivElement>(null);
   const first = useRef(true);
+  const hasFile = !!(journey && state.file && guideScreen === "content");
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
-    ref.current?.scrollIntoView({ block: "center" });
+    // On phones the circuit follows the form. Centering the heading would
+    // scroll back to the page header just as verification starts.
+    const bench = ref.current?.closest(".kf-workbench");
+    if (bench && window.matchMedia("(max-width: 525px)").matches) {
+      bench.scrollIntoView({ block: "start" });
+    } else {
+      ref.current?.scrollIntoView({ block: "center" });
+    }
     ref.current?.focus({ preventScroll: true });
-  }, [guideScreen]);
+  }, [guideScreen, hasFile]);
+  const accent = journey?.scene === "matched" ? journey.heading.lastIndexOf(" ") + 1 : 0;
   return (
     <div ref={ref} tabIndex={-1} className="km-guide-heading outline-hidden" data-testid="guide-heading">
-      <p className="km-guide-count">
-        Step {position} of {screens.length}
-      </p>
-      <h2>{title}</h2>
-      <p>{help}</p>
+      <p className="km-guide-count">{journey
+        ? (mode === "decrypt" ? "Recovery test" : "File encryption")
+        : `Step ${position} of ${screens.length}`}</p>
+      {journey ? <h1 key={journey.heading}>{accent
+        ? <>{journey.heading.slice(0, accent)}<span>{journey.heading.slice(accent)}</span></>
+        : journey.heading}</h1> : <h2>{title}</h2>}
+      <p>{journey?.instruction ?? help}</p>
     </div>
   );
 }
@@ -195,9 +210,10 @@ export function GuideRecovery() {
 }
 
 /** Back and Next, and the reason when Next is not available yet. */
-export function GuideNav() {
-  const { guideScreen, setGuideScreen, steps, generated, generatedSeen, isLoading, mode, inputType, file, textSecret, backupExists } =
-    useEncryptorContext();
+export function GuideNav({ nextRef }: { nextRef: RefObject<HTMLButtonElement | null> }) {
+  const context = useEncryptorContext();
+  const { guideScreen, setGuideScreen, steps, generated, generatedSeen, isLoading, mode, inputType, file, textSecret, backupExists, receipt, returnToBackupTest } = context;
+  const view = fileJourneyScreen(context);
   const screens = screensFor(mode);
   const index = screens.indexOf(guideScreen);
   const state = (id: string) => steps.find((st) => st.id === id)?.state;
@@ -210,7 +226,7 @@ export function GuideNav() {
       blocked = "Choose the backup file or paste its text first.";
     }
   } else if (guideScreen === "content" && state("content") !== "done") {
-    blocked = "Choose a file or enter something to protect first.";
+    blocked = inputType === "file" ? "Choose a file to continue." : "Enter something to protect first.";
   } else if (guideScreen === "access" && state("access") !== "done") {
     blocked = "Set a password that meets the policy first.";
   } else if (guideScreen === "access" && generated && !generatedSeen) {
@@ -225,35 +241,61 @@ export function GuideNav() {
   const encryptIsNext = guideScreen === "review" && !(mode === "encrypt" && backupExists);
   const hasNext = !encryptIsNext && index < screens.length - 1;
 
+  // The empty tray already has one unambiguous action, the file picker.
+  if (view && guideScreen === "content" && (!file || context.checkingSavedFile)) return null;
+  if (view && guideScreen === "access" && mode === "decrypt" && context.isProcessButtonDisabled()) {
+    blocked = context.useShares ? "Add your recovery shares to continue." : "Enter your passphrase or choose another unlock method.";
+  }
+  const testSavedFile = mode === "encrypt" && inputType === "file" && guideScreen === "saved-copy";
+  const showFeedback = view && guideScreen === "access" && mode === "encrypt" && context.password && !generated;
+  const label = !view ? "Next" : testSavedFile ? "Verify saved backup"
+    : guideScreen === "content" ? (mode === "encrypt" ? "Set passphrase" : "Choose unlock method")
+    : guideScreen === "access" ? (mode === "encrypt" ? "Review backup" : "Review check")
+    : "View saved backup";
+  const another = view?.scene === "matched" && receipt && !receipt.onScreen;
+  const retry = view?.scene === "warning" && mode === "decrypt";
+  const retryCredentials = retry && !!context.processError;
+  const backToFile = view && mode === "decrypt" && guideScreen === "review";
   return (
     <div className="km-guide-nav" data-testid="guide-nav">
       <div className="flex flex-wrap items-center gap-2">
         {index > 0 && (
           <Button
             type="button"
-            variant="outline"
+            variant={retryCredentials ? "default" : "outline"}
+            className={retryCredentials ? "kf-next" : undefined}
             disabled={isLoading}
-            onClick={() => setGuideScreen(screens[index - 1]!)}
+            onClick={() => backToFile ? context.retryFileCheck(false) : setGuideScreen(screens[index - 1]!)}
           >
             <ArrowLeft className="h-4 w-4" />
-            Back
+            {retryCredentials ? "Try again" : "Back"}
           </Button>
         )}
+        {another && <Button type="button" className="kf-next" onClick={context.protectAnotherFile}>
+          <FilePlus2 size={16} aria-hidden="true"/>Protect another file
+        </Button>}
+        {retry && <Button type="button" className={retryCredentials ? undefined : "kf-next"}
+          variant={retryCredentials ? "outline" : "default"} onClick={() => context.retryFileCheck(true)}>
+          Choose another file
+        </Button>}
         {hasNext && (
           <Button
             type="button"
-            disabled={blocked !== null}
-            aria-describedby={blocked ? "guide-blocked" : undefined}
-            onClick={() => setGuideScreen(screens[index + 1]!)}
+            className="kf-next"
+            ref={nextRef}
+            disabled={blocked !== null || isLoading}
+            aria-describedby={blocked ? showFeedback ? "password-feedback" : "guide-blocked" : undefined}
+            onClick={() => testSavedFile ? returnToBackupTest(false) : setGuideScreen(screens[index + 1]!)}
           >
-            Next
+            {label}
             <ArrowRight className="h-4 w-4" />
           </Button>
         )}
       </div>
-      {hasNext && blocked && (
+      {testSavedFile && receipt?.shares && <Button type="button" variant="outline" onClick={() => returnToBackupTest(true)}>Test with recovery shares</Button>}
+      {hasNext && blocked && !showFeedback && (
         <p id="guide-blocked" data-testid="guide-blocked" className="text-[0.78125rem] leading-snug text-muted-foreground">
-          {blocked}
+          {view && guideScreen === "access" && mode === "encrypt" && !generated ? `Use at least ${MIN_TYPED_LENGTH} characters or generate a passphrase.` : blocked}
         </p>
       )}
     </div>

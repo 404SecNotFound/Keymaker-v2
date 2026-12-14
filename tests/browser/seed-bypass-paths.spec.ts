@@ -287,6 +287,9 @@ async function dragTextInto(page: Page, n: number, text: string) {
   const dst = (await cell(page, n).boundingBox())!;
   await page.mouse.move(src.x + 20, src.y + src.height / 2);
   await page.mouse.down();
+  // macOS treats an immediate move as adjusting the selection. Hold the
+  // selected text briefly so Chromium starts a native text drag.
+  if (process.platform === "darwin") await page.waitForTimeout(250);
   await page.mouse.move(src.x + 60, src.y + src.height / 2, { steps: 5 });
   await page.mouse.move(dst.x + dst.width / 2, dst.y + dst.height / 2, { steps: 10 });
   await page.mouse.up();

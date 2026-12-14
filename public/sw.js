@@ -72,6 +72,7 @@ const APP_SHELL = [
   // The illustration plates on the Workspace, Docs and Recovery views. Same
   // rule: listed here or offline shows a broken frame on those views.
   `${BASE}/art-cipher-field.webp`,
+  `${BASE}/art-circuit.webp`,
   `${BASE}/art-container-blueprint.webp`,
   `${BASE}/art-key-shards.webp`,
   `${BASE}/favicon.ico`,

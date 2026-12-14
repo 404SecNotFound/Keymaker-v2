@@ -142,10 +142,12 @@ test("strips held up to the camera, one after another, open the backup", async (
 
     const dialog = cam.getByTestId("camera-scan");
     await expect(dialog).toBeVisible();
-    // After the first strip, and before the second, it says what is missing.
-    await expect(cam.getByTestId("camera-progress")).toContainText(/1 of the 2 needed\. Show the next strip\./, {
-      timeout: 30_000,
-    });
+    // The dialog closes itself on the second strip. Check each paint so
+    // Playwright's increasing poll intervals cannot skip the first result.
+    await cam.waitForFunction(() => {
+      const progress = document.querySelector<HTMLElement>('[data-testid="camera-progress"]');
+      return progress && progress.offsetHeight > 0 && progress.innerText.includes("1 of the 2 needed. Show the next strip.");
+    }, undefined, { polling: "raf", timeout: 30_000 });
     // With two in, it stops by itself.
     await expect(dialog).toBeHidden({ timeout: 30_000 });
 
