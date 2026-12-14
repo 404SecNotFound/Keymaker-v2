@@ -210,12 +210,22 @@ hold plaintext; delete it. A single Ctrl-C removes it.
 It lands in your shell history and is visible to every other user on the
 machine while the key derivation runs — seconds, for Argon2id.
 
-### With recovery shares instead of the password
+### With recovery shares
 
-If you were given recovery strips rather than the password, you need as many as
-the strip itself says ("Any 2 of them open it"). Put the code from each strip
-(the line that starts `KMSHARE2:` or `KMSHARE1:`) into a plain text file, one
-per line, then:
+Check the number of strips required and whether you also need a password or
+key file. On a trusted offline device you can enter the strip codes directly
+in Keymaker under Decrypt. Use Verify only to test access without displaying
+or saving the plaintext.
+
+**Protect the combined codes.** Together they may open the backup. Keep them
+out of shared folders, cloud sync, shell history and command arguments. For
+the reference tool, create a private local folder accessible only to your
+account before writing anything. On macOS or Linux, set `umask 077` in the
+shell that will create the files. Use an offline editor without sync or
+automatic backups. Save the required `KMSHARE2:` or `KMSHARE1:` codes in
+`shares.txt`, one per line. Protect the recovered plaintext in the same way.
+Remove the temporary file and any editor copies after recovery. Deletion
+cannot guarantee erasure of previously written copies.
 
 ```bash
 python3 keym2.py decrypt --in backup.keym --shares-from shares.txt --out recovered.txt
@@ -224,10 +234,13 @@ python3 keym2.py decrypt --in backup.keym --shares-from shares.txt --out recover
 **If the strips need the password as well.** A backup can be made so that the
 strips open it only together with the password, and never alone. `inspect`
 then says `password and share set, both needed`, and the command above asks
-for the password after reading the strips. Type it as usual.
+for the password after reading the strips. If the password also requires a
+key file, add `--key-file` followed by the path to the original file. Keep
+that file separate from the strips.
 
 **If each strip has two codes**, the second is the backup itself, a line
-starting `KMPART2:1/1:`, and the strips are all you need. Save that line from
+starting `KMPART2:1/1:`. This replaces the separate copy of the backup.
+Any password and key file requirements still apply. Save that line from
 any one strip in a file called `parts.txt`, turn it back into the backup file,
 then use the command above on it:
 

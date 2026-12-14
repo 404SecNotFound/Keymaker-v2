@@ -188,20 +188,23 @@ export function GuideReview() {
 
 /** The last screen: the two ways to prove the saved copy opens. */
 export function GuideRecovery() {
-  const { receipt, returnToBackupTest, steps } = useEncryptorContext();
+  const { receipt, returnToBackupTest, steps, savedRule } = useEncryptorContext();
   const recovery = steps.find((st) => st.id === "recovery");
   return (
     <section className="km-form-section space-y-3" data-testid="guide-recovery">
       {recovery && <p className="text-[0.78125rem] leading-snug text-muted-foreground">{recovery.detail}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => returnToBackupTest(false)}>
-          <ShieldCheck className="h-4 w-4" />
-          Verify with the password
-        </Button>
+        {!savedRule.combined && (
+          <Button variant="outline" onClick={() => returnToBackupTest(false)}>
+            <ShieldCheck className="h-4 w-4" />
+            Verify with the password{savedRule.keyFile && " and key file"}
+          </Button>
+        )}
         {receipt?.shares && (
           <Button variant="outline" onClick={() => returnToBackupTest(true)}>
             <KeyRound className="h-4 w-4" />
-            Verify with recovery shares
+            Verify with recovery shares{savedRule.combined && " and password"}
+            {savedRule.combined && savedRule.keyFile && " plus key file"}
           </Button>
         )}
       </div>
@@ -227,6 +230,8 @@ export function GuideNav({ nextRef }: { nextRef: RefObject<HTMLButtonElement | n
     }
   } else if (guideScreen === "content" && state("content") !== "done") {
     blocked = inputType === "file" ? "Choose a file to continue." : "Enter something to protect first.";
+  } else if (guideScreen === "access" && context.shareError) {
+    blocked = context.shareError;
   } else if (guideScreen === "access" && state("access") !== "done") {
     blocked = "Set a password that meets the policy first.";
   } else if (guideScreen === "access" && generated && !generatedSeen) {
@@ -285,14 +290,14 @@ export function GuideNav({ nextRef }: { nextRef: RefObject<HTMLButtonElement | n
             ref={nextRef}
             disabled={blocked !== null || isLoading}
             aria-describedby={blocked ? showFeedback ? "password-feedback" : "guide-blocked" : undefined}
-            onClick={() => testSavedFile ? returnToBackupTest(false) : setGuideScreen(screens[index + 1]!)}
+            onClick={() => testSavedFile ? returnToBackupTest(context.savedRule.combined) : setGuideScreen(screens[index + 1]!)}
           >
             {label}
             <ArrowRight className="h-4 w-4" />
           </Button>
         )}
       </div>
-      {testSavedFile && receipt?.shares && <Button type="button" variant="outline" onClick={() => returnToBackupTest(true)}>Test with recovery shares</Button>}
+      {testSavedFile && receipt?.shares && !context.savedRule.combined && <Button type="button" variant="outline" onClick={() => returnToBackupTest(true)}>Test with recovery shares</Button>}
       {hasNext && blocked && !showFeedback && (
         <p id="guide-blocked" data-testid="guide-blocked" className="text-[0.78125rem] leading-snug text-muted-foreground">
           {view && guideScreen === "access" && mode === "encrypt" && !generated ? `Use at least ${MIN_TYPED_LENGTH} characters or generate a passphrase.` : blocked}

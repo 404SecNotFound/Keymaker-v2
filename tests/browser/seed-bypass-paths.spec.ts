@@ -171,7 +171,7 @@ test.describe("the Text box, then the Seed phrase pill", () => {
   // holds that a note which is not a phrase goes into the grid and comes back
   // as typed; this is where that stops. 12 to 24 words is the size a grid can
   // be a phrase at, so a list the reader cannot order is refused there.
-  for (const [count, opens] of [[11, true], [12, false], [24, false], [25, true]] as const) {
+  for (const [count, opens] of [[11, true], [12, false], [24, false], [25, false]] as const) {
     test(`an unreadable list of ${count} words ${opens ? "goes into the grid cleaned, as a note does" : "is refused"}`, async ({ page }) => {
       const list = Array.from({ length: count }, (_, k) => `${k + 1}- ${["abandon", "ability", "able"][k % 3]}`).join(" ");
       await useTextMode(page);
@@ -241,14 +241,14 @@ test.describe("the Text box, then the Seed phrase pill", () => {
     expect(got.slice(12, 14)).toEqual(["abandon", "ability"]);
   });
 
-  test("more than 24 plain words keep the first 24, as before", async ({ page }) => {
+  test("overflow keeps the entire text outside the grid", async ({ page }) => {
     const many = Array.from({ length: 30 }, (_, k) => ["abandon", "ability", "able"][k % 3]!);
     await useTextMode(page);
     await textBox(page).fill(many.join(" "));
     await seedPill(page).click();
-    await waitForList(page);
-    await expect(page.getByRole("button", { name: "24", exact: true })).toHaveAttribute("aria-pressed", "true");
-    expect(await cellValues(page, 24)).toEqual(many.slice(0, 24));
+    await expect(textNotice(page)).toContainText("24");
+    await expect(textBox(page)).toHaveValue(many.join(" "));
+    await expect(page.getByTestId("seed-grid")).toHaveCount(0);
   });
 
   test("a single word with an accent is cleaned as it always was, not refused", async ({ page }) => {
@@ -309,6 +309,15 @@ async function inputEvent(page: Page, n: number, value: string) {
 test.describe("text that reaches a cell with no paste event", () => {
   test.beforeEach(async ({ page }) => {
     await enterSeedMode(page);
+  });
+
+  test("an overflowing drop in box three leaves the grid intact", async ({ page }) => {
+    await cell(page, 1).fill("zzfixture");
+    const before = await cellValues(page);
+    await dragTextInto(page, 3, Array(23).fill("zzsynthetic").join(" "));
+    expect(await cellValues(page)).toEqual(before);
+    await expect(status(page)).toContainText("Only 22 of 23 words fit from box 3");
+    await expect(status(page)).not.toContainText("zzsynthetic");
   });
 
   test("a numbered list dropped into the first cell is placed in the order its numbers say", async ({ page }) => {

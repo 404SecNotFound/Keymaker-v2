@@ -48,6 +48,24 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
+test("an overflowing paste preserves the cells and blocks sealing until a correction", async ({ page }) => {
+  await enterSeedMode(page);
+  await fillGrid(page, VALID_12);
+  await expect(encryptButton(page)).toBeEnabled();
+  const paste = (value: string) => cell(page, 1).evaluate((el, s) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", s);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, value);
+  await paste(Array(25).fill("zzfixture").join(" "));
+  await expect(status(page)).toContainText("24");
+  await expect(cell(page, 1)).toHaveValue("legal");
+  await expect(cell(page, 12)).toHaveValue("yellow");
+  await expect(encryptButton(page)).toBeDisabled();
+  await paste(VALID_12);
+  await expect(encryptButton(page)).toBeEnabled();
+});
+
 test("a matching checksum asks for nothing: no confirmation, the button is live", async ({ page }) => {
   await enterSeedMode(page);
   await fillGrid(page, VALID_12);

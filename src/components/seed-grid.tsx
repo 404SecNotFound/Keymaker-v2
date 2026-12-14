@@ -390,7 +390,7 @@ function scannedWords(text: string): string[] {
 export type SeedPaste =
   | { kind: "plain"; words: string[] }
   | { kind: "numbered"; words: string[]; start: number }
-  | { kind: "refused"; message: string };
+  | { kind: "refused"; message: string; overflow?: boolean };
 
 /** What to do next, said after every refusal that is about the text itself. */
 const PASTE_AGAIN =
@@ -410,6 +410,12 @@ export function parseSeedPaste(text: string): SeedPaste {
   });
   let pieces = 0;
   for (const it of items) if (it.kind === "word") pieces++;
+  if (pieces > 24) {
+    const unit = hasNumber ? "numbered words" : "words";
+    return { kind: "refused", overflow: true,
+      message: "Nothing was placed. The pasted text has " + pieces + " " + unit +
+        ", and a seed phrase has at most 24. Check the length and enter the complete phrase again." };
+  }
   if (slips >= 2 && (pieces >= 2 || hasNumber)) {
     return refuse(
       "The pasted text has digits inside its words, so the order of its words cannot be trusted."
@@ -449,9 +455,6 @@ export function parseSeedPaste(text: string): SeedPaste {
     return refuse("Some of the pasted words have a number and some do not.");
   }
   const n = entries.length;
-  if (n > 24) {
-    return refuse(`The pasted text has ${n} numbered words, and a seed phrase has at most 24.`);
-  }
   const seen = new Set<number>();
   for (const { num } of entries) {
     if (seen.has(num!.value)) return refuse(`The pasted text uses ${num!.label} more than once.`);
@@ -462,7 +465,8 @@ export function parseSeedPaste(text: string): SeedPaste {
   for (const { num } of entries) {
     if (num!.value < 1) return refuse(`It includes ${num!.label}, and a seed phrase starts at word 1.`);
     if (num!.value > 24) {
-      return refuse(`It includes ${num!.label}, and a seed phrase has at most 24 words.`);
+      return { kind: "refused", overflow: true,
+        message: `Nothing was placed. It includes ${num!.label}, and a seed phrase has at most 24 words. ${PASTE_AGAIN}` };
     }
     lo = Math.min(lo, num!.value);
     hi = Math.max(hi, num!.value);
@@ -483,7 +487,7 @@ export function parseSeedPaste(text: string): SeedPaste {
  */
 export type SeedText =
   | { kind: "words"; words: string[] }
-  | { kind: "refused"; message: string };
+  | { kind: "refused"; message: string; overflow?: boolean };
 
 /**
  * Free text as grid words, sized to a valid length. This asks `parseSeedPaste`,
@@ -491,25 +495,10 @@ export type SeedText =
  * numbers state, or refused with nothing placed, exactly as the same text
  * pasted into a cell would be.
  *
- * Numbered, each word is put in the cell its number names (a list that starts
- * at 13 leaves cells 1 to 12 empty). Unnumbered, the words go in the order they
- * stand and only the first 24 are kept, as they always were. A text with one
- * word or none is cleaned a word at a time, as a cell cleans what it is given,
- * because there is no order in it to get wrong.
- *
- * One case is not decided by the reader. Text the reader refuses, because
- * numbering it cannot read or a label that differs from word to word could be
- * carrying an order, is refused here only when it holds 12 to 24 words once
- * cleaned, the size at which a grid can be a phrase. Reading its letters alone
- * would put a two-column list copied row by row in the wrong cells, and for
- * some phrases the wrong order passes the checksum. Below 12 words, or above
- * 24, it is not a phrase, and it is cleaned into the grid as it always was,
- * with the original text kept and given back when the mode is left unedited
- * (S-05: a note such as "Vault PIN 4471, Safe combo 12-34-56 Upper" is a
- * secret the grid cannot hold and must not rewrite). The limit of that rule:
- * a list of 11 words, or 13, that states an order the reader cannot read is
- * placed in clipboard order, and the grid cannot say its checksum matches until
- * the person has typed the rest.
+ * A numbered list starts in its named cell. A plain list starts in cell one.
+ * A text that cannot fit is left untouched in Text mode. For short notes that
+ * have fewer than twelve words, keep the original for a return to Text.
+ * Reject ambiguous numbering for phrase-sized lists.
  *
  * Nor is it refused when its labels can only agree with the order it stands in
  * (`labelsAgreeWithOrder`): "1. abandon abandon ... about", a phrase typed with
@@ -527,6 +516,7 @@ export function seedWordsFromText(text: string): SeedText {
     const placed = [...Array.from({ length: offset }, () => ""), ...paste.words];
     return { kind: "words", words: resizeSeedWords(placed, seedCountFor(Math.max(placed.length, 12))) };
   }
+  if (paste.kind === "refused" && paste.overflow) return paste;
   const cleaned = text.split(/\s+/).map(cleanSeedWord).filter(Boolean);
   let parts: string[];
   if (paste.kind === "plain" && paste.words.length >= 2) {
@@ -541,16 +531,17 @@ export function seedWordsFromText(text: string): SeedText {
   } else {
     parts = cleaned;
   }
-  const kept = parts.slice(0, 24);
-  return { kind: "words", words: resizeSeedWords(kept, seedCountFor(Math.max(kept.length, 12))) };
+  if (parts.length > 24) {
+    return { kind: "refused", message: "Only 24 words fit. Check the length before switching." };
+  }
+  return { kind: "words", words: resizeSeedWords(parts, seedCountFor(Math.max(parts.length, 12))) };
 }
 
 /**
  * The grid after `parts` are written into it from cell `at` (0-based), and the
  * cell to focus next. The grid grows to the next valid length when they do not
  * fit, and never shrinks: whatever it held stays where it was, and only the
- * cells the words are written to change. Words that would not fit in 24 are
- * dropped.
+ * cells the words are written to change. Both callers check capacity first.
  */
 export function placeWords(
   words: readonly string[],
@@ -558,9 +549,10 @@ export function placeWords(
   parts: readonly string[]
 ): { next: string[]; focus: number } {
   const needed = at + parts.length;
-  const nextCount = needed > words.length ? seedCountFor(Math.min(needed, 24)) : (words.length as SeedWordCount);
+  if (needed > 24) throw new RangeError("Phrase exceeds grid capacity");
+  const nextCount = needed > words.length ? seedCountFor(needed) : (words.length as SeedWordCount);
   const next = resizeSeedWords(words, nextCount);
-  parts.slice(0, nextCount - at).forEach((p, k) => {
+  parts.forEach((p, k) => {
     next[at + k] = p;
   });
   return { next, focus: Math.min(needed, nextCount - 1) };
@@ -649,13 +641,13 @@ export function fullerGridMessage(kept: number, pasted: number): string {
  * word in a cell it does not reach (see `FULLER_GRID_RUN`).
  */
 export type PasteAction =
-  | { kind: "refuse"; message: string }
+  | { kind: "refuse"; message: string; overflow?: boolean }
   | { kind: "browser" }
   | { kind: "place"; words: string[]; focus: number };
 
 export function decidePaste(words: readonly string[], i: number, text: string): PasteAction {
   const paste = parseSeedPaste(text);
-  if (paste.kind === "refused") return { kind: "refuse", message: paste.message };
+  if (paste.kind === "refused") return { ...paste, kind: "refuse" };
   if (paste.kind === "numbered") {
     if (paste.words.length <= SHORT_RUN) {
       const held = heldCells(words, paste.start - 1, paste.words);
@@ -675,6 +667,10 @@ export function decidePaste(words: readonly string[], i: number, text: string): 
   // words written in bold or fullwidth letters. This used to be swallowed
   // without a word.
   if (parts.length === 0) return { kind: "refuse", message: `Nothing was placed. ${NO_PLAIN_LETTERS}` };
+  if (i + parts.length > 24) {
+    return { kind: "refuse", overflow: true,
+      message: `Nothing was placed. Only ${24 - i} of ${parts.length} words fit from box ${i + 1}. Check the starting box and paste again.` };
+  }
   if (parts.length >= FULLER_GRID_RUN) {
     const kept = keptOutside(words, i, parts);
     if (kept > 0 && heldCells(words, i, parts).length > 0) {
@@ -767,6 +763,8 @@ export interface SeedGridProps {
   seal: SeedSealState;
   /** Ticked or unticked: confirm, for the phrase as it stands, that a mismatched checksum is right as written. */
   onConfirmChange: (confirmed: boolean) => void;
+  overflow: string | null;
+  onOverflow: (message: string) => void;
 }
 
 export function SeedGrid({
@@ -778,6 +776,8 @@ export function SeedGrid({
   checksum,
   seal,
   onConfirmChange,
+  overflow,
+  onOverflow,
 }: SeedGridProps) {
   const uid = useId();
   const labelId = `${uid}-label`;
@@ -914,10 +914,11 @@ export function SeedGrid({
         };
   })();
 
-  // A refused paste is said in addition to the verdict, never in place of it:
-  // a grid whose checksum does not match can still be sealed once confirmed,
-  // and the line that says so must not be the one a refusal covers.
-  const status: { text: string; tone: Tone } = refusal
+  // Overflow blocks sealing until the grid is edited. For other refusals
+  // keep the checksum verdict visible beside the reason for refusal.
+  const status: { text: string; tone: Tone } = overflow
+    ? { text: overflow, tone: "danger" }
+    : refusal
     ? { text: `${refusal.text} ${verdict.text}`, tone: "danger" }
     : verdict;
 
@@ -979,6 +980,7 @@ export function SeedGrid({
       } else {
         const action = decidePaste(words, i, text);
         if (action.kind === "refuse") {
+          if (action.overflow) onOverflow(action.message);
           refuse(action.message);
           return;
         }
@@ -1016,8 +1018,8 @@ export function SeedGrid({
     if (action.kind === "refuse") {
       // The grid is left exactly as it was; the status line says why.
       e.preventDefault();
-      refusals.current += 1;
-      setRefusal({ text: action.message, cells: cellsKey, seq: refusals.current });
+      if (action.overflow) onOverflow(action.message);
+      refuse(action.message);
       return;
     }
     if (action.kind === "browser") return;

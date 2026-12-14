@@ -68,6 +68,23 @@ recovery instructions.
   dialog.
 
 ### Fixed
+- **For anyone who generated a key file in v2.4.0**, keep the original
+  data, backup and key file. In a fresh offline session, verify the saved
+  copy using the intended password and key file. Then check whether the
+  password alone also opens it. If it does, make a new backup with the
+  saved key file selected and test a full recovery before replacing old
+  copies. Updating Keymaker cannot change a backup already written.
+- Editing a share count keeps the chosen threshold. Incomplete or
+  inconsistent settings block encryption until corrected. If you edited the
+  total on an earlier version, check the printed or recorded threshold.
+  Create and test a fresh backup if the threshold differs from your intent.
+  Old copies still follow the original rule.
+- A passkey can verify a saved copy. Recovery stays untested until a
+  password or share method succeeds. Printed instructions and rehearsals
+  follow the requirements saved with the backup, including key files.
+- A paste, drop or switch from Text that would lose words beyond the
+  phrase grid is refused in full. Correct the input before sealing.
+- Calibration asks before reducing Argon2id memory and shows both values.
 - **The verified circuit fits on short phones** even when the fingerprint
   wraps onto a second line. WebKit can deliver the final progress signal
   after the worker finishes without changing the completed receipt.
@@ -130,9 +147,8 @@ recovery instructions.
   word followed by a space, and a spell-checker replacing one word are as they
   were. Words with no numbering go in the order they stand, as before; a comma
   with no space after it now separates two words, as it does in a paste, where
-  it used to glue them into one. From the Text box, a text that is
-  not the size of a phrase (fewer than 12 words or more than 24, such as a note
-  with digits and punctuation) still goes into the grid cleaned and comes back
+  it used to glue them into one. From the Text box, a short note
+  with fewer than 12 words still goes into the grid cleaned and comes back
   as typed when the grid is left unedited. A notice about the text is taken
   down by whatever changes or empties it: a seal, a wipe, the lock, a change of
   tab, an edit, or a switch that is made.

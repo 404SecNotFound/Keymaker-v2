@@ -65,11 +65,11 @@ export function SavedFile({ receipt }: { receipt: Receipt }) {
 }
 
 export function MatchedFile({ result }: { result: VerifyResult }) {
-  const { createdDigest, formatDetail } = useEncryptorContext();
+  const { createdDigest, formatDetail, passkeyNotice } = useEncryptorContext();
   const checked = result.checked.file;
   const method = result.method === "passkey" ? "your passkey"
     : result.method === "shares" ? "your recovery shares"
-    : result.method === "passphrase-and-shares" ? "your password and shares"
+    : result.method === "passphrase-and-shares" ? result.checked.keyFile ? "your password, key file and shares" : "your password and shares"
     : result.checked.keyFile ? "your password and key file" : "your password";
   return <section role="status" data-testid="verify-result" data-warning="false" className="kf-summary kf-proof">
     {checked && <FileIdentity name={checked.name} bytes={checked.size}/>}
@@ -78,6 +78,7 @@ export function MatchedFile({ result }: { result: VerifyResult }) {
       <li><Check aria-hidden="true"/><span>{formatBytes(result.bytes)} checked in memory</span></li>
     </ul>
     <div className="kf-algorithm"><ShieldCheck size={16} aria-hidden="true"/>{atDetail(result.detail, formatDetail)}</div>
+    {passkeyNotice && <p>{passkeyNotice}</p>}
     {!result.inWorker && <p data-testid="verify-in-page">The worker was unavailable. This page checked the contents in memory and cleared them.</p>}
     <span className="sr-only">This file matches the backup created in this session.</span>
     <Fingerprint digest={createdDigest} matched/>

@@ -70,9 +70,19 @@ refused(A.slice(0, 12), 4, B.slice(0, 11).join(", "), 4, 11, "11 comma-separated
 refused([...A.slice(0, 15), ...empty(3)], 0, B.slice(0, 12).join("\n"), 3, 12, "12 words over an 18-word grid holding 15");
 refused([...A.slice(0, 20), ...empty(4)], 0, B.slice(0, 15).join(" "), 5, 15, "15 words over a 24-word grid holding 20");
 
-// Refused although the paste is as long as what the grid holds: it starts past
-// box 1, so words before it are kept while words under it are replaced.
-refused(A, 12, B.join(" "), 12, 24, "24 words into box 13 of a full 24-word grid (12 of them would not fit)");
+// Capacity is measured from the starting box, even on an empty grid.
+for (const at of [0, 1, 12, 22]) {
+  const action = decidePaste(empty(24), at, B.slice(at).join(" "));
+  ok(action.kind === "place" && action.words.slice(at).join(" ") === B.slice(at).join(" "),
+    `all ${24 - at} words fit from box ${at + 1}`);
+}
+for (const [at, count] of [[0, 25], [1, 24], [12, 24], [23, 2]]) {
+  for (const grid of [empty(24), A]) {
+    const action = decidePaste(grid, at, [...B, ...B].slice(0, count).join(" "));
+    ok(action.kind === "refuse" && action.overflow === true && !action.message.includes(B[0]),
+       `reject ${count} words in box ${at+1} without echoing them`);
+  }
+}
 refused(A.slice(0, 12), 1, B.slice(0, 12).join(" "), 1, 12, "12 words into box 2 of a full 12-word grid");
 refused([...A.slice(0, 12), ...empty(12)], 4, B.slice(0, 12).join(" "), 4, 12, "12 words into box 5 of a 24-word grid holding 12");
 

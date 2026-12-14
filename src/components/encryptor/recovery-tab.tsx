@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { TabsContent } from "@/components/ui/tabs";
 import { BASE_PATH, formatBytes } from "./shared";
 import { useEncryptorContext } from "./context";
+import { recoveryCheck, openedWith } from "@/lib/backup-workflow";
 import { atDetail } from "@/lib/detail-level";
 
 export function RecoveryTab() {
@@ -17,16 +18,14 @@ export function RecoveryTab() {
     receipt, rehearsal, downloadContainer, printPaperVault,
     handleModeChange, returnToBackupTest, printoutInputRef, checkPrintout,
     printoutBusy, printoutFindings, setIsRecoveryOpen, openInheritance,
-    exportsStarted, backupDiffers, formatDetail, workflow,
+    exportsStarted, backupDiffers, formatDetail, workflow, savedRule, steps,
   } = useEncryptorContext();
   // Section 06e. Verifies that opened this exact backup, on either tab.
   const verified = workflow.phase === "created" ? workflow.verified : [];
+  const durable = recoveryCheck(verified);
   const fromDisk = verified.find((v) => v.fromFile);
-  const openedWith = (how: string) =>
-    how === "passkey" ? "the passkey"
-      : how === "shares" ? "recovery shares"
-      : how === "passphrase-and-shares" ? "the password and recovery shares"
-      : "the password";
+  const password = openedWith("passphrase", savedRule.keyFile);
+  const shareMethod = savedRule.combined ? password + " and recovery shares" : "recovery shares";
   // Local time, to the minute: when the page asked, not when anything was kept.
   const when = (iso: string) =>
     new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -50,7 +49,7 @@ export function RecoveryTab() {
                 <div><dt>Recovery shares</dt><dd>{receipt.shares ? `${receipt.shares.threshold} of ${receipt.shares.count} needed` : "Not included"}</dd></div>
                 <div><dt>Saved copy</dt><dd data-testid="recovery-saved-copy" className="km-fact-sentence">{
                   fromDisk
-                    ? `A saved file was loaded at ${when(fromDisk.at)}, matched this backup byte for byte, and opened with ${openedWith(fromDisk.how)}.`
+                    ? `A saved file was loaded at ${when(fromDisk.at)}, matched this backup byte for byte, and opened with ${openedWith(fromDisk.how, savedRule.keyFile)}.`
                     : !receipt.onScreen && exportsStarted.save
                     ? `Saved to the file you chose at ${when(exportsStarted.save)}. Load it on the Decrypt tab and verify it to check it`
                     : !receipt.onScreen
@@ -63,7 +62,16 @@ export function RecoveryTab() {
                         ". The browser does not tell this page whether the file was kept or the sheet printed, so check that it was."
                       : "Not saved yet. It is on screen: download it or print the paper backup"
                 }</dd></div>
-                <div><dt>Recovery test</dt><dd data-testid="recovery-test" className="km-fact-sentence">{rehearsal.kind === "ok" ? `Rehearsed on ${rehearsal.on}${rehearsal.strips.length > 0 ? ` with strips ${rehearsal.strips.join(" and ")}` : ""}` : verified.length > 0 ? `Verified with ${openedWith(verified[verified.length - 1]!.how)} at ${when(verified[verified.length - 1]!.at)}` : "Not tested yet in this session"}</dd></div>
+                <div><dt>Recovery test</dt><dd data-testid="recovery-test" className="km-fact-sentence">
+                  {rehearsal.kind === "ok" ? (
+                    <>
+                      Rehearsed on {rehearsal.on}
+                      {rehearsal.strips.length > 0 && ` with strips ${rehearsal.strips.join(" and ")}`}
+                      {savedRule.combined && ` and ${password}`}
+                    </>
+                  ) : durable ? `Verified with ${openedWith(durable.how, savedRule.keyFile)} at ${when(durable.at)}`
+                    : verified.length ? steps.find((s) => s.id === "recovery")?.detail : "Not tested yet in this session"}
+                </dd></div>
               </dl>
               {receipt.onScreen ? (
                 <div className="km-action-row">
@@ -85,10 +93,20 @@ export function RecoveryTab() {
           <div className="km-section-heading"><span className="km-section-number">02</span><h2 id="recovery-test-title">Test a way back in</h2></div>
           <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">Verification checks whether your backup opens. It does not display or download the decrypted contents.</p>
           <div className="km-recovery-options">
-            <Button variant="outline" onClick={() => returnToBackupTest(false)} className="h-auto min-h-10 whitespace-normal py-2 text-left"><ShieldCheck className="h-4 w-4" />Verify with password</Button>
-            <Button variant="outline" onClick={() => returnToBackupTest(true)} className="h-auto min-h-10 whitespace-normal py-2 text-left"><KeyRound className="h-4 w-4" />Verify with recovery shares</Button>
+            {!savedRule.combined && (
+              <Button variant="outline" onClick={() => returnToBackupTest(false)} className="h-auto min-h-10 whitespace-normal py-2 text-left">
+                <ShieldCheck className="h-4 w-4" />Verify with password{savedRule.keyFile && " and key file"}
+              </Button>
+            )}
+            {(!receipt || savedRule.shares) && (
+              <Button variant="outline" onClick={() => returnToBackupTest(true)} className="h-auto min-h-10 whitespace-normal py-2 text-left">
+                <KeyRound className="h-4 w-4" />Verify with {shareMethod}
+              </Button>
+            )}
           </div>
-          <p className="km-help">Test each method you plan to rely on. A successful password test does not prove that your shares work.</p>
+          <p className="km-help">{savedRule.combined
+            ? "Use all the required items together to test this backup."
+            : "Test each method you plan to rely on. A successful password test does not prove that your shares work."}</p>
           {/*
             "Check this printout": the step before a rehearsal. It needs
             no password and no strips beyond the one in the photo, and

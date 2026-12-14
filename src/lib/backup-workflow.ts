@@ -29,7 +29,7 @@
  * cannot see whether the file was kept or the sheet printed. So an export
  * records only that it was started, and when, and the page says so.
  */
-import type { WayIn } from "./access-policy";
+import { recoveryRequirements, type WayIn } from "./access-policy";
 
 /** What a backup was written with, as far as the form describes it. */
 export interface CreationSettings {
@@ -243,13 +243,24 @@ export interface StepInputs {
   rehearsed: boolean;
 }
 
-/** How a verify is named in a step's sentence. */
-const OPENED_WITH: Record<VerifiedBackup["how"], string> = {
-  passphrase: "the password",
-  passkey: "the passkey",
-  shares: "the recovery shares",
-  "passphrase-and-shares": "the password and the recovery shares",
-};
+/** Quick access proves the file opens on this device. Keep independent
+ * recovery evidence even after a later passkey check on the same backup. */
+export function recoveryCheck(verified: readonly VerifiedBackup[]): VerifiedBackup | undefined {
+  for (let i = verified.length - 1; i >= 0; i--) {
+    if (verified[i]!.how !== "passkey") return verified[i];
+  }
+  return undefined;
+}
+
+export function openedWith(how: VerifiedBackup["how"], keyFile: boolean): string {
+  const password = keyFile ? "the password and key file" : "the password";
+  switch (how) {
+    case "passphrase": return password;
+    case "passkey": return "the passkey";
+    case "shares": return "the recovery shares";
+    case "passphrase-and-shares": return password + " and the recovery shares";
+  }
+}
 
 /**
  * The two ways to turn a saved copy from started into done (usability finding
@@ -319,6 +330,7 @@ export function workflowSteps(i: StepInputs): Step[] {
       : done("create", "Written on this device. Nothing left it."),
   ];
 
+  const rule = recoveryRequirements(i.workflow.sealed.waysIn);
   const verified = i.workflow.verified;
   const fromDisk = verified.find((v) => v.fromFile);
   const p = i.printout;
@@ -326,7 +338,7 @@ export function workflowSteps(i: StepInputs): Step[] {
     steps.push(
       done(
         "saved-copy",
-        `The saved file was loaded, matched this backup byte for byte, and opened with ${OPENED_WITH[fromDisk.how]}.`
+        `The saved file was loaded, matched this backup byte for byte, and opened with ${openedWith(fromDisk.how, rule.keyFile)}.`
       )
     );
   } else if (p && p.checked.length >= p.total) {
@@ -349,23 +361,20 @@ export function workflowSteps(i: StepInputs): Step[] {
     );
   }
 
+  const durable = recoveryCheck(verified);
+  const password = openedWith("passphrase", rule.keyFile);
+  const strips = openedWith(rule.combined ? "passphrase-and-shares" : "shares", rule.keyFile);
   if (i.rehearsed) {
-    steps.push(done("recovery", "A rehearsal from the recovery shares opened this backup."));
+    steps.push(done("recovery", `Rehearsal opened this backup with ${strips}.`));
+  } else if (durable) {
+    steps.push(done("recovery", `Verified with ${openedWith(durable.how, rule.keyFile)}.`));
   } else if (verified.length > 0) {
-    const last = verified[verified.length - 1]!;
-    steps.push(done("recovery", `A verify opened this backup with ${OPENED_WITH[last.how]}.`));
-  } else if (i.hasShares && i.keptOnScreen) {
-    steps.push(s("recovery", "todo", "Rehearse recovery from the shares, the way an heir would."));
+    steps.push(s("recovery", "todo",
+      `Passkey verified. Recovery method untested. Verify with ${password}${rule.shares ? " or the recovery shares" : ""}.`));
   } else {
-    steps.push(
-      s(
-        "recovery",
-        "todo",
-        i.hasShares
-          ? "Rehearse from the shares by loading the saved file on the Decrypt tab."
-          : "Test the password against the saved copy, on the Decrypt tab with verify only."
-      )
-    );
+    const source = i.keptOnScreen ? "this backup" : "the saved file";
+    steps.push(s("recovery", "todo",
+      `Test ${source} with ${i.hasShares ? strips : password} on the Decrypt tab using Verify only.`));
   }
   return markCurrent(steps);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { recoveryRequirements, type WayIn } from "@/lib/access-policy";
 import { QRCodeSVG } from "qrcode.react";
 import { parseKeym2CoreHeader, keym2SlotCountOffset } from "@/lib/keym-v2";
 import { shareTextSetCode } from "@/lib/keym-v2-shamir";
@@ -87,14 +88,7 @@ export interface PaperVaultProps {
   tooLarge: boolean;
   /** §4.6 share strings, if a set was enrolled in the same operation. */
   shares?: readonly string[] | undefined;
-  /** The k of k-of-n, needed to say what a share is worth. */
-  threshold?: number | undefined;
-  /**
-   * §4.8: the strips open the backup only together with the password. Every
-   * sentence on the sheet that says what strips do has to say it this way
-   * instead, or the paper tells an heir the wrong procedure.
-   */
-  sharesNeedPassword?: boolean | undefined;
+  waysIn: readonly WayIn[];
   /**
    * §4.6 set codes of the container's share slots, derived from the container
    * by the caller. Printed on the owner's sheet so a strip can be matched to
@@ -158,8 +152,7 @@ export function PaperVault({
   parts,
   tooLarge,
   shares,
-  threshold,
-  sharesNeedPassword = false,
+  waysIn,
   setCodes = [],
   stripBackupPart,
   label,
@@ -167,8 +160,13 @@ export function PaperVault({
   rehearsal,
 }: PaperVaultProps) {
   const hasStrips = !!shares && shares.length > 0;
-  const k = threshold ?? 0;
-  const n = shares?.length ?? 0;
+  const { shares: shareSet, keyFile, combined: sharesNeedPassword } = recoveryRequirements(waysIn);
+  const k = shareSet?.threshold ?? 0;
+  const n = shareSet?.count ?? 0;
+  const password = keyFile ? "the password and key file" : "the password";
+  const rehearsalMethod = !shareSet ? password
+    : !sharesNeedPassword ? "the strips alone"
+    : keyFile ? "the strips, password and original key file" : "the strips and the password";
   const layout = containerLayout(container);
   const spans = layout ? byteMapSpans(layout.version, layout.cipher, layout.slotCount) : [];
   const headerBytes = spans.reduce((sum, s) => sum + s.bytes, 0);
@@ -195,29 +193,19 @@ export function PaperVault({
             An encrypted backup, made with Keymaker on {printedOn}
             {label ? <> and labelled &ldquo;{label}&rdquo;</> : null}. The squares on
             this page are the backup itself, printed so a phone camera can read
-            them. Without the password
-            {hasStrips && !sharesNeedPassword ? <> &mdash; or {k} of its {n} recovery strips &mdash;</> : null}
-            {hasStrips && sharesNeedPassword ? <> and {k} of its {n} recovery strips</> : null}{" "}
-            they reveal nothing, so this page is safe to keep and useless to
-            steal.
+            them. Keep this sheet private. Store each credential separately.
           </p>
         </div>
         <div className="pv-cover-cell">
           <h2>What you need</h2>
           <ul>
-            <li>This page, whole, with every square readable.</li>
+            <li>{stripBackupPart
+              ? "The backup from this sheet or the second code on any strip."
+              : "This page, whole, with every square readable."}</li>
             <li>
-              The password its owner set
-              {hasStrips && !sharesNeedPassword ? (
-                <>, or {k} of the {n} recovery strips held by the people named on them</>
-              ) : null}
-              {hasStrips && sharesNeedPassword ? (
-                <>, <strong>and</strong> {k} of the {n} recovery strips held by the people named on them. Both are needed; neither opens it alone</>
-              ) : null}
-              .
-              {hasStrips && stripBackupPart ? (
-                <> Each strip also carries this backup, so {k} strips are enough on their own, without this page.</>
-              ) : null}
+              The password its owner set{keyFile && " and the original key file"}
+              {shareSet ? <>{sharesNeedPassword ? ", and " : ", or "}{k} of the {n} recovery strips.</> : "."}
+              {sharesNeedPassword && <> All are required together.</>}
             </li>
             <li>
               A phone that scans QR codes, and a computer with Python 3. The
@@ -241,8 +229,7 @@ export function PaperVault({
               &mdash; three commands.
             </li>
             <li>
-              If it fails, the password or a strip is wrong, not the squares. Try
-              again before you worry.
+              If opening fails, check the scans and the required recovery materials.
             </li>
           </ol>
         </div>
@@ -366,7 +353,7 @@ export function PaperVault({
         <h2>Rehearsal</h2>
         <p className="pv-note">
           A backup that has never been opened is a hope. Open it once before you
-          trust it{hasStrips ? <> &mdash; with the strips, not the password</> : null},
+          trust it with {rehearsalMethod},
           and write the date here. Do it again after any move, and at least once a
           year.
         </p>
@@ -381,7 +368,7 @@ export function PaperVault({
         ) : (
           <p className="pv-rehearsal-line">
             &#9744; Rehearsed on ______________
-            {hasStrips ? <> with strips {stripBlanks(k)}</> : null} &middot; rehearse again
+            {shareSet ? <> with strips {stripBlanks(k)}</> : null} &middot; rehearse again
             by ______________
           </p>
         )}
@@ -392,11 +379,9 @@ export function PaperVault({
           <h2>Recovery strips — cut apart, one per envelope</h2>
           {stripBackupPart ? (
             <p className="pv-note">
-              Any <strong>{k}</strong> of these {n} open the backup
-              {sharesNeedPassword ? <> <em>with the password</em></> : <> <em>on their own</em></>}:
-              each strip carries the backup itself as well as a share, so {k} holders
-              together need {sharesNeedPassword ? "only the password" : "no password"}, no sheet and
-              no file.{sharesNeedPassword ? "" : " Each strip is as sensitive as the password."} Cut along the lines, write each holder&rsquo;s
+              Each strip carries the backup and one share. Any <strong>{k}</strong> of these {n}
+              open it {sharesNeedPassword ? <>with {password}</> : "on their own"} without the sheet.
+              Cut along the lines, write each holder&rsquo;s
               name on their strip, and give them to people who would not casually
               combine them. Keep this page no longer than it takes to cut it up.
             </p>
@@ -405,7 +390,7 @@ export function PaperVault({
               {sharesNeedPassword ? (
                 <>
                   Any <strong>{k}</strong> of these {n} open the backup on the owner&rsquo;s
-                  sheet <em>together with the password</em>, and never without it. Keep
+                  sheet <em>together with {password}</em>. Keep
                   the strips apart from each other and from the password.
                 </>
               ) : (
@@ -444,24 +429,13 @@ export function PaperVault({
                 ) : null}
                 <code>{share}</code>
               </div>
-              {stripBackupPart ? (
-                <p className="pv-strip-note">
-                  One of {n} strips for a Keymaker backup. This strip carries the backup
-                  itself as well as a share: any {k} strips open it
-                  {sharesNeedPassword ? " with the password" : " without the password"} and
-                  without anything else. Alone, this one reveals nothing. Keep it sealed.
-                  When the backup has to be opened, bring it, and scan both codes.
-                </p>
-              ) : (
-                <p className="pv-strip-note">
-                  One of {n} strips for a Keymaker backup. Any {k} of them open it
-                  {sharesNeedPassword ? " together with its password, never without it" : " without the password"};
-                  alone, this one reveals nothing. Keep it sealed. When the backup has to
-                  be opened, bring it, or read the code above to the person opening it
-                  &mdash; <code>keym2.py decrypt --share</code> takes it
-                  {sharesNeedPassword ? " and then asks for the password" : ""}.
-                </p>
-              )}
+              <p className="pv-strip-note">
+                One of {n} strips for a Keymaker backup. {stripBackupPart
+                  ? "Scan both codes. This strip carries the backup too."
+                  : "Bring the backup separately."} Any {k} strips open it
+                {sharesNeedPassword ? " together with " + password : " without the password"}.
+                One strip alone cannot open it. Store strips separately.
+              </p>
             </div>
           ))}
         </section>
@@ -493,25 +467,20 @@ export function PaperVault({
           </li>
           <li>
             <code>python3 keym2.py decrypt --in vault.keym --out recovered</code>{" "}
-            {sharesNeedPassword ? (
-              <>
-                &mdash; add <code>--share</code> once per strip, {threshold ?? "k"} of them;
-                it then asks for the password, which is needed as well.
-              </>
-            ) : (
-              <>
-                — asks for the password, or use{" "}
-                <code>--share</code> once per strip if you have {threshold ?? "k"} of
-                them.
-              </>
+            {shareSet && (
+              <>For the strip method, put {k} codes in <code>shares.txt</code>, one per line,
+                in a private, unsynced folder only you can read. Add <code>--shares-from shares.txt</code>.
+                Remove the temporary file after recovery.{" "}</>
             )}
+            {sharesNeedPassword ? "You also need the password." : shareSet ? "Alternatively, enter the password without strips." : "Enter the password."}
+            {keyFile && <> For any password method add <code>--key-file</code> followed by the path to the original key file.</>}
           </li>
         </ol>
         <p className="pv-note">
           The full procedure, including what to do when it fails, is{" "}
           <code>docs/RECOVERY.md</code> in that repository. If an error appears,
           it will not say which input was wrong — that is deliberate, and it means
-          check the password, the strips, and whether every symbol scanned.
+          check the required credentials and whether every symbol scanned.
         </p>
       </section>
 

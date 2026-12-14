@@ -382,6 +382,13 @@ check("an AND way in keeps its own wording",
   const afterPaste = run([{ type: "verified", check: pasted }], made);
   check("a verify is recorded on the backup it opened",
     afterPaste.phase === "created" && afterPaste.verified.length === 1);
+  const viaPasskey = { ...loaded, how: "passkey" as const };
+  const quick = run([{ type: "verified", check: viaPasskey }], made);
+  check("a passkey can authenticate the saved copy", stateOf(quick, "saved-copy") === "done");
+  check("passkey alone leaves recovery pending", stateOf(quick, "recovery") === "current");
+  const durable = run([{ type: "verified", check: loaded }, { type: "verified", check: viaPasskey }], quick);
+  check("a later passkey check keeps the earlier password evidence",
+    stepsOf(durable).some((s) => s.id === "recovery" && s.state === "done" && s.detail.includes("the password")));
   check("a pasted verify makes recovery done", stateOf(afterPaste, "recovery") === "done");
   check("a pasted verify is not a saved copy: the page pasted its own copy",
     stateOf(afterPaste, "saved-copy") !== "done", String(stateOf(afterPaste, "saved-copy")));

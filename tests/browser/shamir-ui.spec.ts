@@ -1,3 +1,4 @@
+import { decodeShareAny } from "../../src/lib/keym-v2-shamir";
 import { test, expect } from "@playwright/test";
 import { visible, useTextMode, selectCrypto, capturePrintedSymbols, composePhoto } from "./helpers";
 
@@ -155,20 +156,37 @@ test.describe("enrolling a share set", () => {
     ).toBeVisible();
   });
 
-  test("the threshold cannot exceed the number of shares", async ({ page }) => {
+  test("a count edit preserves the required number of holders", async ({ page }) => {
     await page.goto("/");
     await useTextMode(page);
-    await enableShares(page, 2, 3);
-
-    // A set nobody can ever reach is the worst outcome a backup feature has.
-    await visible(page.getByLabel("Needed to open")).fill("9");
-    await expect(visible(page.getByLabel("Needed to open"))).toHaveValue("3");
-
-    await visible(page.getByLabel("Shares to print")).fill("2");
-    await expect(
-      visible(page.getByLabel("Needed to open")),
-      "lowering the count left a threshold above it"
-    ).toHaveValue("2");
+    await enableShares(page, 3, 5);
+    await visible(page.getByPlaceholder("Enter text to encrypt")).fill("Synthetic policy check");
+    await visible(page.getByPlaceholder("Enter a strong password")).fill(PASSWORD);
+    const k = visible(page.getByLabel("Needed to open"));
+    const n = visible(page.getByLabel("Shares to print"));
+    const seal = visible(page.getByTestId("process-button"));
+    await n.selectText();
+    await n.press("Backspace");
+    await expect(k).toHaveValue("3");
+    await expect(seal).toBeDisabled();
+    await n.fill("2");
+    await expect(n).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#share-error")).toBeVisible();
+    await expect(k).toHaveValue("3");
+    await expect(seal).toBeDisabled();
+    await n.fill("7");
+    await expect(k).toHaveValue("3");
+    await k.fill("8");
+    await expect(seal).toBeDisabled();
+    await k.fill("3");
+    await seal.click();
+    const labels = page.getByRole("dialog").getByText(/^KMSHARE2:/);
+    await expect(labels).toHaveCount(7, { timeout: 30000 });
+    for (const text of await labels.allTextContents()) {
+      const strip = await decodeShareAny(text.trim());
+      strip.value.fill(0);
+      expect(strip.threshold).toBe(3);
+    }
   });
 });
 

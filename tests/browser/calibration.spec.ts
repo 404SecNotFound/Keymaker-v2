@@ -21,7 +21,7 @@ import { visible } from "./helpers";
  * with the first.
  */
 
-const MEMORY_FLOOR_MIB = 8;
+const MEMORY_FLOOR_MIB = 19;
 const FORMAT_MAX_MIB = 256;
 
 async function openArgon2Settings(page: Page) {
@@ -35,35 +35,11 @@ async function memoryMiB(page: Page): Promise<number> {
 }
 
 /**
- * Run a calibration and wait for it to have *succeeded*, retrying a transient
- * environment failure rather than asserting a measured outcome on top of one.
- *
- * `runCalibration` ends in three ways. A measurement lands and `setDeviceFit`
- * flips the wording to "measured on this device". Or the worker never came up
- * (`result` is null) and the note reads "needs a Web Worker". Or the worker op
- * did not finish inside the 1 s budget, throws, and the note reads "did not
- * finish". Both failures leave `deviceFit` null and the wording unchanged, and
- * both are honest: the app reports it could not measure and keeps your
- * settings. But the note is non-empty either way.
- *
- * The previous helper waited only for "the status line said something", so it
- * returned on those two failure notes exactly as it did on a real measurement.
- * A caller that then asserted the measured-this-device outcome failed on a
- * calibration that had correctly reported it could not run. That is the one
- * flake this file ever produced: seen once in a full parallel run, never alone,
- * because the worker only loses its slice of the CPU inside the budget when the
- * machine is already saturated.
- *
- * So this classifies the note and retries the two transient failures. It is not
- * a way of hiding a real regression: if calibration never succeeds across the
- * attempts, the helper throws with the last note it saw, so a worker that has
- * genuinely stopped calibrating still fails the run, loudly and specifically.
- *
- * It also targets the calibration note by testid rather than "the first
- * non-empty [role=status] on the page". There are a dozen status regions here;
- * `.first()` matching some unrelated one was a second way this could mislead.
+ * Retry a missing worker, timeout or inconsistent sample under load.
+ * The status message is distinct in each case and the previous settings
+ * remain in place. These are not successful measurements.
  */
-const CALIBRATION_FAILED = /did not finish|needs a Web Worker/i;
+const CALIBRATION_FAILED = /did not finish|needs a Web Worker|measurement was inconsistent/i;
 
 async function calibrate(page: Page, attempts = 3) {
   const note = page.getByTestId("calibration-note");
@@ -130,6 +106,32 @@ test.describe("Argon2id calibration", () => {
     expect(before).toBeGreaterThan(0);
   });
 
+  test("lowering Argon2id memory needs explicit confirmation", async ({ page }) => {
+    const slider = visible(page.getByLabel("Argon2id memory"));
+    // A manual setting above the 128 MiB calibration ceiling guarantees a reduction.
+    await slider.press("End");
+    await expect(slider).toHaveValue("256");
+    await calibrate(page);
+    await expect(slider).toHaveValue("256");
+    const apply = page.getByTestId("apply-memory-reduction");
+    await expect(apply).toBeVisible();
+    const proposed = Number((await apply.innerText()).match(/\d+/)?.[0]);
+    expect(proposed).toBeLessThanOrEqual(128);
+    await page.getByRole("button", { name: "Keep 256 MiB" }).click();
+    await expect(apply).toHaveCount(0);
+    await expect(slider).toHaveValue("256");
+    await calibrate(page);
+    const next = Number((await apply.innerText()).match(/\d+/)?.[0]);
+    await apply.click();
+    await expect(slider).toHaveValue(String(next));
+    await expect(apply).toHaveCount(0);
+    await slider.press("End");
+    await calibrate(page);
+    await slider.press("ArrowLeft");
+    await expect(apply).toHaveCount(0);
+    await expect(slider).toHaveValue("255");
+  });
+
   test("reports the estimate as measured rather than typical", async ({ page }) => {
     // Before calibrating, the page hedges — it is quoting a laptop it has never
     // seen. That hedge must disappear once it has measured the real device, or
@@ -158,8 +160,10 @@ test.describe("Argon2id calibration", () => {
     const t = Number(await visible(page.getByLabel("Argon2id time cost")).inputValue());
     await visible(page.getByLabel("Argon2id time cost")).fill(String(t * 2));
     const doubled = await readEstimate();
-    expect(doubled).toBeGreaterThan(atCalibrated * 1.5);
-    expect(doubled).toBeLessThan(atCalibrated * 2.5);
+    // Each displayed duration is rounded to tenths. Doubling 0.24 s
+    // displays 0.5 s after a reading of 0.2 s, for example.
+    expect(doubled).toBeGreaterThan(atCalibrated);
+    expect(Math.abs(doubled - 2 * atCalibrated)).toBeLessThanOrEqual(0.15);
   });
 
   test("calibrating twice agrees with itself", async ({ page }) => {

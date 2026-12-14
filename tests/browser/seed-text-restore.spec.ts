@@ -81,8 +81,11 @@ test("a mis-click on Seed phrase and back seals what was typed, not the cleaned 
 });
 
 test("text beyond 24 tokens comes back whole, not cut to the grid's 24 words", async ({ page }) => {
-  await typeThenSeed(page, LONG_PROSE);
   await useTextMode(page);
+  await textarea(page).fill(LONG_PROSE);
+  await seedPill(page).click();
+  await expect(grid(page)).toHaveCount(0);
+  await expect(page.locator("#text-secret-size-error")).toContainText("24");
   await expect(textarea(page)).toHaveValue(LONG_PROSE);
 });
 
