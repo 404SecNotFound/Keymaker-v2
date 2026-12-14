@@ -1,5 +1,26 @@
 # Changelog
 
+## Keymaker v2.6.0
+
+After **Saved backup verified**, choose **Make a spare copy**. Save the
+encrypted file on another drive, then use **Check saved copy** to compare
+its size and SHA-256 with the verified backup. For large files, use your
+file manager to make the copy.
+
+Selecting the original file also gives a match. Check where the spare is
+stored and practice restoring it in a fresh session. The spare uses the
+same password and recovery options as the original.
+
+### Added
+- A paper preview counts the QR codes needed for the finished backup.
+  It shows when to keep the encrypted file separately and whether each
+  recovery strip includes the backup.
+- **Recovery → Test your printer** prints a sample QR code and a 50 mm
+  scale line. Checking a photo of the sample leaves your recovery
+  checklist unchanged. Check the real printout separately.
+
+The backup format, cryptography and access rules are unchanged.
+
 ## Keymaker v2.5.1
 
 With **Guide** on, the blue circuit stays visible as you move between
