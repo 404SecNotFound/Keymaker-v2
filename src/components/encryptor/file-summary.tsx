@@ -31,17 +31,17 @@ function Fingerprint({ digest, matched = false }: { digest: string | null; match
 }
 
 export function FileReview() {
-  const { file, mode, inspectorPlan, accessRule, hideSize, useShares, usePasskey, useKeyFile, createdDigest } = useEncryptorContext();
+  const { file, mode, verifyOnly, inspectorPlan, accessRule, hideSize, useShares, usePasskey, useKeyFile, createdDigest } = useEncryptorContext();
   if (!file) return null;
-  const checking = mode === "decrypt";
+  const reading = mode === "decrypt";
   const method = useShares ? "Recovery shares" : usePasskey ? "Passkey" : useKeyFile ? "Passphrase + key file" : "Passphrase";
-  return <section className="kf-summary" data-testid="guide-review" aria-label={checking ? "Verification details" : "Backup details"}>
-    <FileIdentity name={file.name} bytes={file.size} kind={checking ? "Encrypted backup" : "Original file"}/>
+  return <section className="kf-summary" data-testid="guide-review" aria-label={reading ? verifyOnly ? "Verification details" : "Decryption details" : "Backup details"}>
+    <FileIdentity name={file.name} bytes={file.size} kind={reading ? "Encrypted backup" : "Original file"}/>
     <dl>
-      <dt>Opens with</dt><dd data-testid="access-rule">{checking ? method : accessRule}</dd>
-      {checking ? <>
-        <dt>Check</dt><dd>{createdDigest ? "Authentication + exact copy" : "Authentication only"}</dd>
-        <dt>Output</dt><dd>No decrypted file</dd>
+      <dt>Opens with</dt><dd data-testid="access-rule">{reading ? method : accessRule}</dd>
+      {reading ? <>
+        <dt>Check</dt><dd>{verifyOnly && createdDigest ? "Authentication + exact copy" : "Authentication only"}</dd>
+        <dt>Output</dt><dd>{verifyOnly ? "No decrypted file" : "Decrypted file"}</dd>
       </> : <>
         <dt>Encryption</dt><dd>{inspectorPlan?.cipherLabel}</dd>
         <dt>Format</dt><dd>KEYM v{hideSize ? "4 · Size hidden" : "3"}</dd>

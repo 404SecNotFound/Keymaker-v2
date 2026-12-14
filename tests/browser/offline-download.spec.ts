@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { appReady } from "./helpers";
 import { readFileSync } from "node:fs";
 import { OFFLINE_RELEASE_URL, OFFLINE_SERVE_URL, OFFLINE_VERIFY_URL } from "../../src/lib/offline-links";
 
@@ -25,10 +26,18 @@ const control = (page: Page) => page.getByTestId("offline-open");
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+// The prerendered page uses Guide On. Measure the settled layout after the
+// stored Guide Off preference and the interface font have both taken effect.
+async function openForMeasurement(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto("/");
+  await appReady(page);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
 for (const width of [320, 761, 800, 1440]) {
   test(`the control is on screen and crowds nothing at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await page.goto("/");
+    await openForMeasurement(page, width);
 
     const button = control(page);
     await expect(button).toBeVisible();
@@ -61,8 +70,7 @@ for (const width of [320, 761, 800, 1440]) {
 
 for (const width of [761, 800, 840, 880, 900]) {
   test(`the top bar stays on one line at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await page.goto("/");
+    await openForMeasurement(page, width);
     await expect(control(page)).toBeVisible();
     const m = await page.locator(".km-topbar").evaluate((bar) => ({
       bar: bar.getBoundingClientRect().height,

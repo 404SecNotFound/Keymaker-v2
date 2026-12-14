@@ -63,9 +63,11 @@ test("until the page's run has passed, the tool is on the page but cannot be use
   const gate = page.getByTestId("self-test-gate");
   await expect(gate).toHaveAttribute("data-self-test", "checking");
   await expect(gate).toHaveAttribute("inert", "");
-  // The markup is there (the prerendered page is unchanged), and inert.
+  // Hydration applies this suite's saved Guide Off preference even while
+  // HKDF is held. Don't mistake that automatic change for a successful click.
   const guide = page.getByTestId("guide-toggle");
-  await expect(guide).toBeAttached();
+  await expect(guide).toHaveAttribute("aria-checked", "false");
+  await expect(gate).toHaveAttribute("inert", "");
   const before = await guide.getAttribute("aria-checked");
   await guide.click({ force: true });
   await expect(guide, "a control inside the gate took focus before the self-test passed").not.toBeFocused();
@@ -74,6 +76,8 @@ test("until the page's run has passed, the tool is on the page but cannot be use
   await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
   await expect(gate).toHaveAttribute("data-self-test", "passed");
   await expect(gate).not.toHaveAttribute("inert");
+  await guide.click();
+  await expect(guide).toHaveAttribute("aria-checked", "true");
 });
 
 test("a corrupted AES-GCM in the page: the app refuses and names the check", async ({ page }) => {
