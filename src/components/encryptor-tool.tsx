@@ -40,8 +40,8 @@ import { RecoveryKitDialog } from "./encryptor/recovery-kit-dialog";
 import { OfflineDownload } from "./encryptor/offline-download";
 import { WorkflowSteps } from "./encryptor/workflow-steps";
 import { FileJourneySteps, fileJourneyScreen } from "./encryptor/file-journey";
-import { CircuitShowcase } from "./encryptor/circuit-showcase";
-import { GuidePageIntro } from "./encryptor/guide";
+import { CircuitShowcase, guidedCircuit } from "./encryptor/circuit-showcase";
+import { GuidePageIntro, GuideProgress } from "./encryptor/guide";
 import { cn } from "@/lib/utils";
 import type { FilePickerHandle } from "./encryptor/shared-ui";
 import { useEffect, useRef } from "react";
@@ -60,10 +60,23 @@ export function EncryptorTool() {
 
   const pickerRef = useRef<FilePickerHandle>(null);
   const journey = fileJourneyScreen(state);
+  // Screen-specific actions and the surrounding layout have different scopes.
+  // Every guided backup form shares the layout, including ordinary restores.
+  const circuit = guidedCircuit(state, journey);
+  const guidedForm = circuit !== null && activePage !== "workspace";
   const inspector = (mode === "encrypt" || mode === "decrypt") && (
     <ContainerInspector mode={mode} plan={inspectorPlan} peek={mode === "encrypt" ? sealedPeek : decryptPeek?.bytes ?? null}
       totalLength={mode === "encrypt" ? state.receipt?.bytes ?? null : decryptPeek?.totalLength ?? null}
       sealing={isLoading && mode === "encrypt"} formatDetail={formatDetail} onFormatDetailChange={setFormatDetail} className="km-inspector" />
+  );
+
+  const showcase = circuit && (
+    <CircuitShowcase {...circuit} plan={inspectorPlan} receipt={state.receipt} padded={state.hideSize}
+      activity={state.fileActivity} headerRead={state.decryptPeek !== null}
+      progress={state.saveProgress} comparing={state.createdDigest !== null}
+      pickerRef={guidedForm && state.inputType === "file" && state.guideScreen === "content" && !isLoading ? pickerRef : null}>
+      {guidedForm && inspector}
+    </CircuitShowcase>
   );
 
   const intents = (mode === "encrypt" || mode === "decrypt") && (
@@ -116,7 +129,7 @@ export function EncryptorTool() {
 
   return (
     <EncryptorContext.Provider value={state}>
-    <Tabs value={activePage} onValueChange={navigateWorkspace} orientation={compactNavigation ? "horizontal" : "vertical"} className={cn("km-app flex min-h-screen flex-col", guided && "km-guided", journey && "km-file-guide")}>
+    <Tabs value={activePage} onValueChange={navigateWorkspace} orientation={compactNavigation ? "horizontal" : "vertical"} className={cn("km-app flex min-h-screen flex-col", guided && "km-guided", circuit && "km-file-guide")}>
       <header className="km-topbar">
         <div className="km-brand">
           <img src={`${BASE_PATH}/logo.svg`} alt="Keymaker" width={24} height={24} />
@@ -160,7 +173,7 @@ export function EncryptorTool() {
       <div className="km-notice" role="note" data-testid="disclaimer">
         <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
         <span>
-          Reviewed by its author, not independently audited. Free software with no warranty. {!journey && "It cannot protect a compromised device, a weak password, or a password you forget. "}Test that a backup opens before you rely on it.
+          Reviewed by its author, not independently audited. Free software with no warranty. {!guided && "It cannot protect a compromised device, a weak password, or a password you forget. "}Test that a backup opens before you rely on it.
         </span>
         <button
           type="button"
@@ -194,52 +207,44 @@ export function EncryptorTool() {
           </div>
         </aside>
         <div className="km-main">
-          {!journey && (
-            <div className="km-page-heading">
-              <p className="km-breadcrumb">Workspace <span aria-hidden="true">/</span> {pageCopy[activePage][0]}</p>
+          {!circuit && (
+            <div className={guided ? "km-guide-heading" : "km-page-heading"}>
+              {guided ? <p className="km-guide-count">Workspace</p>
+                : <p className="km-breadcrumb">Workspace <span aria-hidden="true">/</span> {pageCopy[activePage][0]}</p>}
               <h1>{pageCopy[activePage][0]}</h1>
               <p>{pageCopy[activePage][1]}</p>
             </div>
           )}
 
           {guided && <GuidePageIntro page={activePage} />}
-          <WorkspaceTab />
+          <WorkspaceTab>{activePage === "workspace" && showcase}</WorkspaceTab>
           <RecoveryTab />
           <TabsContent value="docs" className="mt-0" tabIndex={-1}>
             <DocsGuide onNavigate={navigateWorkspace} assetBase={BASE_PATH} />
           </TabsContent>
 
           <div hidden={workspacePage !== "workbench"}>
-            {!journey && intents}
+            {!guidedForm && intents}
             <div
               className={cn(
                 mode === "tools" || mode === "audio" ? "km-utility-panel" : "km-workbench",
-                !journey && workspacePage === "workbench" && mode === "encrypt" && "km-with-steps",
-                journey && "kf-workbench"
+                !guidedForm && workspacePage === "workbench" && mode === "encrypt" && "km-with-steps",
+                guidedForm && "kf-workbench"
               )}
             >
-              {/* Section 06b. First in the DOM, so it reads first and comes
-                  first on a narrow screen; on a wide one the grid puts it
-                  above the container pane, so the form still starts at the
-                  top of the page. */}
-              {journey ? <FileJourneySteps view={journey} state={state}/> : workspacePage === "workbench" && mode === "encrypt" && <WorkflowSteps steps={steps} />}
+              {journey && (mode === "encrypt" || state.createdDigest)
+                ? <FileJourneySteps view={journey} state={state}/>
+                : guidedForm ? <GuideProgress/>
+                : activePage === "encrypt" && <WorkflowSteps steps={steps} />}
               <section className="km-editor">
                 <TabsContent value="encrypt" className="mt-0" tabIndex={-1}><SecretForm mode="encrypt" pickerRef={pickerRef} /></TabsContent>
                 <TabsContent value="decrypt" className="mt-0" tabIndex={-1}><SecretForm mode="decrypt" pickerRef={pickerRef} /></TabsContent>
                 <TabsContent value="audio" className="mt-0" tabIndex={-1}><AudioStegoTool /></TabsContent>
                 <TabsContent value="tools" className="mt-0" tabIndex={-1} forceMount hidden={mode !== "tools" || workspacePage !== "workbench"}><DiceEntropyTool /></TabsContent>
               </section>
-              {workspacePage === "workbench" && (journey
-                ? <CircuitShowcase scene={journey.scene} status={journey.caption} plan={inspectorPlan}
-                    receipt={state.receipt} padded={state.hideSize} verify={mode === "decrypt"}
-                    activity={state.fileActivity} headerRead={state.decryptPeek !== null}
-                    progress={state.saveProgress} comparing={state.createdDigest !== null}
-                    pickerRef={state.guideScreen === "content" && !isLoading ? pickerRef : null}>
-                    {inspector}
-                  </CircuitShowcase>
-                : inspector)}
+              {workspacePage === "workbench" && (showcase || inspector)}
             </div>
-            {journey && intents}
+            {guidedForm && intents}
             {(mode === "encrypt" || mode === "decrypt") && (
               <button type="button" onClick={openInheritance} data-testid="inheritance-open" className="km-inheritance-link">
                 <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />Planning for someone to inherit this? Set up an inheritance plan.

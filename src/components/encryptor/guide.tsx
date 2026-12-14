@@ -44,15 +44,15 @@ const HELP_SAVED_FILE =
   "The encrypted file was downloaded as it was sealed. Find it in your downloads and keep it somewhere safe. Nothing of it is kept in this tab.";
 
 const TITLE_DECRYPT: Partial<Record<GuideScreen, string>> = {
-  content: "Load the backup",
-  access: "Say how it opens",
-  review: "Open it, or only check it",
+  content: "Load the backup.",
+  access: "Say how it opens.",
+  review: "Ready to decrypt?",
 };
 
 const HELP_DECRYPT: Partial<Record<GuideScreen, string>> = {
-  content: "Choose the backup file, or paste the text that starts with keym2. A sound file from the Audio page works too.",
+  content: "Decrypt a backup or just verify it.",
   access: "Enter the password. If you were given recovery shares or a passkey instead, choose that.",
-  review: "Decrypt shows the contents. Verify checks that the backup opens without showing anything.",
+  review: "The decrypted contents will be available on this device.",
 };
 
 const screensFor = (mode: string): GuideScreen[] => (mode === "decrypt" ? GUIDE_SCREENS_DECRYPT : GUIDE_SCREENS);
@@ -63,14 +63,6 @@ const screensFor = (mode: string): GuideScreen[] => (mode === "decrypt" ? GUIDE_
  * they get a short how-to rather than Back and Next.
  */
 const PAGE_GUIDE: Record<string, { title: string; steps: string[] }> = {
-  workspace: {
-    title: "Where to start",
-    steps: [
-      "To protect something, choose Encrypt. The guide walks you through it one step at a time.",
-      "To open a backup you already have, choose Decrypt.",
-      "To prepare a way back in for yourself or someone else, choose Recovery after you have made a backup.",
-    ],
-  },
   recovery: {
     title: "How Recovery works",
     steps: [
@@ -117,26 +109,65 @@ export function GuidePageIntro({ page }: { page: string }) {
   );
 }
 
+/** These mark the current form, never a successful cryptographic operation. */
+export function GuideProgress() {
+  const { mode, guideScreen, verifyOnly, inputType, seedMode } = useEncryptorContext();
+  const labels: Record<GuideScreen, string> = {
+    content: inputType === "file" ? "File" : seedMode && mode === "encrypt" ? "Phrase" : "Text",
+    access: "Access",
+    review: mode === "encrypt" ? "Encrypt" : verifyOnly ? "Verify" : "Decrypt",
+    "saved-copy": "Save",
+    recovery: "Test",
+  };
+  return <ol className="kf-steps" aria-label="Guide progress">
+    {screensFor(mode).map((id, index) => (
+      <li key={id} aria-current={id === guideScreen ? "step" : undefined}>
+        <span className="kf-step-index" aria-hidden="true">{index + 1}</span><span>{labels[id]}</span>
+      </li>
+    ))}
+  </ol>;
+}
+
 /** The heading above the current screen's part of the form. */
 export function GuideHeading() {
   const state = useEncryptorContext();
   const { guideScreen, mode, receipt } = state;
   const journey = fileJourneyScreen(state);
-  const screens = screensFor(mode);
-  const position = screens.indexOf(guideScreen) + 1;
-  const title = (mode === "decrypt" && TITLE_DECRYPT[guideScreen]) || TITLE[guideScreen];
+  const task = mode === "decrypt"
+    ? state.verifyOnly ? "Recovery test" : "Decryption"
+    : state.inputType === "file" ? "File encryption" : state.seedMode ? "Seed phrase encryption" : "Text encryption";
+  const writing = mode === "encrypt" && state.inputType === "text" && guideScreen === "content";
+  let title = writing
+    ? state.seedMode ? "Enter your phrase." : "Choose what to protect."
+    : (mode === "decrypt" && TITLE_DECRYPT[guideScreen]) || TITLE[guideScreen];
   // A sealed file is downloaded as it is written and none of it is kept in
   // the tab, so there is nothing left here to download or print.
   const downloadedAlready = mode === "encrypt" && guideScreen === "saved-copy" && receipt !== null && !receipt.onScreen;
-  const help = downloadedAlready
+  let help = downloadedAlready
     ? HELP_SAVED_FILE
+    : writing ? "Create an encrypted backup on this device."
     : (mode === "decrypt" && HELP_DECRYPT[guideScreen]) || HELP[guideScreen];
+  const restore = mode === "decrypt" && !state.verifyOnly && guideScreen === "review";
+  if (restore && state.isLoading) {
+    title = "Decrypting your backup.";
+    help = "Keep this tab open while Keymaker checks the contents.";
+  } else if (restore && state.pendingSave) {
+    title = "Choose where to save.";
+    help = "The first part opened. The rest will be checked as the file is written.";
+  } else if (restore && state.restored) {
+    title = state.inputType === "file" ? "File decrypted." : "Text decrypted.";
+    help = state.slotTableWarning ? "Review the recovery warning below."
+      : state.inputType === "text" ? "The contents are ready to view."
+      : state.savedDecrypt ? "Your decrypted file was saved." : "Find the decrypted file in your downloads.";
+  } else if (restore && state.inputType === "file") {
+    help = "Decrypt File creates an unencrypted copy on this device.";
+  }
   // A new screen starts at its heading. The step before may have left the
   // page scrolled down to a button, and the next task would open off screen.
   // Focus moves with it, so a screen reader announces the new step.
   const ref = useRef<HTMLDivElement>(null);
   const first = useRef(true);
-  const hasFile = !!(journey && state.file && guideScreen === "content");
+  const hasFile = !!(state.inputType === "file" && state.file && guideScreen === "content");
   useEffect(() => {
     if (first.current) {
       first.current = false;
@@ -154,13 +185,11 @@ export function GuideHeading() {
   }, [guideScreen, hasFile]);
   const accent = journey?.scene === "matched" ? journey.heading.lastIndexOf(" ") + 1 : 0;
   return (
-    <div ref={ref} tabIndex={-1} className="km-guide-heading outline-hidden" data-testid="guide-heading">
-      <p className="km-guide-count">{journey
-        ? (mode === "decrypt" ? "Recovery test" : "File encryption")
-        : `Step ${position} of ${screens.length}`}</p>
+    <div ref={ref} tabIndex={-1} aria-live={restore ? "polite" : undefined} className="km-guide-heading outline-hidden" data-testid="guide-heading">
+      <p className="km-guide-count">{task}</p>
       {journey ? <h1 key={journey.heading}>{accent
         ? <>{journey.heading.slice(0, accent)}<span>{journey.heading.slice(accent)}</span></>
-        : journey.heading}</h1> : <h2>{title}</h2>}
+        : journey.heading}</h1> : <h1>{title}</h1>}
       <p>{journey?.instruction ?? help}</p>
     </div>
   );
@@ -248,7 +277,7 @@ export function GuideNav({ nextRef }: { nextRef: RefObject<HTMLButtonElement | n
 
   // The empty tray already has one unambiguous action, the file picker.
   if (view && guideScreen === "content" && (!file || context.checkingSavedFile)) return null;
-  if (view && guideScreen === "access" && mode === "decrypt" && context.isProcessButtonDisabled()) {
+  if (inputType === "file" && guideScreen === "access" && mode === "decrypt" && context.isProcessButtonDisabled()) {
     blocked = context.useShares ? "Add your recovery shares to continue." : "Enter your passphrase or choose another unlock method.";
   }
   const testSavedFile = mode === "encrypt" && inputType === "file" && guideScreen === "saved-copy";

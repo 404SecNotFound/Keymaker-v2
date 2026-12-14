@@ -1,17 +1,49 @@
 "use client";
 
-/**
- * The Workspace landing page: the hero, and the three doors plus "Prepare
- * recovery". Moved verbatim out of `encryptor-tool.tsx`'s
- * `TabsContent value="workspace"` block.
- */
+import type { ReactNode } from "react";
 import { LifeBuoy } from "lucide-react";
 import { TabsContent } from "@/components/ui/tabs";
 import { BASE_PATH, DOORS } from "./shared";
 import { useEncryptorContext } from "./context";
 
-export function WorkspaceTab() {
-  const { openDoor, setWorkspacePage } = useEncryptorContext();
+export function WorkspaceTab({ children }: { children: ReactNode }) {
+  const { guided, openDoor, setWorkspacePage } = useEncryptorContext();
+  // Keep the same actions and discard guards in both presentations.
+  const [seed, encrypt, open] = DOORS;
+  const tasks = guided ? [encrypt, open, seed] : DOORS;
+
+  const actions = (
+    <div className="km-task-list">
+      {tasks.map(({ id, icon: Icon, title, blurb }) => (
+        <button key={id} type="button" onClick={(e) => openDoor(id, e.currentTarget)} className="km-task">
+          <Icon className="h-4 w-4" aria-hidden="true" />
+          <span><strong>{title}</strong><span>{blurb}</span></span>
+          <span className="km-task-arrow" aria-hidden="true">→</span>
+        </button>
+      ))}
+      <button type="button" onClick={() => setWorkspacePage("recovery")} className="km-task">
+        <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+        <span><strong>Prepare recovery</strong><span>Print a backup, manage shares, and verify a way back in.</span></span>
+        <span className="km-task-arrow" aria-hidden="true">→</span>
+      </button>
+    </div>
+  );
+
+  if (guided) return (
+    <TabsContent value="workspace" className="mt-0" tabIndex={-1}>
+      <div className="km-workbench kf-workbench kf-home">
+        <div className="km-editor">
+          <div className="km-guide-heading">
+            <p className="km-guide-count">Workspace</p>
+            <h1>Your files. Your keys.</h1>
+            <p>Choose a task. Save each backup somewhere you control.</p>
+          </div>
+          {actions}
+        </div>
+        {children}
+      </div>
+    </TabsContent>
+  );
 
   return (
     <TabsContent value="workspace" className="mt-0" tabIndex={-1}>
@@ -30,20 +62,7 @@ export function WorkspaceTab() {
           <img src={`${BASE_PATH}/art-cipher-field.webp`} alt="A field of encrypted glyph blocks converging on a keyhole cut from dark metal" width={1400} height={788} decoding="async" />
         </figure>
       </div>
-      <div className="km-task-list">
-        {DOORS.map(({ id, icon: Icon, title, blurb }) => (
-          <button key={id} type="button" onClick={(e) => openDoor(id, e.currentTarget)} className="km-task">
-            <Icon className="h-4 w-4" aria-hidden="true" />
-            <span><strong>{title}</strong><span>{blurb}</span></span>
-            <span className="km-task-arrow" aria-hidden="true">→</span>
-          </button>
-        ))}
-        <button type="button" onClick={() => setWorkspacePage("recovery")} className="km-task">
-          <LifeBuoy className="h-4 w-4" aria-hidden="true" />
-          <span><strong>Prepare recovery</strong><span>Print a backup, manage shares, and verify a way back in.</span></span>
-          <span className="km-task-arrow" aria-hidden="true">→</span>
-        </button>
-      </div>
+      {actions}
     </TabsContent>
   );
 }

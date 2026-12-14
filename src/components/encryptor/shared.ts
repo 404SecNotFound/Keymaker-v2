@@ -487,6 +487,9 @@ export function dropzoneLabel(mode: "encrypt" | "decrypt", caps: BrowserCaps, gu
   if (mode === "decrypt") {
     const open = limitLabel(limits.decryptOpen);
     const verify = limitLabel(limits.verify);
+    if (guided) return open === verify
+      ? `.keym or QR image · Up to ${open}`
+      : `.keym or QR image · ${open} to open · ${verify} to verify`;
     if (caps.toDisk && caps.worker) return `a .keym container, or a QR image to scan · ${open} max, saved where you choose`;
     return open === verify
       ? `a .keym container, or a QR image to scan · ${open} max`

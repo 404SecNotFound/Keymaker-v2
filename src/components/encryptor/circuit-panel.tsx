@@ -10,6 +10,7 @@ export interface CircuitProbe {
   pin: string;
 }
 
+export type CircuitMode = "encrypt" | "verify" | "decrypt" | "overview" | "sample";
 export type CircuitLight = "idle" | "active" | "done";
 interface CircuitProps {
   probes: CircuitProbe[];
@@ -17,7 +18,7 @@ interface CircuitProps {
   select?: (index: number) => void;
   lights?: CircuitLight[];
   description?: Pick<CircuitProbe, "name" | "detail" | "spec">;
-  mode: "encrypt" | "verify" | "sample";
+  mode: CircuitMode;
   status: string;
   moving: boolean;
   children?: ReactNode;

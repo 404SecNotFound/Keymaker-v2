@@ -4,7 +4,7 @@ import { memo, useId, type RefObject } from "react";
 import { Check, FileCheck2, LockKeyhole, AlertTriangle, KeyRound, Layers3, ScanLine, ShieldCheck, Fingerprint, Binary } from "lucide-react";
 import { BASE_PATH } from "./shared";
 import type { FilePickerHandle } from "./shared-ui";
-import type { CircuitProbe, CircuitLight } from "./circuit-panel";
+import type { CircuitMode, CircuitProbe, CircuitLight } from "./circuit-panel";
 import { VerifiedSeal } from "./verified-seal";
 
 // Coordinates follow the four etched buses and vertical contacts on the
@@ -53,16 +53,16 @@ interface CircuitProps {
   probes: CircuitProbe[];
   stage: number;
   running: boolean;
-  mode: "encrypt" | "verify" | "sample";
+  mode: CircuitMode;
   lights: CircuitLight[];
   select?: ((index: number) => void) | undefined;
   pickerRef?: RefObject<FilePickerHandle | null> | null;
 }
 
 export const CryptoCircuit = memo(function CryptoCircuit({ stage, running, mode, select, probes, pickerRef, lights }: CircuitProps) {
-  const reading = mode === "verify";
+  const reading = mode === "verify" || mode === "decrypt";
   // The reader leaves Compare copy idle for a standalone authentication.
-  const matched = reading && lights.length === paths.length && lights.every(light => light === "done");
+  const matched = mode === "verify" && lights.length === paths.length && lights.every(light => light === "done");
   const sheen = useId();
   const surface = useId();
   return (

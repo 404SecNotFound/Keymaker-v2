@@ -398,12 +398,16 @@ test("a clean session restores the exact saved file and its plaintext digest", a
     await next(restore).click();
     await expect(restore.getByRole("switch", { name: /Verify only/ })).not.toBeChecked();
     await restore.getByPlaceholder("Enter decryption password").fill(STRONG_PASSWORD);
-    await next(restore).click();
+    await restore.getByPlaceholder("Enter decryption password").press("Enter");
+    await expect(restore.getByTestId("guide-review")).toContainText("Decrypted file");
     const pending = restore.waitForEvent("download");
     await restore.getByRole("button", { name: "Decrypt File", exact: true }).click();
     const downloaded = await pending;
     const destination = info.outputPath("restored-journey.txt");
     await downloaded.saveAs(destination);
+    await expect(scene(restore)).toHaveAttribute("data-scene", "restored");
+    await expect(scene(restore).locator('.kc-probe[data-state="done"]')).toHaveCount(4);
+    await expect(restore.locator(".kc-matched, .kf-proof")).toHaveCount(0);
     const restored = await readFile(destination);
     expect(sha256(restored)).toBe(sha256(fixture));
     expect(restored.equals(Buffer.from(fixture))).toBe(true);

@@ -20,6 +20,7 @@ import {
   useRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   type ChangeEvent,
@@ -261,23 +262,11 @@ export function useEncryptorState() {
   // Gates the entropy figure, which is meaningless for a typed password.
   const [generated, setGenerated] = useState<GeneratedSecret | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  /**
-   * Guided mode. The same form, shown one step at a time with Back and Next.
-   * Off by default, so the single-page form stays what a visitor gets unless
-   * they ask to be walked through it. `guideScreen` is which part of the form
-   * is on screen; Review and Create share a screen, since pressing Encrypt is
-   * the whole of Create.
-   */
-  const [guided, setGuidedState] = useState(false);
+  // Prerender the same guided screen a new visitor will use. The only
+  // persisted preference is an explicit choice of Guide On or Off.
+  const [guided, setGuidedState] = useState(true);
   const [guideScreen, setGuideScreen] = useState<GuideScreen>("content");
-  /**
-   * On for a new visitor, and the choice is remembered. It starts false and
-   * is decided after mount, because the page is prerendered and the stored
-   * choice is not known until it runs in a browser. One word is stored,
-   * "on" or "off", and nothing else: no content, no settings, no history.
-   * Where storage is unavailable the guide is simply on each visit.
-   */
-  useEffect(() => {
+  useLayoutEffect(() => {
     let stored: string | null = null;
     try {
       stored = window.localStorage.getItem(GUIDE_STORAGE_KEY);
@@ -439,9 +428,9 @@ export function useEncryptorState() {
   const [useKeyFile, setUseKeyFile] = useState(false);
   const [keyFile, setKeyFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  // Visual activity only. Completion still comes exclusively from the receipt
-  // or the verifier. Never put file contents or credentials in this state.
-  const [fileActivity, setFileActivity] = useState<WriteStage | "assembling" | "verifying" | null>(null);
+  // Visual activity only. Completion comes from the actual operation result.
+  // Never put file contents or credentials in this state.
+  const [fileActivity, setFileActivity] = useState<WriteStage | "assembling" | "verifying" | "decrypting" | null>(null);
   // The last failure of Encrypt/Decrypt/Verify, kept beside the button until
   // the next attempt. A toast alone vanished after a few seconds, leaving no
   // record of why nothing happened. Tagged with its mode because the form is
@@ -899,6 +888,11 @@ export function useEncryptorState() {
   // An old peek cannot describe a replacement input. Keep only a token with
   // the header, so the inspector never retains a File or a full armored paste.
   const peekSourceId = useMemo(() => Symbol(), [decryptSource]);
+  // A completed restore belongs to this input only. Retain no file or plaintext.
+  const [restoredSource, setRestoredSource] = useState<symbol | null>(null);
+  useEffect(() => {
+    if (guideScreen !== "review") setRestoredSource(null);
+  }, [guideScreen]);
   type InputPeek = { bytes: Uint8Array; sourceId: symbol; totalLength: number | null };
   const [observed, setDecryptPeekState] = useState<InputPeek | null>(null);
   const decryptPeek = observed?.sourceId === peekSourceId ? observed : null;
@@ -1821,7 +1815,10 @@ export function useEncryptorState() {
     // change; going anywhere else still is.
     const returning = mode === "tools" && newMode === formModeRef.current;
     formModeRef.current = newMode as Mode;
-    if (!returning) resetState();
+    if (!returning) {
+      resetState();
+      setGuideScreen("content");
+    }
     // Section 06e. Back on the Encrypt tab with a backup it made: put its
     // container back in the output box and the form back on its input type,
     // so the receipt reads as it did rather than as "changed since".
@@ -2907,7 +2904,8 @@ export function useEncryptorState() {
     }
 
     setFileActivity(null);
-    const onWriteStage = inputType === "file" && guided ? (stage: WriteStage) => {
+    setRestoredSource(null);
+    const onWriteStage = guided ? (stage: WriteStage) => {
       if (!isStale()) setFileActivity(stage);
     } : undefined;
     // In the guided read-back, the file and credentials share one form.
@@ -3175,7 +3173,7 @@ export function useEncryptorState() {
           onWriteStage
         );
         resultBuffer = encrypted.data;
-        if (!isStale() && inputType === "file") setFileActivity("assembling");
+        if (!isStale() && guided) setFileActivity("assembling");
         // The inspector's copy of what was just written: header and slot
         // table only, sliced synchronously — the note below forbids an await
         // in this window, and this needs none.
@@ -3516,6 +3514,7 @@ export function useEncryptorState() {
 
         if (isStale()) return;
 
+        if (guided && !verifying) setFileActivity("decrypting");
         if (streamDecrypt) {
           // Phase 1 of a streamed decrypt (format §5.5). The worker derives
           // the key, opens the slot and chunk 0, and keeps the backup open;
@@ -3593,7 +3592,7 @@ export function useEncryptorState() {
           } else {
             inputDigest = createdDigest ? await sha256Hex(new Uint8Array(inputBuffer!)) : null;
             if (isStale()) return;
-            if (inputType === "file") setFileActivity("verifying");
+            if (guided) setFileActivity("verifying");
             verified = await verifyViaWorker(
               inputBuffer!,
               mutablePassword,
@@ -3701,6 +3700,7 @@ export function useEncryptorState() {
         if (inputType === 'file') {
             const blob = new Blob([resultBuffer]);
             triggerDownload(blob, decryptedFileName(file!.name));
+            setRestoredSource(peekSourceId);
         } else {
             // KM-R08. Fatal, because the default replaces every malformed byte
             // with U+FFFD and reports success. A container written by another
@@ -3727,6 +3727,7 @@ export function useEncryptorState() {
               return;
             }
             setOutputText(decryptedText);
+            setRestoredSource(peekSourceId);
 
             // Detect whether the decrypted text is a valid BIP-39 mnemonic —
             // this only labels the QR button and picks the SeedQR encoding.
@@ -3756,9 +3757,8 @@ export function useEncryptorState() {
       const done = `Your ${inputType} has been successfully ${mode === 'encrypt' ? 'encrypted' : 'decrypted'}.`;
       finishOperation(
         resultBuffer,
-        // A seal is announced by its receipt, in the form, where the owner is
-        // looking; a decrypt keeps the toast.
-        mode === 'encrypt'
+        // The guided file result stays on screen. Keep legacy warnings.
+        mode === 'encrypt' || (guided && inputType === "file" && !legacyNotice)
           ? null
           : {
               title: legacyNotice ? "Decrypted — legacy container" : "Success!",
@@ -3839,7 +3839,7 @@ export function useEncryptorState() {
     // the render before the user touched any of them, so the share path took
     // the no-credential exit while every control leading to it looked live —
     // a click that did nothing at all, with no error to explain it.
-  }, [shareError, seedMode, seedOverflow, checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
+  }, [peekSourceId, shareError, seedMode, seedOverflow, checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
   // After the commit in which `processData` changed: a press waiting on the
   // worker reads this to learn that what it was acting on has changed.
   useEffect(() => {
@@ -3914,6 +3914,7 @@ export function useEncryptorState() {
     setPending(null);
     streamingSaveRef.current = opId;
     streamingKindRef.current = "decrypt";
+    setFileActivity("decrypting");
     setSaveProgress(0);
     setIsLoading(true);
     let written = 0;
@@ -3953,6 +3954,7 @@ export function useEncryptorState() {
       setSlotTableWarning(pending.slotTable === "changed");
       setResealOffer(pending.format === "keym-v3" || pending.format === "keym-v4" ? null : pending.format);
       setSavedDecrypt({ name: saveTo.name, bytes: written });
+      setRestoredSource(peekSourceId);
       toast({
         title: "Decrypted and saved",
         description: `Every part of the backup checked out, and it was saved as ${saveTo.name}.`,
@@ -3980,7 +3982,7 @@ export function useEncryptorState() {
       }
       if (!isStale()) setIsLoading(false);
     }
-  }, [toast, setPending]);
+  }, [toast, setPending, peekSourceId]);
 
   /** "Discard": end phase 1 without saving. The worker drops the backup and erases what it held. */
   const discardPendingSave = useCallback(() => {
@@ -4381,10 +4383,6 @@ export function useEncryptorState() {
       return screen;
     });
   }, [guided, backupExists, mode, guideHasContent, isLoading]);
-  // Each page's guide starts at its first step.
-  useEffect(() => {
-    setGuideScreen("content");
-  }, [mode]);
 
   const rehearseFromPaper = useCallback(() => {
     const armored = createdArmor;
@@ -4811,6 +4809,7 @@ export function useEncryptorState() {
     showDecryptedText, setShowDecryptedText,
     useKeyFile, setUseKeyFile,
     keyFile, setKeyFile,
+    restored: restoredSource === peekSourceId && !!decryptInfo,
     isLoading, setIsLoading, fileActivity: isLoading ? fileActivity : null,
     isLoadingRef,
     unlockCostNotice, setUnlockCostNotice,

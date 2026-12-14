@@ -17,12 +17,20 @@ import { STRONG_PASSWORD, visible, useTextMode, encryptText, appReady } from "./
  */
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
+  // Hydration can finish while the startup check still makes the app inert.
+  // Scripted focus, keyboard input and file selection need the interactive form.
+  await appReady(page);
   await page.waitForFunction(() => {
     const el = document.querySelector("footer button");
     return !!el && Object.keys(el).some(k => k.startsWith("__reactProps$"));
   });
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
 });
+
+// macOS WebKit uses Option+Tab to include buttons, links and sliders in
+// sequential navigation. Plain Tab alone skips most controls by default.
+const fullTab = (browserName: string) =>
+  browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 
 const ringOf = (page: Page) => page.evaluate(() => {
   const el = document.activeElement as HTMLElement;
@@ -359,7 +367,7 @@ test("round 19: closing the shares dialog puts focus on the receipt, not the pag
     { message: "focus fell to the page instead of the receipt" }).toBe("seal-receipt");
 });
 
-test("round 21: the Argon2id sliders are at least 24px to grab, with a visible keyboard ring", async ({ page }) => {
+test("round 21: the Argon2id sliders are at least 24px to grab, with a visible keyboard ring", async ({ page, browserName }) => {
   await visible(page.getByRole("button", { name: /^Advanced/ })).click();
   for (const name of ["Argon2id time cost", "Argon2id memory", "Argon2id parallelism"]) {
     const slider = visible(page.getByRole("slider", { name }));
@@ -373,8 +381,9 @@ test("round 21: the Argon2id sliders are at least 24px to grab, with a visible k
   // Reached by the keyboard, as a user would: script focus plus an arrow key
   // is not keyboard focus to every engine (Firefox did not match it).
   await first.focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
+  const tab = fullTab(browserName);
+  await page.keyboard.press("Shift+" + tab);
+  await page.keyboard.press(tab);
   await expect(first).toBeFocused();
   const ring = await first.evaluate(el => ({ visible: el.matches(":focus-visible"), outline: getComputedStyle(el).outlineStyle }));
   expect(ring.visible).toBe(true);
@@ -566,13 +575,14 @@ test("round 31: the states these rounds added pass an axe WCAG 2.2 AA scan", asy
   }
 });
 
-test("round 32: every Tab stop on Encrypt at phone width is on screen and visibly focused", async ({ page }) => {
+test("round 32: every Tab stop on Encrypt at phone width is on screen and visibly focused", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); scrollTo(0, 0); });
   const problems: string[] = [];
   let stops = 0;
+  const tab = fullTab(browserName);
   for (let i = 0; i < 60; i++) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tab);
     const r = await page.evaluate(() => {
       const a = document.activeElement as HTMLElement | null;
       if (!a || a === document.body) return null;

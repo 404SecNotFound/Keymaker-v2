@@ -286,7 +286,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           <FileSelector
             id={`${mode}-file`}
             pickerRef={pickerRef}
-            guidedFile={guided && (mode === "encrypt" || verifyOnly)}
+            guidedFile={guided}
             onFileChange={(e) => {
               // A QR PNG dropped on the Decrypt file box is the natural
               // instinct ("upload the picture"), but it is not a container.
@@ -312,7 +312,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             onClear={() => setFile(null)}
             selectedFile={file}
             icon={<FileText className="h-5 w-5" />}
-            label={journey && mode === "decrypt" ? "Drop your backup here" : "Drop a file here"}
+            label={guided && mode === "decrypt" ? "Drop your backup here" : "Drop a file here"}
             description={dropzoneLabel(mode === 'decrypt' ? 'decrypt' : 'encrypt', {
               toDisk: saveToDisk,
               worker: workerAvailable,
@@ -535,7 +535,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 the row past a phone's edge. */}
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
               <Label htmlFor="password" className="text-[0.8125rem] font-medium text-muted-foreground">
-                {journey ? "Passphrase" : "Password"}
+                {guided && inputType === "file" ? "Passphrase" : "Password"}
               </Label>
               <InfoTip label="Password requirements">
                 <p>
@@ -699,7 +699,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                   if (e.nativeEvent.isComposing || e.repeat) return;
                   // Use the same availability checks as the visible guide
                   // action, including the generated-password acknowledgement.
-                  if (e.key === "Enter" && journey && guideScreen === "access") {
+                  if (e.key === "Enter" && guided && guideScreen === "access") {
                     e.preventDefault();
                     nextRef.current?.click();
                     return;
@@ -874,10 +874,10 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               />
               <div className="min-w-0 space-y-0.5">
                 <Label htmlFor="verify-only" className="cursor-pointer text-[0.8125rem] font-medium">
-                  {journey ? "Verify only" : "Verify only — don’t reveal the contents"}
+                  {guided ? "Verify only" : "Verify only — don’t reveal the contents"}
                 </Label>
                 <p id="verify-only-help" className="text-[0.75rem] leading-snug text-muted-foreground">
-                  {journey ? "Contents won’t be shown or saved." :
+                  {guided ? "Contents won’t be shown or saved." :
                     "Checks that the backup still opens with this password, then discards what it found. Nothing is displayed, downloaded, or copied."}
                 </p>
               </div>
@@ -2013,7 +2013,8 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
       {/* Section 06: the exact rule, in the receipt's words, before the
           backup exists. Each way in opens it on its own, hence "or"; a way in
           that needs two things says "both needed" inside its own wording. */}
-      {journey && guideScreen === "review" && (!verifyResult || verifyDiffers || mode === "encrypt") &&
+      {guided && inputType === "file" && guideScreen === "review" && !state.restored && !pendingSave &&
+        (!verifyResult || verifyDiffers || mode === "encrypt" || !verifyOnly) &&
         (!failure || mode === "encrypt") && <FileReview/>}
       {!journey && mode === "encrypt" && guided && guideScreen === "review" && <GuideReview />}
       {!journey && mode === 'encrypt' && accessRule && (
@@ -2048,6 +2049,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           failure ? `${mode}-process-error` : null,
         ].filter(Boolean).join(" ") || undefined}
         data-guide={savedCopyForm ? "content" : "review"}
+        hidden={guided && mode === "decrypt" && !verifyOnly && state.restored && !isLoading}
         data-testid="process-button"
         ref={processButtonRef}
         className="mt-2 h-auto w-full py-3.5 text-[0.9375rem] font-medium aria-disabled:cursor-progress"
