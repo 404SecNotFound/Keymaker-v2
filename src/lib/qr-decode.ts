@@ -21,6 +21,8 @@
  * `connect-src 'none'` CSP.
  */
 
+import { describePaperPart } from "./keym-v2-paper";
+
 /**
  * Longest edge, in pixels, a source image is scaled down to before decoding.
  *
@@ -253,6 +255,69 @@ function quadArea(loc: QrCorners): number {
  *  symbol a camera or a photo would carry at a readable size. */
 const MIN_TILE_EDGE = 200;
 
+/** Continuous bands of ink. Discard thin runs such as lines of text. */
+function inkBands(counts: Uint16Array, threshold: number) {
+  const bands: { start: number; length: number }[] = [];
+  let start = 0;
+  for (let i = 0; i <= counts.length; i++) {
+    if (i < counts.length && counts[i]! >= threshold) continue;
+    if (i - start >= 60) bands.push({ start, length: i - start });
+    start = i + 1;
+  }
+  return bands;
+}
+
+/**
+ * In a 46 mm print grid even the smaller tiles can contain finder marks from
+ * adjacent codes. Locate dark rows and split each at the white gutters. The
+ * crop budget is fixed independently of any part count read from the page.
+ */
+async function scanPrintedRows(bitmap: ImageBitmap, add: (value: string) => boolean) {
+  // Keep the original grid where possible. Rounding the edge of a dense
+  // square in a small preview can clip an entire column of modules.
+  const edge = Math.min(MAX_RETRY_EDGE, Math.max(bitmap.width, bitmap.height));
+  const { data, width, height } = bitmapToImageData(bitmap, edge);
+  const rows = new Uint16Array(height);
+  const dark = (x: number, y: number) => data[4 * (y * width + x) + 1]! < 140;
+  for (let y = 0; y < height; y++) {
+    let count = 0;
+    for (let x = 0; x < width; x++) if (dark(x, y)) count++;
+    rows[y] = count;
+  }
+
+  const canvas = document.createElement("canvas");
+  // Four pixels per module for a version-25 symbol plus a white border.
+  const side = 117 * 4;
+  canvas.width = canvas.height = side + 32;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return;
+  const sx = bitmap.width / width;
+  const sy = bitmap.height / height;
+  let attempts = 0;
+  for (const row of inkBands(rows, width * 0.055)) {
+    const columns = new Uint16Array(width);
+    for (let y = row.start; y < row.start + row.length; y++) {
+      for (let x = 0; x < width; x++) {
+        if (dark(x, y)) columns[x] = columns[x]! + 1;
+      }
+    }
+    const squares = inkBands(columns, row.length * 0.14).filter(col =>
+      Math.abs(col.length - row.length) <= row.length * 0.15);
+    if (squares.length < 2) continue;
+    const jsqr = await loadJsqr();
+    for (const col of squares) {
+      if (attempts++ >= MAX_CODES_PER_IMAGE) return;
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, col.start * sx, row.start * sy, col.length * sx, row.length * sy,
+        16, 16, side, side);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsqr(pixels.data, pixels.width, pixels.height, { inversionAttempts: "dontInvert" });
+      if (code?.data) add(code.data);
+    }
+  }
+}
+
 /** The browser's own detector, where there is one. Typed here because the
  *  DOM library does not declare it: it is shipped on some platforms only. */
 type NativeDetector = { detect(source: ImageBitmapSource): Promise<{ rawValue: string }[]> };
@@ -283,14 +348,15 @@ async function nativeDetect(bitmap: ImageBitmapSource): Promise<string[]> {
  * each one out first is asking them to do the scanner's job. Two passes:
  *
  * - `BarcodeDetector`, where the browser ships one, which returns every code
- *   it sees in one call, and is used alone when it finds anything;
+ *   it sees in one call. A partial paper result gets a second pass.
  * - jsqr, which returns one, so each code it reads is painted out and the
  *   picture searched again, until nothing new turns up; then once more over
  *   overlapping tiles, because with several symbols in view jsqr can pair
  *   finder patterns from different ones and read none (`findAndMaskTiled`).
  *   Scales are tried in the retry order below with one read each, the first
  *   scale that reads anything is searched further and is the last one tried,
- *   and tiles at the first scale are the last resort before "no code".
+ *   then tiles at the first scale. A partial or empty result also gets a
+ *   bounded search for individual squares in a row of printed symbols.
  *
  * A code read twice is returned once. `attemptBoth`
  * is passed so a QR printed light-on-dark (a dark-theme export, a photo of a
@@ -315,11 +381,18 @@ export async function decodeAllQrImage(file: File): Promise<string[]> {
     return true;
   };
 
+  const retryPaper = async () => {
+    if (!found.length || found.some(value => (describePaperPart(value)?.total ?? 0) > found.length)) {
+      await scanPrintedRows(bitmap, add);
+    }
+  };
+
   try {
-    // Where the browser has its own detector it sees every code in one call,
-    // and more reliably than jsqr; jsqr is the fallback, not a second opinion.
     for (const value of await nativeDetect(bitmap)) add(value);
-    if (found.length > 0) return found;
+    if (found.length > 0) {
+      await retryPaper();
+      return found;
+    }
 
     const jsqr = await loadJsqr();
     const edges = decodeAttemptEdges(Math.max(bitmap.width, bitmap.height));
@@ -373,6 +446,7 @@ export async function decodeAllQrImage(file: File): Promise<string[]> {
     if (found.length === 0) {
       await searchPage(bitmapToImageData(bitmap, edges[0] as number), null);
     }
+    await retryPaper();
   } finally {
     bitmap.close();
   }

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { encodePaperParts, encodePaperPartsV2 } from "../../src/lib/keym-v2-paper";
+import { encodePaperParts, encodePaperPartsV2, encodePaperPartsForPrint } from "../../src/lib/keym-v2-paper";
 import { dearmorKeym2, keym2SlotCountOffset, KEYM2_VERSION_V3 } from "../../src/lib/keym-v2";
 import { visible, useTextMode, selectCrypto, STRONG_PASSWORD, capturePrintedSymbols, encryptText } from "./helpers";
 
@@ -712,6 +712,51 @@ test.describe("a printed backup can be scanned back in", () => {
       "a checksum mismatch on a v2 part must be named, not left to the AEAD"
     ).toBeVisible();
   });
+});
+
+test("one A4 photo recovers three tightly spaced symbols after a partial scan", async ({ page }) => {
+  await page.goto("/");
+  await useTextMode(page);
+  const secret = "Synthetic printed backup. ".repeat(56);
+  const armored = await encryptText(page, secret, STRONG_PASSWORD);
+  const { parts } = await capturePrintedSymbols(page, page.getByRole("button", { name: /Print paper vault/i }));
+  expect(parts).toHaveLength(3);
+  // Use the paper vault's 46 mm squares and 8 pt gaps. With this spacing,
+  // overlapping tiles can each contain pieces of two different symbols.
+  const photo = await page.evaluate(async sources => {
+    const px = (mm: number) => Math.round(mm * 220 / 25.4);
+    const canvas = document.createElement("canvas");
+    canvas.width = px(210);
+    canvas.height = px(297);
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const [i, src] of sources.entries()) {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      ctx.drawImage(image, px(14 + i * (46 + 8 * 25.4 / 72)), px(123), px(46), px(46));
+    }
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  }, parts.map(part => "data:image/png;base64," + part.toString("base64")));
+  // Reproduce a scanner returning only the smaller last part. The other
+  // two must come from the page pixels. No code supplies them to the reader.
+  const symbols = await encodePaperPartsForPrint(dearmorKeym2(armored));
+  await page.addInitScript(last => {
+    Object.defineProperty(window, "BarcodeDetector", { value: class {
+      async detect() { return [{ rawValue: last }]; }
+    } });
+  }, symbols[2]!);
+  await page.reload();
+  await visible(page.getByRole("tab", { name: "Decrypt" })).click();
+  await useTextMode(page);
+  await page.locator("#qr-scan-input").setInputFiles({
+    name: "page.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64"),
+  });
+  await expect(visible(page.locator("#text-secret"))).toHaveValue(armored, { timeout: 45_000 });
+  await visible(page.getByPlaceholder("Enter decryption password")).fill(STRONG_PASSWORD);
+  await visible(page.getByRole("button", { name: /^Decrypt Text$/i })).click();
+  await expect(visible(page.locator("#output-text"))).toHaveValue(secret);
 });
 
 test("the printer sample leaves no workspace layout to produce blank pages", async ({ page }) => {

@@ -19,6 +19,10 @@ same password and recovery options as the original.
   scale line. Checking a photo of the sample leaves your recovery
   checklist unchanged. Check the real printout separately.
 
+### Fixed
+- When a full-page scan misses closely spaced QR codes, Keymaker tries
+  each square in the row separately. Recovery still requires every part.
+
 The backup format, cryptography and access rules are unchanged.
 
 ## Keymaker v2.5.1
