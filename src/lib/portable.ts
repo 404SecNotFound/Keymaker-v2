@@ -18,8 +18,8 @@ export function asset(base: string, path: string): string {
 // One immutable URL per page, also used after cancellation. It is scoped
 // to this document and released with it. No worker text from the DOM.
 let workerURL: string | undefined;
-export function cryptoWorkerURL(base: string): string {
-  if (!portable) return base + "/crypto-worker.js";
+export function embeddedWorkerURL(): string {
+  if (!portable) throw new Error("Missing embedded crypto worker");
   return workerURL ??= URL.createObjectURL(new Blob([portable.worker], { type: "text/javascript" }));
 }
 

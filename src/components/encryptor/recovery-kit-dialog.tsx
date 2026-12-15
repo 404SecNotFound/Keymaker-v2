@@ -1,6 +1,6 @@
 "use client";
 
-import { asset } from "@/lib/portable";
+import { asset, portable } from "@/lib/portable";
 
 /**
  * The recovery kit dialog: the standalone files an heir needs when this
@@ -73,7 +73,7 @@ export function RecoveryKitDialog() {
                 <span className="font-mono text-[0.8125rem] font-medium">{item.name}</span>
                 <a
                   href={item.href}
-                  download={item.name}
+                  download={portable ? item.name : true}
                   className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[0.75rem] font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
                 >
                   <Download className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
