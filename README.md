@@ -956,4 +956,8 @@ The in-app offline download control and several roadmap ideas (Phase 10 in
 [EntropyLab](https://github.com/OogaBoogaX/entropylab), which is released into the
 public domain. No code was taken from it.
 
+[Superbacked](https://github.com/superbacked/superbacked) by Sun Knudsen
+inspired the spare-copy workflow, paper capacity preview and printer test.
+Keymaker implements these features independently, using its own backup format.
+
 Licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).

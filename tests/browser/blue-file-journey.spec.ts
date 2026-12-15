@@ -1,8 +1,8 @@
-import { test, expect, type Page } from "@playwright/test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { test, expect, type Page, type Browser, type TestInfo } from "@playwright/test";
+import { copyFile, mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { STRONG_PASSWORD } from "./helpers";
-import { chosenFile, hasDialog, instrument, picker, type PickerRecord, workerOps, writePlaintext } from "./stream-helpers";
+import { chosenFile, exportChosenFile, hasDialog, instrument, picker, type PickerRecord, workerOps, writePlaintext } from "./stream-helpers";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -371,6 +371,10 @@ test("a phone with reduced motion can open the illustrated trace without startin
 test("a clean session restores the exact saved file and its plaintext digest", async ({ page, browser }, info) => {
   const saved = info.outputPath("journey.txt.keym");
   await createBackup(page, saved);
+  await restoreAndCompare(page, browser, info, saved);
+});
+
+async function restoreAndCompare(page: Page, browser: Browser, info: TestInfo, saved: string) {
   const url = page.url();
   await page.goto("about:blank");
   const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
@@ -414,4 +418,143 @@ test("a clean session restores the exact saved file and its plaintext digest", a
   } finally {
     await clean.close();
   }
+}
+
+test("a spare repeats only ciphertext, checks independently and restores in a clean session", async ({ page, browser }, info) => {
+  const saved = info.outputPath("original.keym");
+  const spare = info.outputPath("renamed.keym");
+  await createBackup(page, saved);
+  await expect(page.getByRole("button", { name: "Make a spare copy" })).toHaveCount(0);
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+  const trigger = page.getByRole("button", { name: "Make a spare copy" });
+  await trigger.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Make a spare copy" });
+  const status = page.getByTestId("spare-status");
+  await expect(dialog).toBeVisible();
+  const pending = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download spare" }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toMatch(/^keymaker-spare-[a-f0-9]{8}\.keym$/);
+  await download.saveAs(spare);
+  await expect(status).toContainText("Download requested");
+  const bytes = await readFile(saved);
+  expect((await readFile(spare)).equals(bytes)).toBe(true);
+
+  const select = page.getByTestId("spare-input");
+  for (const match of [spare, saved]) {
+    await select.setInputFiles(match);
+    await expect(status).toContainText("File matches the verified backup");
+    await expect(dialog).toContainText("Choosing the original file also gives a match");
+  }
+  const changed = Buffer.from(bytes);
+  changed[changed.length - 1] = changed[changed.length - 1]! ^ 1;
+  for (const buffer of [changed, bytes.subarray(1)]) {
+    await select.setInputFiles({ name: "original.keym", mimeType: "application/octet-stream", buffer });
+    await expect(status).toContainText("This file differs");
+  }
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect(page.getByTestId("verify-result")).toContainText("SHA-256 match");
+  await trigger.click();
+  await expect(status).toContainText("Choose the spare");
+  await page.keyboard.press("Escape");
+  await restoreAndCompare(page, browser, info, spare);
+});
+
+test("a streamed backup checks a file-manager spare through the final byte", async ({ page }, info) => {
+  await instrument(page);
+  await page.goto("/");
+  test.skip(!(await hasDialog(page)), "requires a browser with a save dialog");
+  await expect(scene(page)).toHaveAttribute("data-scene", "tray");
+  await page.locator("#encrypt-file").setInputFiles(writePlaintext(info));
+  await page.getByRole("button", { name: "Set passphrase" }).click();
+  await page.getByPlaceholder("Enter a strong password").fill(STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Review backup" }).click();
+  await page.getByRole("button", { name: "Encrypt & save" }).click();
+  await expect(scene(page)).toHaveAttribute("data-scene", "saved", { timeout: 60_000 });
+
+  // Export the picker stand-in's committed file to disk, then copy it just
+  // as a file manager would. Both checks use the same path and size.
+  const saved = info.outputPath("streamed.keym");
+  const spare = info.outputPath("manual-copy.keym");
+  await exportChosenFile(page, saved);
+  await copyFile(saved, spare);
+  await page.getByRole("button", { name: "Verify saved backup" }).click();
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Make a spare copy" }).click({ timeout: 60_000 });
+  expect(await workerOps(page)).toContain("open-stream");
+  const dialog = page.getByRole("dialog", { name: "Make a spare copy" });
+  await expect(dialog).toContainText("with your file manager");
+  await expect(dialog.getByRole("button", { name: "Download spare" })).toHaveCount(0);
+  const status = page.getByTestId("spare-status");
+  const input = page.getByTestId("spare-input");
+  await input.setInputFiles(spare);
+  await expect(status).toContainText("File matches");
+
+  const file = await open(spare, "r+");
+  try {
+    const last = (await file.stat()).size - 1;
+    const byte = Buffer.alloc(1);
+    await file.read(byte, 0, 1, last);
+    byte[0] = byte[0]! ^ 1;
+    await file.write(byte, 0, 1, last);
+  } finally {
+    await file.close();
+  }
+  await input.setInputFiles(spare);
+  await expect(status).toContainText("This file differs");
+});
+
+test("a multi-chunk spare can be cancelled without a late download", async ({ page }, info) => {
+  const saved = info.outputPath("large.keym");
+  await page.goto("/");
+  await page.locator("#encrypt-file").setInputFiles({
+    name: "multi.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024 * 1024 + 17, 42),
+  });
+  await page.getByRole("button", { name: "Set passphrase" }).click();
+  await page.getByPlaceholder("Enter a strong password").fill(STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Review backup" }).click();
+  const original = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Encrypt & save" }).click();
+  await (await original).saveAs(saved);
+  await page.getByRole("button", { name: "Verify saved backup" }).click();
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+
+  const start = page.getByRole("button", { name: "Make a spare copy" });
+  const download = page.getByRole("button", { name: "Download spare" });
+  await start.click();
+  let requests = 0;
+  page.on("download", () => { requests++; });
+  // Hold only the first slice read. The digest and file are real.
+  const gate = await page.evaluateHandle(() => {
+    const read = Blob.prototype.arrayBuffer;
+    let release!: () => void;
+    let started!: () => void;
+    const pause = new Promise<void>(resolve => { release = resolve; });
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    Blob.prototype.arrayBuffer = async function () {
+      Blob.prototype.arrayBuffer = read;
+      started();
+      await pause;
+      return read.call(this);
+    };
+    return { entered, release };
+  });
+  await download.click();
+  await gate.evaluate(g => g.entered);
+  await page.keyboard.press("Escape");
+  await expect(start).toBeFocused();
+  await gate.evaluate(g => g.release());
+  await gate.dispose();
+
+  await start.click();
+  const nextDownload = page.waitForEvent("download");
+  await download.click();
+  const copy = info.outputPath("large-copy.keym");
+  await (await nextDownload).saveAs(copy);
+  await page.getByTestId("spare-input").setInputFiles(copy);
+  await expect(page.getByTestId("spare-status")).toContainText("File matches");
+  expect(requests).toBe(1);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(start).toBeFocused();
 });

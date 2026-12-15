@@ -32,12 +32,13 @@ import {
 } from "@/components/ui/dialog";
 import { loadKeym2 } from "@/lib/keymaker-crypto";
 import { LockWarning } from "./shared-ui";
+import { PaperPreview } from "./paper-preview";
 import { preparePaperParts } from "./shared";
 import { useEncryptorContext } from "./context";
 
 export function SharesDialog() {
   const {
-    savedAccess, savedRule, issuedShares, setIssuedShares, setRehearsalOpen, setRehearsalInput,
+    receipt, savedAccess, savedRule, issuedShares, setIssuedShares, setRehearsalOpen, setRehearsalInput,
     setRehearsalPassword, setRehearsalInputRejected, lockSecondsLeft,
     keepOpen, backupFitsOnStrip, stripsCarryBackup, setStripsCarryBackup,
     handleCopy, createdArmor, toast, setPaperVault, rehearsalStamp,
@@ -133,6 +134,8 @@ export function SharesDialog() {
             ))}
           </div>
 
+          {receipt?.onScreen && issuedShares && <PaperPreview bytes={receipt.bytes}
+            strips={issuedShares.shares.length} embedded={backupFitsOnStrip && stripsCarryBackup}/>}
           {issuedShares?.withPassword ? (
             <p className="rounded-md bg-warning/10 px-3 py-2 text-[0.75rem] leading-snug text-warning">
               Store strips separately from one another and from the password.

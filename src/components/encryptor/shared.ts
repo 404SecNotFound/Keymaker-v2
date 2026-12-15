@@ -24,7 +24,7 @@ import {
 import { SAVE_MAY_REMAIN } from "@/lib/save-target";
 import { loadShamir } from "@/lib/keym-v2";
 import { looksLikeSelfExtract, extractSelfExtract } from "@/lib/keym-v2-selfextract";
-import { looksLikePaperPart, decodePaperPartsAny, splitPaperParts } from "@/lib/keym-v2-paper";
+import { paperLayout, looksLikePaperPart, decodePaperPartsAny, splitPaperParts } from "@/lib/keym-v2-paper";
 import { textLines } from "@/lib/keym-text";
 import { EFF_LARGE_WORDLIST_SIZE } from "@/lib/eff-wordlist";
 import {
@@ -928,7 +928,7 @@ export async function preparePaperParts(
     // 300 symbols is ~200 kB of container at §7.3's version-25 size, and a
     // ream of paper. Past that the honest answer is "this is not a paper
     // backup", not pages no one will scan.
-    return { parts, tooLarge: parts.length > 300, setCodes };
+    return { parts, tooLarge: paperLayout(container.length).tooLarge, setCodes };
   } catch {
     return { parts: [], tooLarge: true, setCodes };
   }

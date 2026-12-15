@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { encodePaperParts, encodePaperPartsV2 } from "../../src/lib/keym-v2-paper";
+import { encodePaperParts, encodePaperPartsV2, encodePaperPartsForPrint } from "../../src/lib/keym-v2-paper";
 import { dearmorKeym2, keym2SlotCountOffset, KEYM2_VERSION_V3 } from "../../src/lib/keym-v2";
-import { visible, useTextMode, selectCrypto, STRONG_PASSWORD, capturePrintedSymbols } from "./helpers";
+import { visible, useTextMode, selectCrypto, STRONG_PASSWORD, capturePrintedSymbols, encryptText } from "./helpers";
 
 /**
  * Roadmap 4.2 — the paper vault print kit.
@@ -243,7 +243,9 @@ test("every symbol on a multi-part sheet scans back into the container", async (
     () => (document.querySelector("#output-text") as HTMLTextAreaElement).value
   );
 
+  const preview = await page.getByTestId("seal-receipt").getByTestId("paper-preview").innerText();
   const printed = await capturePrintedSymbols(page, page.getByRole("button", { name: /Print paper vault/i }));
+  expect(preview).toContain(printed.parts.length + " backup QR codes");
   expect(printed.parts.length, "this test needs a backup that spans several full symbols").toBeGreaterThan(2);
 
   await visible(page.getByRole("tab", { name: "Decrypt" })).click();
@@ -439,8 +441,11 @@ test.describe("the sheet as a procedure", () => {
   });
 
   test("password-required strips print the same rule in every section", async ({ page }) => {
-    await encryptWithShares(page, 2, 3, { combined: true });
+    const { dialog } = await encryptWithShares(page, 2, 3, { combined: true });
+    await expect(dialog.getByTestId("paper-preview")).toContainText("3 separate strips");
+    await expect(dialog.getByTestId("paper-preview")).toContainText("Keep the backup separately");
     await visible(page.locator("#strips-carry-backup")).click();
+    await expect(dialog.getByTestId("paper-preview")).toContainText("Each includes the encrypted backup");
     const snap = await capturePrint(page, "dialog");
     expect(snap.rehearsal).toContain("with the strips and the password");
     expect(snap.text).not.toMatch(/strips are enough on their own|not the password, and write/);
@@ -707,4 +712,98 @@ test.describe("a printed backup can be scanned back in", () => {
       "a checksum mismatch on a v2 part must be named, not left to the AEAD"
     ).toBeVisible();
   });
+});
+
+test("one A4 photo recovers three tightly spaced symbols after a partial scan", async ({ page }) => {
+  await page.goto("/");
+  await useTextMode(page);
+  const secret = "Synthetic printed backup. ".repeat(56);
+  const armored = await encryptText(page, secret, STRONG_PASSWORD);
+  const { parts } = await capturePrintedSymbols(page, page.getByRole("button", { name: /Print paper vault/i }));
+  expect(parts).toHaveLength(3);
+  // Use the paper vault's 46 mm squares and 8 pt gaps. With this spacing,
+  // overlapping tiles can each contain pieces of two different symbols.
+  const photo = await page.evaluate(async sources => {
+    const px = (mm: number) => Math.round(mm * 220 / 25.4);
+    const canvas = document.createElement("canvas");
+    canvas.width = px(210);
+    canvas.height = px(297);
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const [i, src] of sources.entries()) {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      ctx.drawImage(image, px(14 + i * (46 + 8 * 25.4 / 72)), px(123), px(46), px(46));
+    }
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  }, parts.map(part => "data:image/png;base64," + part.toString("base64")));
+  // Reproduce a scanner returning only the smaller last part. The other
+  // two must come from the page pixels. No code supplies them to the reader.
+  const symbols = await encodePaperPartsForPrint(dearmorKeym2(armored));
+  await page.addInitScript(last => {
+    Object.defineProperty(window, "BarcodeDetector", { value: class {
+      async detect() { return [{ rawValue: last }]; }
+    } });
+  }, symbols[2]!);
+  await page.reload();
+  await visible(page.getByRole("tab", { name: "Decrypt" })).click();
+  await useTextMode(page);
+  await page.locator("#qr-scan-input").setInputFiles({
+    name: "page.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64"),
+  });
+  await expect(visible(page.locator("#text-secret"))).toHaveValue(armored, { timeout: 45_000 });
+  await visible(page.getByPlaceholder("Enter decryption password")).fill(STRONG_PASSWORD);
+  await visible(page.getByRole("button", { name: /^Decrypt Text$/i })).click();
+  await expect(visible(page.locator("#output-text"))).toHaveValue(secret);
+});
+
+test("the printer sample leaves no workspace layout to produce blank pages", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Recovery", exact: true }).click();
+  await page.getByText("Test your printer", { exact: true }).click();
+  // Retain just the sheet handed to print so Playwright can apply print media
+  // after the synchronous print call and React's cleanup have both finished.
+  await page.evaluate(() => {
+    window.print = () => {
+      const sheet = document.querySelector("body > .km-test-sheet")!;
+      const snapshot = sheet.cloneNode(true) as HTMLElement;
+      snapshot.id = "sample-snapshot";
+      document.body.append(snapshot);
+    };
+  });
+  await page.getByRole("button", { name: "Print test sheet" }).click();
+  const sample = page.locator("#sample-snapshot");
+  await expect(sample).toHaveCount(1);
+  await expect(page.locator(".km-test-sheet")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  await expect(sample).toBeVisible();
+  expect(await page.locator("body > :not(.km-test-sheet)").evaluateAll(nodes =>
+    nodes.filter(node => node.getClientRects().length).map(node => node.tagName)
+  )).toEqual([]);
+  const mm = (px: number) => px * 25.4 / 96;
+  const width = (selector: string) => sample.locator(selector).evaluate(el => el.getBoundingClientRect().width);
+  expect(mm(await width("svg"))).toBeCloseTo(46, 1);
+  expect(mm(await width(".km-ruler"))).toBeCloseTo(50, 1);
+});
+
+test("a printer test is readable but never verifies a real backup", async ({ page }) => {
+  await page.goto("/");
+  await useTextMode(page);
+  await encryptText(page, SECRET, STRONG_PASSWORD);
+  await expect(page.getByTestId("seal-receipt").getByTestId("paper-preview")).toContainText("1 backup QR code");
+  await page.getByRole("tab", { name: "Recovery", exact: true }).click();
+  const before = await page.getByTestId("recovery-test").innerText();
+  await page.getByText("Test your printer", { exact: true }).click();
+  const printed = await capturePrintedSymbols(page, page.getByRole("button", { name: "Print test sheet" }));
+  expect(printed.parts).toHaveLength(1);
+  expect(printed.strips).toHaveLength(0);
+  const photo = { name: "sample.png", mimeType: "image/png", buffer: printed.parts[0]! };
+  await page.getByLabel("Printer test photo").setInputFiles(photo);
+  await expect(page.locator(".km-printer-test [role=status]")).toContainText("Test code readable");
+  await page.locator("#printout-check-input").setInputFiles(photo);
+  await expect(page.getByTestId("printout-results").locator('[data-problem="true"]')).toHaveCount(1);
+  await expect(page.getByTestId("recovery-test")).toHaveText(before);
+  await expect(page.locator(".paper-vault")).toHaveCount(0);
 });

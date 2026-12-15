@@ -45,7 +45,7 @@ import {
 } from "@/lib/backup-workflow";
 import { looksLikeSelfExtract, extractSelfExtract } from "@/lib/keym-v2-selfextract";
 import { sha256Hex, verifyChanges, type VerifiedInput } from "@/lib/verify-evidence";
-import { looksLikePaperPart, describePaperPart, decodePaperPartsAny, splitPaperParts } from "@/lib/keym-v2-paper";
+import { paperLayout, looksLikePaperPart, describePaperPart, decodePaperPartsAny, splitPaperParts } from "@/lib/keym-v2-paper";
 import { decodeAllQrImage, decodeQrImages, QrDecodeError } from "@/lib/qr-decode";
 import { meetsPasswordPolicy } from "@/lib/password-policy";
 import { rehearsalFailureMessage } from "./rehearsal-message";
@@ -748,7 +748,6 @@ export function useEncryptorState() {
    * time, never inherited.
    */
   const [stripsCarryBackup, setStripsCarryBackup] = useState(false);
-  const [backupFitsOnStrip, setBackupFitsOnStrip] = useState(false);
   /**
    * The rehearsal — test the backup before you trust it.
    *
@@ -848,27 +847,10 @@ export function useEncryptorState() {
     createdRef.current = created;
   }, [created]);
   const createdArmor = created?.armored ?? "";
-  // Whether the backup on screen fits one printed symbol, so the shares
-  // dialog can offer to put it on every strip. Recomputed for each share set,
-  // and the choice itself starts off again with each.
+  const backupFitsOnStrip = !!issuedShares && !!receipt?.onScreen &&
+    createdArmor.startsWith("keym2:") && paperLayout(receipt.bytes).symbols === 1;
   useEffect(() => {
     setStripsCarryBackup(false);
-    setBackupFitsOnStrip(false);
-    if (!issuedShares || !createdArmor.startsWith("keym2:")) return;
-    let live = true;
-    (async () => {
-      try {
-        const { dearmorKeym2 } = await loadKeym2();
-        const { encodePaperPartsForPrint } = await import("@/lib/keym-v2-paper");
-        const parts = await encodePaperPartsForPrint(dearmorKeym2(createdArmor));
-        if (live) setBackupFitsOnStrip(parts.length === 1);
-      } catch {
-        if (live) setBackupFitsOnStrip(false);
-      }
-    })();
-    return () => {
-      live = false;
-    };
   }, [issuedShares, createdArmor]);
 
   // Printout findings describe one backup. A new seal or a wipe replaces or

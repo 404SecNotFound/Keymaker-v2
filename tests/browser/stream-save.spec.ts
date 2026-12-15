@@ -5,6 +5,7 @@ import {
   type PickerRecord,
   bridgeContainer,
   chosenFile,
+  exportChosenFile,
   hasDialog,
   instrument,
   picker,
@@ -205,21 +206,8 @@ test.describe("with a save dialog", () => {
     await encryptButton(page).click();
     await expect(visible(page.getByTestId("seal-receipt"))).toBeVisible({ timeout: 90_000 });
 
-    // Copy the saved file out of OPFS to a real path, as a user's file on disk.
-    const download = page.waitForEvent("download");
-    await page.evaluate(async () => {
-      const name = (window as unknown as { __picker: PickerRecord }).__picker.lastName!;
-      const root = await navigator.storage.getDirectory();
-      const file = await (await root.getFileHandle(name)).getFile();
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(file);
-      a.download = "saved.keym";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    });
     const savedPath = testInfo.outputPath("saved.keym");
-    await (await download).saveAs(savedPath);
+    await exportChosenFile(page, savedPath);
 
     await visible(page.getByRole("tab", { name: "Decrypt", exact: true })).click();
     await page.locator("#decrypt-file").setInputFiles(savedPath);

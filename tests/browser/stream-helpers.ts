@@ -183,6 +183,27 @@ export const hasDialog = (page: Page) =>
 export const picker = (page: Page) => page.evaluate(() => (window as unknown as { __picker: PickerRecord }).__picker);
 export const workerOps = (page: Page) => page.evaluate(() => (window as unknown as { __workerOps: string[] }).__workerOps);
 
+/** Copy the committed picker file from browser storage to a real path for reselection. */
+export async function exportChosenFile(page: Page, path: string): Promise<void> {
+  const pending = page.waitForEvent("download");
+  const url = await page.evaluate(async () => {
+    const name = (window as unknown as { __picker: PickerRecord }).__picker.lastName!;
+    const handle = await (await navigator.storage.getDirectory()).getFileHandle(name);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await handle.getFile());
+    link.download = "saved.keym";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return link.href;
+  });
+  try {
+    await (await pending).saveAs(path);
+  } finally {
+    await page.evaluate(url => URL.revokeObjectURL(url), url);
+  }
+}
+
 /** The size and SHA-256 of the last OPFS file the stand-in handed out, read in the page. */
 export async function chosenFile(page: Page): Promise<{ size: number; sha256: string }> {
   return page.evaluate(async () => {

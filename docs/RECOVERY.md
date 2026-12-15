@@ -447,8 +447,9 @@ folder. A release also publishes a separate copy of `SHA256SUMS` beside the
 tarball. Checking that copy says nothing about the one inside the tarball, so
 check the one you are about to rely on.
 
-On macOS, which has no `sha256sum`, use `shasum -a 256` in its place in each of
-these commands.
+On macOS, use `shasum -a 256` in place of `sha256sum` in all three commands.
+For the handwritten line, run `shasum -a 256 -c anchor.txt`. Stop if the
+command prints nothing, even if it exits successfully.
 
 What this does not do:
 
