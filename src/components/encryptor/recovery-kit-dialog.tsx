@@ -1,5 +1,7 @@
 "use client";
 
+import { asset } from "@/lib/portable";
+
 /**
  * The recovery kit dialog: the standalone files an heir needs when this
  * website is gone. Moved verbatim out of `encryptor-tool.tsx`'s
@@ -43,22 +45,22 @@ export function RecoveryKitDialog() {
           */}
           {[
             {
-              href: `${BASE_PATH}/recovery/keym2.py`,
+              href: asset(BASE_PATH, "recovery/keym2.py"),
               name: 'keym2.py',
-              what: `The standalone Python decryptor for KEYM v2 and v3, which covers every backup this app writes (it writes KEYM v${KEYM2_VERSION}). Opens password, key-file and recovery-share containers; no browser, no npm, no network.`,
+              what: `The standalone Python decryptor for KEYM v2, v3 and v4, which covers every backup this app writes (it writes KEYM v${KEYM2_VERSION}). Opens password, key-file and recovery-share containers; no browser, no npm, no network.`,
             },
             {
-              href: `${BASE_PATH}/recovery/requirements.txt`,
+              href: asset(BASE_PATH, "recovery/requirements.txt"),
               name: 'requirements.txt',
               what: 'The two libraries the scripts need, pinned. RECOVERY.md shows how to download them now so the install works offline later.',
             },
             {
-              href: `${BASE_PATH}/recovery/RECOVERY.md`,
+              href: asset(BASE_PATH, "recovery/RECOVERY.md"),
               name: 'RECOVERY.md',
               what: 'The procedure in writing, including how to decrypt by hand if even the script is gone. Worth printing and storing with the backup.',
             },
             {
-              href: `${BASE_PATH}/recovery/keym.py`,
+              href: asset(BASE_PATH, "recovery/keym.py"),
               name: 'keym.py',
               what: 'Only for older KEYM v1 backups. It refuses v2 and v3 containers; use keym2.py for those.',
             },
@@ -71,7 +73,7 @@ export function RecoveryKitDialog() {
                 <span className="font-mono text-[0.8125rem] font-medium">{item.name}</span>
                 <a
                   href={item.href}
-                  download
+                  download={item.name}
                   className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-[0.75rem] font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
                 >
                   <Download className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />

@@ -1,5 +1,7 @@
 "use client";
 
+import { cryptoWorkerURL, portable } from "@/lib/portable";
+
 /**
  * Main-thread client for the crypto worker.
  *
@@ -256,6 +258,16 @@ function reportUnavailable() {
   for (const listener of [...unavailableListeners]) listener();
 }
 
+// Never silently move a portable job onto the page after cancellation,
+// a stale probe or a failed worker. Keep the hosted fallback unchanged.
+function workerForOperation(available: boolean): Worker | null {
+  if (!portable) return available ? spawn() : null;
+  if (!available || !workerProvenNow()) {
+    throw new KeymakerError("worker-failed", "The offline worker is unavailable. Reopen this file and try again.");
+  }
+  return worker;
+}
+
 function spawn(): Worker | null {
   if (workerUnavailable) return null;
   if (worker) return worker;
@@ -270,7 +282,7 @@ function spawn(): Worker | null {
     // "/Keymaker-v2" on a GitHub Pages project site). Without it the worker
     // would be requested from the domain root and 404.
     const base = (process.env.KEYMAKER_BASE_PATH || "").replace(/\/$/, "");
-    worker = new Worker(`${base}/crypto-worker.js`, { name: "keymaker-crypto" });
+    worker = new Worker(cryptoWorkerURL(base), { name: "keymaker-crypto" });
 
     worker.addEventListener("message", (event: MessageEvent<CryptoResponse>) => {
       const res = event.data;
@@ -679,7 +691,7 @@ async function encryptViaWorkerInner(
   passkey?: { prfOutput: Uint8Array; salt: Uint8Array },
   onWriteStage?: (stage: WriteStage) => void
 ): Promise<EncryptOutcome> {
-  const w = (await ready()) ? spawn() : null;
+  const w = workerForOperation(await ready());
   if (!w) {
     lastRunUsedWorker = false;
     try {
@@ -758,7 +770,7 @@ export async function calibrateViaWorker(
   timeCost: number,
   parallelism: number
 ): Promise<Calibration | null> {
-  const w = (await ready()) ? spawn() : null;
+  const w = workerForOperation(await ready());
   if (!w) {
     lastRunUsedWorker = false;
     return null;
@@ -786,7 +798,7 @@ export async function decryptViaWorker(
   // are what someone repeats. Without the `finally` every attempt left another
   // copy behind.
   try {
-    const w = (await ready()) ? spawn() : null;
+    const w = workerForOperation(await ready());
     if (!w) {
       lastRunUsedWorker = false;
       return await decryptData(data, password, keyFile, shares, prfOutput);
@@ -856,7 +868,7 @@ export async function verifyViaWorker(
   prfOutput?: Uint8Array
 ): Promise<VerifyOutcome> {
   try {
-    const w = (await ready()) ? spawn() : null;
+    const w = workerForOperation(await ready());
     if (!w) {
       lastRunUsedWorker = false;
       const result = await decryptData(data, password, keyFile, shares, prfOutput);
@@ -970,7 +982,7 @@ export async function encryptFileViaWorker(
   onWriteStage?: (stage: WriteStage) => void
 ): Promise<StreamEncryptOutcome> {
   try {
-    const w = (await ready()) ? spawn() : null;
+    const w = workerForOperation(await ready());
     if (!w) {
       lastRunUsedWorker = false;
       throw new KeymakerError("unsupported-config", STREAM_NEEDS_WORKER);
@@ -1051,7 +1063,7 @@ export async function verifyFileViaWorker(
   opts?: { digest?: boolean }
 ): Promise<VerifyOutcome & { digest: string | null }> {
   try {
-    const w = (await ready()) ? spawn() : null;
+    const w = workerForOperation(await ready());
     if (!w) {
       lastRunUsedWorker = false;
       throw new KeymakerError("unsupported-config", STREAM_NEEDS_WORKER);
@@ -1131,7 +1143,7 @@ export async function openFileViaWorker(
   prfOutput?: Uint8Array
 ): Promise<OpenedFileOutcome> {
   try {
-    const w = (await ready()) ? spawn() : null;
+    const w = workerForOperation(await ready());
     if (!w) {
       lastRunUsedWorker = false;
       throw new KeymakerError("unsupported-config", STREAM_NEEDS_WORKER);

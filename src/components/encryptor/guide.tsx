@@ -1,5 +1,7 @@
 "use client";
 
+import { portable } from "@/lib/portable";
+
 /**
  * Guided mode: the Encrypt form, one step at a time.
  *
@@ -51,7 +53,7 @@ const TITLE_DECRYPT: Partial<Record<GuideScreen, string>> = {
 
 const HELP_DECRYPT: Partial<Record<GuideScreen, string>> = {
   content: "Decrypt a backup or just verify it.",
-  access: "Enter the password. If you were given recovery shares or a passkey instead, choose that.",
+  access: portable ? "Enter the password or use recovery shares. Passkeys are unavailable in the offline file." : "Enter the password. If you were given recovery shares or a passkey instead, choose that.",
   review: "The decrypted contents will be available on this device.",
 };
 

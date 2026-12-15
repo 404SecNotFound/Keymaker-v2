@@ -1690,7 +1690,7 @@ session kept on a new request and its erase removed, in the worker suites.
 
 ## Phase 10, running it without the host, and entering seeds
 
-Ideas, not commitments. None of the items below is started, and each is written
+The original proposals follow. See the status under 10.1 for the local prototype. Each was written
 as open questions rather than as a plan, because the answers decide whether it
 is worth building. They are in the order of how much they would help someone
 using Keymaker today, and the reason for the order is given with each. The
@@ -1712,6 +1712,18 @@ screenshot nor the copy button, and it gets in the way of keyboard and
 assistive-technology users. Either can be reopened.
 
 ### 10.1 A single-file `keymaker.html` that opens from `file://`
+
+**Local prototype only.** [Build and repeat the offline study](../offline/README.md).
+An isolated build of the React tool and its existing worker embeds the recovery kit,
+fonts and circuit. A saved synthetic file passed verification, separate clean-session
+recovery and Python byte comparison on three desktop engines. The local script
+regression now passes on Firefox 142.0.1 using a nonstandard pre-execution
+event. Chromium and WebKit blocked the marker through CSP. A read-only CI
+workflow now defines three rebuilds, byte comparison and tests on the staged
+HTML. A local signing rehearsal checks the manifest and signer policy. Target
+runner results, additional Firefox coverage and live signing remain open.
+The hosted release and deployment paths are unchanged. The original design
+questions follow.
 
 **Why.** Today the offline route is a tarball that has to be verified, extracted
 and served from a local web server, because the build is made for the path it is
@@ -1971,7 +1983,7 @@ v4        Padded payload               ─ done ─  spec · reference · parity
 Phase 9   Assurance work               ─ done ─  inheritance plan · claims narrowed · verify-only in the worker · buffer owners · one derivation
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
-Phase 10  Offline and seed entry       ──────    ideas only · 10.1 single-file build first · design note before code
+Phase 10  Offline and seed entry       ──────    10.1 local hardening · three desktop engines passed · CI and signing pending
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · release gate met by v2.4.0
 ```
 

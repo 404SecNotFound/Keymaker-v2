@@ -1,5 +1,7 @@
 "use client";
 
+import { asset, portable } from "@/lib/portable";
+
 /**
  * The Docs view: the sidebar's seventh destination.
  *
@@ -374,7 +376,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
   return (
     <div className="km-docs" data-testid="docs-guide">
       <figure className="km-art km-art-wide km-docs-banner">
-        <img src={`${assetBase}/art-container-blueprint.webp`} alt="Blueprint of an encrypted container: a header block, a row of eight key slots, then a long train of sealed data chunks" width={2100} height={900} decoding="async" />
+        <img src={asset(assetBase, "art-container-blueprint.webp")} alt="Blueprint of an encrypted container: a header block, a row of eight key slots, then a long train of sealed data chunks" width={2100} height={900} decoding="async" />
       </figure>
       <nav className="km-docs-toc" aria-label="Chapters">
         <p className="km-nav-label">CHAPTERS</p>
@@ -388,6 +390,10 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
       </nav>
 
       <div className="km-docs-body">
+        {portable && <Callout kind="note" title="Using the offline prototype">
+          This guide also covers the hosted app. Passkeys and automatic update checks are unavailable in this file.
+          Use only sample files and dummy passwords.
+        </Callout>}
         {/* 01 ------------------------------------------------------------ */}
         <ChapterPanel chapter={ch(0)}>
           <p>
@@ -452,7 +458,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
           <Steps items={[
             <>On <GoTo target="decrypt" onNavigate={onNavigate}>Decrypt</GoTo>, paste the <code>keym2:</code> text, drop the <code>.keym</code> file, or scan a QR image. Legacy IttyBitz files and blobs open too.</>,
             <>The inspector reads the header back before you type anything: format version, cipher, key derivation and cost, and the ways in. That is parsed metadata, not proof it will open.</>,
-            <>Choose the way in: the password (with its key file, if one was used), <strong>Use recovery shares</strong> pasted one per line, or <strong>Use a passkey</strong> if one was enrolled here.</>,
+            portable ? <>Enter the password and any required key file or use the recovery shares set up for this backup.</> : <>Choose the way in: the password (with its key file, if one was used), <strong>Use recovery shares</strong> pasted one per line, or <strong>Use a passkey</strong> if one was enrolled here.</>,
             <>Turn on <strong>Verify only</strong> when you want proof without exposure. Otherwise press <strong>Decrypt</strong>. Recovered text is blurred until you reveal it; a recovered file is offered as a download.</>,
           ]} />
           <VerifyDiagram />
@@ -537,7 +543,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
           <Table columns={["Tool", "What it gives you", "Its limit"]} rows={[
             ["Verify a way in", <>Proof that the backup opens with the password, or with the shares, without revealing the contents.</>, <>A passing password test says nothing about the shares. Test each method you plan to rely on.</>],
             ["Paper backup", <>A print kit designed for a drawer: the container as QR with instructions, and the share strips in a monospace face at a readable size.</>, <>Paper burns and fades. Two copies, two places.</>],
-            ["Recovery kit", <><code>keym2.py</code>, <code>keym.py</code> and the printed procedure, bundled with the app under <code>/recovery/</code>. With Python and two mainstream libraries, <code>keym2.py</code> opens a KEYM v2, v3 or v4 container and <code>keym.py</code> opens a KEYM v1 container, with no browser and no website. Legacy IttyBitz files need the app.</>, <>Getting the two libraries onto a machine normally reaches a package index. Download the wheels now and store them beside the backup for a genuinely offline kit.</>],
+            ["Recovery kit", <><code>keym2.py</code>, <code>keym.py</code> and the printed procedure, {portable ? "embedded in this file" : <>bundled with the app under <code>/recovery/</code></>}. With Python and two mainstream libraries, <code>keym2.py</code> opens a KEYM v2, v3 or v4 container and <code>keym.py</code> opens a KEYM v1 container, with no browser and no website. Legacy IttyBitz files need the app.</>, <>Getting the two libraries onto a machine normally reaches a package index. Download the wheels now and store them beside the backup for a genuinely offline kit.</>],
             ["Self-opening page", <>One <code>.html</code> holding the container and a WebCrypto-only decryptor, for the person who inherits the backup and not the toolchain.</>, <>Only for AES-256-GCM with a PBKDF2 password slot. The app's default is Argon2id, so most containers cannot become a page, and the export says which change would allow it rather than hiding the option.</>],
             ["Inheritance plan", <>A guided order of the steps above for leaving a backup someone can open after you. It adds no cryptography; it tells you which existing controls to use and in what order.</>, <>It repeats the shares warning where you decide, and says whether the strips need the password too.</>],
           ]} />
@@ -615,15 +621,15 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
           </p>
           <H3>What this page can prove about itself</H3>
           <Bullets items={[
-            <><strong>The sealed status</strong> under the inspector shows three facts the page establishes locally, never telemetry: the served policy blocks the page from opening connections (<code>default-src</code>, <code>connect-src</code> and <code>form-action</code> all <code>'none'</code>, read from the document rather than typed), whether the browser is online, and whether the running build's files hash to the manifest it shipped with.</>,
-            <><strong>The verify page</strong> states the commit this build claims to be and prints the commands that check the served files against a signed manifest, on your machine. It never says <em>verified</em>, because only you can run the check.</>,
+            portable ? <>The embedded worker and page both run startup checks before the first operation.</> : <><strong>The sealed status</strong> under the inspector shows three facts the page establishes locally, never telemetry: the served policy blocks the page from opening connections (<code>default-src</code>, <code>connect-src</code> and <code>form-action</code> all <code>'none'</code>, read from the document rather than typed), whether the browser is online, and whether the running build's files hash to the manifest it shipped with.</>,
+            portable ? <>Use <strong>Offline build</strong> to see how to check the app file independently. This prototype is unsigned.</> : <><strong>The verify page</strong> states the commit this build claims to be and prints the commands that check the served files against a signed manifest, on your machine. It never says <em>verified</em>, because only you can run the check.</>,
             <><strong>No asymmetric cryptography</strong> anywhere in the container path, checked by a test: a pattern check, not a proof. No RSA, no elliptic curves, no key exchange. Harvest-now-decrypt-later does not apply to the file: there is no key exchange in it to record. A passkey slot is the caveat. Its secret reaches the browser over the authenticator's channels and the vendor's passkey sync, which as far as we can tell use classical key agreement; that is not verified here. Grover's algorithm halves the effective strength of a 256-bit key to about 128 bits, which is comfortable, and halves the effective entropy of your passphrase, which is the existing weakness restated.</>,
             <><strong>Release signatures are the quantum-exposed part.</strong> Sigstore signs with ECDSA. A future forger could sign altered bytes as a release that already exists, and a first-time verifier would accept them. Record the SHA-256 of a <code>SHA256SUMS</code> you verified today and keep it with the recovery kit; a hash written down now cannot be forged later.</>,
             <><strong>Old files keep opening.</strong> KEYM v1, v2, v3 and v4 containers and legacy IttyBitz files are covered by fixture corpora of real ciphertexts from earlier releases, gated in CI.</>,
           ]} />
-          <Callout kind="note" title="Updates never install themselves over a live page">
+          {portable ? <Callout kind="note" title="Manual updates">This file stays at the version you saved. Check for newer versions separately.</Callout> : <Callout kind="note" title="Updates never install themselves over a live page">
             The app is installable and works offline after the first load; every file the build emits is precached. A new version waits and asks before reloading, because a page may be mid-derivation holding key material.
-          </Callout>
+          </Callout>}
         </ChapterPanel>
 
         {/* 09 ------------------------------------------------------------ */}
@@ -673,13 +679,13 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
             <><strong>Forgetting the password.</strong> There is no reset, no recovery email and nobody to call. This is the failure that actually happens.</>,
           ]} />
           <H3>The trust anchor</H3>
-          <p>
+          {portable ? <p>Check your copy against a checksum from an independently trusted source. Anyone who can change both files can also make the checksum match.</p> : <p>
             A web app has the weakest trust anchor of any encryption tool: code delivered fresh on every visit by
             whoever controls the host. Keymaker's answer is not to deny it but to make it checkable. Every deployment
             ships a signed manifest, the build is byte-for-byte reproducible from a commit you can read, and the verify
             page tells you how to check the copy you were served. That narrows the gap. It does not close it. For the
             highest-value secrets, run a verified download offline, on a machine that never rejoins a network.
-          </p>
+          </p>}
           <H3>Known limits of this build</H3>
           <Table columns={["Limit", "Detail"]} rows={[
             ["Memory hygiene is best effort", "Buffers are zero-filled after use, but the JavaScript garbage collector may already have copied them. This cannot be fully solved in a browser."],

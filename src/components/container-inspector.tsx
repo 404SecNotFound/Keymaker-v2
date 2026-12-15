@@ -1,5 +1,7 @@
 "use client";
 
+import { portable, showBuildDetails } from "@/lib/portable";
+
 /**
  * The container inspector — the right pane of the workbench split.
  *
@@ -605,7 +607,9 @@ function ContainerInspectorView({
           line read from the served document, the offline state as the
           browser reports it, and the cached build hashed against its own
           manifest. See sealed-status.tsx. */}
-      <SealedStatus writes={KEYM2_VERSION} />
+      {portable ? <button type="button" onClick={showBuildDetails} className="p-3 text-xs text-action underline">
+        Offline prototype · How to check this file
+      </button> : <SealedStatus writes={KEYM2_VERSION} />}
     </aside>
   );
 }

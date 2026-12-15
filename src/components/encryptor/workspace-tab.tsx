@@ -1,5 +1,7 @@
 "use client";
 
+import { asset } from "@/lib/portable";
+
 import type { ReactNode } from "react";
 import { LifeBuoy } from "lucide-react";
 import { TabsContent } from "@/components/ui/tabs";
@@ -59,7 +61,7 @@ export function WorkspaceTab({ children }: { children: ReactNode }) {
           Same-origin and precached like every other asset (sw.js).
         */}
         <figure className="km-art km-art-home">
-          <img src={`${BASE_PATH}/art-cipher-field.webp`} alt="A field of encrypted glyph blocks converging on a keyhole cut from dark metal" width={1400} height={788} decoding="async" />
+          <img src={asset(BASE_PATH, "art-cipher-field.webp")} alt="A field of encrypted glyph blocks converging on a keyhole cut from dark metal" width={1400} height={788} decoding="async" />
         </figure>
       </div>
       {actions}
