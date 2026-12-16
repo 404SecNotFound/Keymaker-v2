@@ -1,8 +1,13 @@
 # A single-file `keymaker.html` that opens from `file://`
 
-Design note for roadmap 10.1. It answers the six open questions listed there.
-It adds no feature code. Whether to build it is the owner's decision (D6 in the
-hardening build plan).
+Original design note for roadmap 10.1. It records the first experiment
+and the six questions that shaped the standalone build.
+
+**Prototype update.** This note preserves the original Next.js experiment.
+The [current build](../offline/README.md) compiles the standalone entry
+separately. The [archive rehearsal](../offline/README.md#offline-archive-rehearsal)
+uses a dedicated manifest. The hosted signatures discussed in Q4 do not
+cover this prototype. No offline release has been signed or published.
 
 **Status.** Measured on `main` at `5f78977`, in Chromium 158.0.8127.88 (the
 container's Playwright Chromium, revision 1243), Node 22.23, on Linux. Firefox
@@ -251,9 +256,9 @@ same on `file://`.
 **Question.** How is one file signed, does it join the manifest or get its own
 signature, and what does a tarball-bound signature bind to?
 
-**Answer.** Put the file inside `out/` before `scripts/build-manifest.mjs`
-runs. It is then a line in `SHA256SUMS`, and every existing signature covers
-it with no format change.
+**Original proposal, superseded in the prototype.** Put the file inside
+`out/` before `scripts/build-manifest.mjs` runs. It is then a line in
+`SHA256SUMS`, and every existing signature covers it with no format change.
 
 - `build-manifest.mjs` hashes every file in `out/` except the manifest and its
   signatures. A `keymaker.html` placed there is listed.

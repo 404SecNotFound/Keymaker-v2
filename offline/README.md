@@ -140,6 +140,70 @@ may require connectivity for trust material. Verify before moving the file
 to a disconnected device and recheck its independently retained digest there.
 The unsigned prototype fails this release command by design.
 
+## Offline archive rehearsal
+
+**Local tests only.** After building, run `npm run test:offline-release`.
+The tests use a disposable Ed25519 key in memory and simulated signer
+details. They pack two copies, compare them to an independent test writer,
+unpack into a new directory and verify all three recovered files. They also
+replace inputs during verification to check that the output comes from the
+verified bytes. No package or signature is retained by the tests.
+
+The [archive tool](archive.mjs) keeps the standalone build separate from
+the hosted site. Including it in the hosted manifest would also put a
+second app on the site. The proposed `keymaker-offline-vX.Y.Z.tar` has
+exactly three regular files under a directory of the same stem. In order,
+they are `keymaker.html`, `SHA256SUMS` and `SHA256SUMS.sigstore`. The
+uncompressed ustar representation has fixed permissions, zero timestamps
+and owners, and two final zero blocks. The same three inputs give identical
+bytes. A fresh signature changes the bundle and the archive digest.
+
+The [existing tar reader](../scripts/release-tarball.mjs) reads bounded
+bytes in memory. The tool checks the exact paths, order, headers, padding
+and end of file by comparing a fresh encoding. It rejects malformed
+archives, links, duplicate names, extra entries, alternate encodings and
+reused destinations. Only fixed local filenames are written. Test cases
+also supply the digest of each altered archive so the checks inside the
+archive must reject the changes themselves.
+
+### Future signed files
+
+The commands below require a real signed offline manifest. The CLI has
+no switch for the simulated verifier. Use a trusted checkout for the
+expected tag, a private working directory and trusted parent directories.
+Set `KEYMAKER_BUILD_ID` to the expected full commit and `EXPECTED_TAG`
+to the exact release tag. In a future signing job, use an existing output
+directory separate from the three signed files in `candidate`.
+
+```sh
+node offline/archive.mjs pack candidate "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG" packages
+```
+
+The command verifies the manifest signature, checks the archive with
+the repository reader and compares the saved bytes. Before publication
+the signing job would need to verify the round trip against its recorded
+digest and attest the exact archive. The CLI does not create or verify
+that attestation. Neither the hosted archive's attestation nor its
+post-quantum statement covers the offline package.
+
+For an independent check, obtain `TRUSTED_TAR_SHA256` from separately
+verified provenance for this exact offline artifact, tag and revision.
+Computing a checksum from the untrusted download alone cannot establish
+that value. Stop if trusted provenance is unavailable.
+
+```sh
+node offline/archive.mjs unpack "keymaker-offline-$EXPECTED_TAG.tar" "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG" "$TRUSTED_TAR_SHA256" recovered
+node offline/release.mjs verify recovered "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG"
+```
+
+The tool checks the expected archive digest, structure, HTML, manifest,
+tag, revision and signature before creating `recovered`. It reads back
+each output file and compares the bytes. On any error, including a partial
+write, discard the attempt. Only move the checked HTML to the destination
+machine after successful verification. Recheck the raw file there against
+its independently retained SHA-256 before opening it. Physical transfer,
+live Sigstore verification and attestation remain untested.
+
 ## What the file contains
 
 The same Home component, SelfTestGate, guided file flow, circuit, worker

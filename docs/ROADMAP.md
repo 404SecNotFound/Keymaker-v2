@@ -1723,10 +1723,13 @@ now keeps the remaining layout as text and checks its digest before
 starting the worker. The read-only workflow compares three rebuilds, then
 tests the agreed bytes in Chromium, WebKit and two Firefox versions.
 The [previous workflow](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49795771528)
-covered three browser builds. Repeat the new controls on target systems
-before distribution. Live signing and independent review remain open.
-The hosted release and deployment paths are unchanged. The original design
-questions follow.
+covered three browser builds. The [local archive rehearsal](../offline/README.md#offline-archive-rehearsal)
+packages a separate offline manifest, signature bundle and HTML. It checks
+the archive digest and the signed contents before writing any recovered
+file. The tests use a disposable key and simulated certificate details.
+Live signing, archive attestation, independent review and repeat checks on
+target systems remain open.
+The hosted release and deployment paths are unchanged.
 
 **Why.** Today the offline route is a tarball that has to be verified, extracted
 and served from a local web server, because the build is made for the path it is
@@ -1739,7 +1742,7 @@ It answers the questions below with measurements taken in Chromium, and names
 what is still open (Firefox, WebKit and other operating systems). Whether to
 build it is the owner's decision.
 
-Open questions, none of them settled:
+**Original design questions from the initial study**
 
 - **Inlining.** Can every script, the stylesheet, the Argon2id WASM
   (`hash-wasm`) and the crypto worker go into one file? The worker is the hard
