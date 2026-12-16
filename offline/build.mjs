@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, policy, sourceMeta, version } from "./gates.mjs";
+import { check, policy, sha, sourceMeta, version } from "./gates.mjs";
 
 process.chdir(fileURLToPath(new URL("..", import.meta.url)));
 const out = resolve("offline/dist");
@@ -28,11 +28,35 @@ for (const name of ["circuit", "cipher-field", "container-blueprint", "key-shard
 for (const file of ["keym2.py", "keym.py", "requirements.txt", "RECOVERY.md"]) {
   assets["recovery/" + file] = uri("application/octet-stream", "public/recovery/" + file);
 }
+// Avoid Tailwind scanning other studies, generated reports or the user's files.
+const from = resolve("src/app/globals.css");
+const source = text(from).replace("@import 'tailwindcss';",
+  "@import 'tailwindcss' source(none);\n@source '../';\n@source '../../offline/main.tsx';");
+if (!source.includes("source(none)")) throw Error("Tailwind input changed");
+const compiled = await postcss([tailwind({base: process.cwd(), optimize:false})]).process(source, {from});
+let css = compiled.css.replace(/url\(([^)]+\.woff2)\)/g, (_, url) => {
+  const font = /(?:^|\/)(@fontsource-variable\/(?:spline-sans|jetbrains-mono)\/files\/[\w-]+\.woff2)$/.exec(url);
+  if (!font) throw Error("Unexpected font");
+  return "url(" + uri("font/woff2", "node_modules/" + font[1]) + ")";
+});
+for (const face of ["spline-sans","jetbrains-mono"]) {
+  const license = text("node_modules/@fontsource-variable/" + face + "/LICENSE");
+  css += "\n/* " + license.replaceAll("*/", "* /") + " */";
+}
+const shell = sourceMeta(revision) +
+  '<meta name="referrer" content="no-referrer">' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#090a0c">' +
+  '<title>Keymaker Offline · Local prototype</title><style>' + css +
+  '</style></head><body class="font-body antialiased"><div id="root"><p role="status" class="p-6">Keymaker needs JavaScript. If this message stays here, check your copy before retrying.</p></div>' +
+  '</body></html>\n';
+
 const result = await build({
   entryPoints: ["offline/entry.ts"], bundle: true, write: false, metafile: true,
   platform: "browser", format: "iife", target: "es2022", minify: true, jsx: "automatic",
   legalComments: "inline", supported: { "inline-script": true },
   define: {
+    __OFFLINE_SHELL_SHA256__: JSON.stringify(sha(shell)),
+    __OFFLINE_SOURCE__: JSON.stringify("v" + version + "@" + revision),
     "process.env.NODE_ENV": '"production"',
     "process.env.KEYMAKER_BASE_PATH": '""',
     "process.env.KEYMAKER_RELEASE_CHANNEL": '"development"',
@@ -69,28 +93,8 @@ function inlineJS(source) {
   return source;
 }
 const js = inlineJS(result.outputFiles[0].text);
-// Avoid Tailwind scanning other studies, generated reports or the user's files.
-const from = resolve("src/app/globals.css");
-const source = text(from).replace("@import 'tailwindcss';",
-  "@import 'tailwindcss' source(none);\n@source '../';\n@source '../../offline/main.tsx';");
-if (!source.includes("source(none)")) throw Error("Tailwind input changed");
-const compiled = await postcss([tailwind({base: process.cwd(), optimize:false})]).process(source, {from});
-let css = compiled.css.replace(/url\(([^)]+\.woff2)\)/g, (_, url) => {
-  const font = /(?:^|\/)(@fontsource-variable\/(?:spline-sans|jetbrains-mono)\/files\/[\w-]+\.woff2)$/.exec(url);
-  if (!font) throw Error("Unexpected font");
-  return "url(" + uri("font/woff2", "node_modules/" + font[1]) + ")";
-});
-for (const face of ["spline-sans","jetbrains-mono"]) {
-  const license = text("node_modules/@fontsource-variable/" + face + "/LICENSE");
-  css += "\n/* " + license.replaceAll("*/", "* /") + " */";
-}
 const html = '<!doctype html><html lang="en" class="dark"><head><meta http-equiv="Content-Security-Policy" content="' +
-  policy(js) + '"><meta charset="utf-8"><script>' + js + '</script>' + sourceMeta(revision) +
-  '<meta name="referrer" content="no-referrer">' +
-  '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#090a0c">' +
-  '<title>Keymaker Offline · Local prototype</title><style>' + css +
-  '</style></head><body class="font-body antialiased"><div id="root"><p role="status" class="p-6">Checking the offline app… If this message stays here, check your copy before retrying.</p></div>' +
-  '<noscript>This file requires JavaScript in a desktop browser.</noscript></body></html>\n';
+  policy(js) + '"><meta charset="utf-8"><script>' + js + '</script>' + shell;
 
 const report = check(html, worker);
 mkdirSync(out, { recursive:true });

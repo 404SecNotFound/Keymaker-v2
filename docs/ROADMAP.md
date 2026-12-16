@@ -1716,14 +1716,15 @@ assistive-technology users. Either can be reopened.
 **Local prototype only.** [Build and repeat the offline study](../offline/README.md).
 An isolated build of the React tool and its existing worker embeds the recovery kit,
 fonts and circuit. A saved synthetic file passed verification, separate clean-session
-recovery and Python byte comparison on three desktop engines. The local script
-regression now passes on Firefox 142.0.1 using a nonstandard pre-execution
-event. Chromium and WebKit blocked the marker through CSP. A read-only CI
-workflow now defines three rebuilds, byte comparison and tests on the staged
-HTML. The [three rebuilds and verification](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49774417180)
-passed on the target runners for PR #384. A local signing rehearsal checks
-the manifest and signer policy. Additional Firefox coverage and live
-signing remain open.
+recovery and Python byte comparison on three desktop engines.
+Firefox 159.0 ran a harmless marker in a deliberately changed local file
+that Firefox 142.0.1 had blocked. The [startup check](../offline/README.md#checking-the-layout-before-startup)
+now keeps the remaining layout as text and checks its digest before
+starting the worker. The read-only workflow compares three rebuilds, then
+tests the agreed bytes in Chromium, WebKit and two Firefox versions.
+The [previous workflow](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49795771528)
+covered three browser builds. Repeat the new controls on target systems
+before distribution. Live signing and independent review remain open.
 The hosted release and deployment paths are unchanged. The original design
 questions follow.
 

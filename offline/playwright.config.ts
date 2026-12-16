@@ -3,6 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 // The comparison job has only the staged file. Never start the hosted server
 // or quietly drop an engine when its browser binary is missing.
 if (process.env.KEYMAKER_SEEDQR_OFFLINE !== "1") throw Error("Run npm run test:offline-ui");
+const extra = process.env.KEYMAKER_EXTRA_FIREFOX;
+if (extra === "") throw Error("Expected an additional Firefox executable");
 
 export default defineConfig({
   testDir: "../tests/browser",
@@ -11,6 +13,10 @@ export default defineConfig({
     { name: "chromium", use: devices["Desktop Chrome"] },
     { name: "firefox", use: devices["Desktop Firefox"] },
     { name: "webkit", use: devices["Desktop Safari"] },
+    ...(extra ? [{
+      name: "firefox-extra",
+      use: { ...devices["Desktop Firefox"], launchOptions: { executablePath: extra } },
+    }] : []),
   ],
   forbidOnly: true,
   retries: 0,

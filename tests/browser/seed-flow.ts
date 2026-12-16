@@ -96,7 +96,9 @@ export async function verifySeedBackup(
       bytes: plaintext.length, original: sha(expected), restored: sha(plaintext) };
     if (offline) {
       const app = sha(await readFile(new URL(target)));
-      await writeFile(info.outputPath("recovery.json"), JSON.stringify({ ...result, app }));
+      // Keep the actual browser type separate from the project. Two Firefox
+      // projects must prove they used different versions of the same engine.
+      await writeFile(info.outputPath("recovery.json"), JSON.stringify({ ...result, project: info.project.name, app }));
     }
     console.log(JSON.stringify(result));
   } finally {

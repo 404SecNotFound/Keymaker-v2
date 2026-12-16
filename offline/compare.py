@@ -33,6 +33,9 @@ if "KEYMAKER_EXTRA_FIREFOX" in os.environ:
     engines.append("firefox-extra")
 if controls["build"]["hash"] != app or [c["name"] for c in controls["cases"]] != engines:
     raise ValueError("Controls do not cover this build and browser list")
+versions = {c["name"]: c["version"] for c in controls["cases"]}
+if versions.get("firefox-extra") == versions["firefox"]:
+    raise ValueError("Duplicate Firefox version")
 for case in controls["cases"]:
     engine = case["name"]
     p = data / engine
@@ -44,6 +47,7 @@ for case in controls["cases"]:
     ):
         raise ValueError("Browser evidence mismatch")
     compare(engine, p / "Atlas.bin", p / "Atlas.bin.keym", p / "Restored.bin", observed["saved"])
+    results[-1]["version"] = case["version"]
     try:
         keym2.decrypt((p / "Changed.keym").read_bytes(), "Museum-demo-Willow-38-North!")
     except keym2.KeymError:

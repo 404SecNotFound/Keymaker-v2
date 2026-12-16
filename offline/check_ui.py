@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "reference"))
 import keym2
 
 ENGINES = ("chromium", "firefox", "webkit")
+WITH_EXTRA = (*ENGINES, "firefox-extra")
 # Minimum number of cases per browser. New cases run automatically.
 MINIMUM = {"seed-entry.spec.ts": 8, "seedqr-import.spec.ts": 11, "session-privacy.spec.ts": 14}
 # Fixed public sample from 16 bytes of 0x7f. Never accept user inputs here.
@@ -30,7 +31,7 @@ def specs(suite):
         yield from specs(child)
 
 
-def coverage(report):
+def coverage(report, projects=ENGINES):
     counts = {}
     if report["errors"]:
         raise ValueError("Playwright reported errors")
@@ -49,9 +50,9 @@ def coverage(report):
                     raise ValueError(f"Required a first-attempt pass for {name} in {test['projectName']}")
         if name in counts or name not in MINIMUM or len(cases) < MINIMUM[name]:
             raise ValueError(f"Unexpected coverage for {name}")
-        if any(sorted(browsers) != list(ENGINES) for browsers in cases.values()):
+        if any(sorted(browsers) != sorted(projects) for browsers in cases.values()):
             raise ValueError(f"Incomplete browser coverage for {name}")
-        counts[name] = len(cases) * len(ENGINES)
+        counts[name] = len(cases) * len(projects)
     if counts.keys() != MINIMUM.keys():
         raise ValueError("Missing offline UI suite")
     return counts
@@ -65,38 +66,42 @@ def require_rejection(data, password):
     raise ValueError("Reference reader accepted an incorrect password or altered backup")
 
 
-def recover(folder, app):
-    pending = set(product(ENGINES, ("picker", "qr")))
+def recover(folder, app, projects=ENGINES):
+    pending = set(product(projects, ("picker", "qr")))
     results = []
     versions = {}
     seen = set()
     for path in sorted(folder.glob("*/recovery.json")):
         case = json.loads(path.read_text())
-        engine, method = case["engine"], case["method"]
-        if (engine, method) not in pending or case["offline"] is not True or case["app"] != app:
-            raise ValueError(f"Unexpected or repeated recovery for {engine}/{method}")
-        pending.remove((engine, method))
-        if not case["version"] or versions.setdefault(engine, case["version"]) != case["version"]:
-            raise ValueError(f"Browser version changed for {engine}")
+        project, method = case["project"], case["method"]
+        if case["engine"] != ("firefox" if project == "firefox-extra" else project):
+            raise ValueError(f"Wrong browser for {project}")
+        if (project, method) not in pending or case["offline"] is not True or case["app"] != app:
+            raise ValueError(f"Unexpected or repeated recovery for {project}/{method}")
+        pending.remove((project, method))
+        if not case["version"] or versions.setdefault(project, case["version"]) != case["version"]:
+            raise ValueError(f"Browser version changed for {project}")
         saved = path.with_name("synthetic.keym").read_bytes()
         restored = path.with_name("synthetic.txt").read_bytes()
         saved_hash = digest(saved)
         if saved_hash in seen or not (
             saved_hash == case["saved"] == case["selectedForVerify"] == case["selectedForRestore"]
         ):
-            raise ValueError(f"Reused or mismatched backup for {engine}/{method}")
+            raise ValueError(f"Reused or mismatched backup for {project}/{method}")
         seen.add(saved_hash)
         if case["verifyDownloads"] != 0:
-            raise ValueError(f"Verify-only downloaded a file in {engine}/{method}")
+            raise ValueError(f"Verify-only downloaded a file in {project}/{method}")
         opened = keym2.decrypt(saved, PASSWORD)
         if not (restored == opened == SAMPLE and case["bytes"] == len(SAMPLE)
                 and case["original"] == case["restored"] == digest(SAMPLE)):
-            raise ValueError(f"Plaintext mismatch for {engine}/{method}")
+            raise ValueError(f"Plaintext mismatch for {project}/{method}")
         require_rejection(saved, "synthetic-incorrect-credential")
         require_rejection(saved[:-1] + bytes([saved[-1] ^ 1]), PASSWORD)
         results.append(dict(case, python=digest(opened), wrongPasswordRejected=True, changedBackupRejected=True))
     if pending:
         raise ValueError(f"Missing recovery checks: {sorted(pending)}")
+    if versions.get("firefox-extra") == versions["firefox"]:
+        raise ValueError("Duplicate Firefox version")
     return results
 
 
@@ -113,6 +118,7 @@ def main():
     if len(sys.argv) != 1 or not os.environ.get("KEYMAKER_BUILD_ID"):
         raise SystemExit("Set KEYMAKER_BUILD_ID and run npm run test:offline-ui without arguments")
     revision = os.environ["KEYMAKER_BUILD_ID"]
+    projects = WITH_EXTRA if "KEYMAKER_EXTRA_FIREFOX" in os.environ else ENGINES
     app = candidate(revision)
     # Never accept prior downloads or parse the human-readable console log.
     with TemporaryDirectory(dir=evidence) as temp:
@@ -123,14 +129,14 @@ def main():
             "--config", "offline/playwright.config.ts", "--output", str(output),
         ], cwd=ROOT, check=True, env=dict(os.environ, KEYMAKER_SEEDQR_OFFLINE="1",
                                        PLAYWRIGHT_JSON_OUTPUT_FILE=str(report)))
-        passed = coverage(json.loads(report.read_text()))
-        results = recover(output, app)
+        passed = coverage(json.loads(report.read_text()), projects)
+        results = recover(output, app, projects)
     if candidate(revision) != app:
         raise ValueError("Offline HTML changed during testing")
     summary.write_text(json.dumps(dict(status="passed", revision=revision, app=app,
                                        passed=passed, recoveries=results), indent=2) + "\n")
     for case in results:
-        print(case["engine"], case["method"], "restored", case["bytes"], "bytes", case["python"])
+        print(case["project"], case["version"], case["method"], "restored", case["bytes"], "bytes", case["python"])
     print(sum(passed.values()), "offline UI checks and", len(results), "independent restores passed")
 
 
