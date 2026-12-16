@@ -214,6 +214,12 @@ check(
 // The artifact is built for /Keymaker-v2/. Someone who unpacks it expecting a
 // portable build gets a blank page and no explanation.
 check('the notes disclose the base path', notes.includes('/Keymaker-v2/'));
+check(
+  'the optional proof points to the verification guide for this release',
+  notes.includes('If this release has a `RELEASE-STATEMENT.ots`') &&
+    notes.includes(`/blob/${TAG}/docs/RELEASE-TIMESTAMPS.md`) &&
+    !notes.includes('RELEASE-STATEMENT.pending.ots')
+);
 
 // A release body is not rendered inside the repository tree, so `[x](docs/x.md)`
 // 404s there even though it works everywhere else in this repo. Same failure

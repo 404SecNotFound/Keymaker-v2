@@ -666,6 +666,11 @@ today. Verify a release now, record the SHA-256 of its `SHA256SUMS`, and keep
 that hash with the recovery kit (see [docs/RECOVERY.md](docs/RECOVERY.md)). A
 hash written down today cannot be forged later by breaking a signature.
 
+If a release includes `RELEASE-STATEMENT.ots`, you can also
+[check when the release bytes existed](docs/RELEASE-TIMESTAMPS.md).
+This optional check runs outside the app and covers the release archive
+and manifest. It never requires a backup, seed phrase or wallet.
+
 Report vulnerabilities via the contact in [SECURITY.md](SECURITY.md).
 
 ---
@@ -732,6 +737,7 @@ npm run test:csp-egress           # the build refuses a page whose CSP leaves an
 
 # Release and documentation gates
 npm run test:release-notes        # release notes stay generated from docs/VERIFYING.md
+npm run test:release-timestamp    # refuse pending or mismatched release proofs without going online
 npm run test:release-recipe       # VERIFYING.md's release rebuild recipe sets what release.yml sets
 npm run test:readme-local-recipe  # the README local-serving recipe puts index.html where its URL points
 npm run test:offline              # after build:offline, test file recovery and refusal in three browsers

@@ -214,6 +214,16 @@ convenience path; the manifest signature above is the one every release's
 notes print, and the one this document teaches first, because it does not
 depend on GitHub's CLI existing in the year you need it.
 
+### Optional release timestamp
+
+After checking the tag's signature, look for `RELEASE-STATEMENT.ots`.
+Keep it beside the original archive and `SHA256SUMS`, outside the unpacked
+site. [Verify the timestamp](RELEASE-TIMESTAMPS.md) against your expected
+tag and commit. A successful check ties those files to a Bitcoin block.
+It cannot establish who published them or the exact time of publication.
+An absent or pending proof supplies no time evidence. The signature and
+file checks above still apply to every release.
+
 ### What the signature actually asserts
 
 Keyless signing means there is no long-lived private key to store, rotate, or

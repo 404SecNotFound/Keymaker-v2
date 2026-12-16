@@ -166,6 +166,10 @@ the live site. Different workflows sign the two things, so they are different
 identities and neither will verify the other. That document is where these
 commands come from — they are generated from it, not maintained beside it.
 
+**Optional time check.** If this release has a \`RELEASE-STATEMENT.ots\` file,
+[check its timestamp](${link('docs/RELEASE-TIMESTAMPS.md')}) against the original
+archive and manifest. A proof can arrive later. Always check the signature above.
+
 ## What this artifact is
 
 The site as built from this tag, with the Pages base path, labelled as the
