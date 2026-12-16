@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { ChevronRight, ShieldCheck, TriangleAlert } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { SessionDialogContent } from "./shared-ui";
+import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PortableFileCheck } from "@/components/portable-details";
 import { portable } from "@/lib/portable";
 import { OfflineLinks } from "./offline-download";
@@ -40,7 +41,7 @@ function Preparation() {
           <ChevronRight aria-hidden="true" className="h-4 w-4" />
         </button>
       </DialogTrigger>
-      <DialogContent className="max-h-[98dvh] max-w-md gap-2 p-3 text-sm leading-snug text-muted-foreground sm:gap-3 sm:p-6 sm:leading-relaxed"
+      <SessionDialogContent className="max-h-[98dvh] max-w-md gap-2 p-3 text-sm leading-snug text-muted-foreground sm:gap-3 sm:p-6 sm:leading-relaxed"
         onCloseAutoFocus={event => {
           if (document.querySelector('[role="dialog"][data-state="open"]')) return;
           event.preventDefault();
@@ -71,7 +72,7 @@ function Preparation() {
           </>
         )}
         <p>Keymaker cannot check whether your computer is isolated or free of malware.</p>
-      </DialogContent>
+      </SessionDialogContent>
     </Dialog>
   );
 }

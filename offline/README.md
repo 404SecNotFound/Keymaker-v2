@@ -21,6 +21,8 @@ node offline/release.mjs check offline/dist "$KEYMAKER_BUILD_ID"
 npm run test:offline-release
 npm run test:offline
 python3 -B offline/compare.py
+python3 -B offline/check_ui_test.py
+npm run test:offline-ui
 ```
 
 `npm run test:offline` runs `offline/flow.mjs` and `offline/controls.mjs`.
@@ -41,6 +43,29 @@ To add a second Playwright-compatible Firefox installed locally, export
 browser suite and the Python comparison. Both run all three default engines
 plus the additional one. A duplicate binary, duplicate version or incompatible
 executable fails the run. Use only an independently trusted installation.
+
+## Standalone seed and privacy checks
+
+`npm run test:offline-ui` checks the existing unsigned HTML and manifest
+against `KEYMAKER_BUILD_ID` before and after the run. It uses the three
+pinned Playwright engines, without a web server or a hosted build. HTTP(S)
+routes are blocked. Chromium and Firefox also use offline emulation.
+Each seed entry, SeedQR and session privacy test must pass on the first
+attempt in every engine. The camera and clipboard are simulated.
+
+In each browser, the touch picker and an exported and reimported PNG
+produce separate synthetic backups. The browser hashes the actual file
+selected for verification and again for recovery. Verification must
+produce no download or plaintext output. A new browser context restores
+the saved file. The Python reference reader opens that same download,
+compares all bytes with the browser output and a fixed public sample,
+then rejects an incorrect password and a one-bit change.
+
+The runner uses fresh temporary directories and removes the synthetic
+downloads on exit. Only a successful run writes a passing summary to
+`offline/evidence/offline-ui.json`. The workflow does not upload this
+evidence. The tests in `offline/check_ui_test.py` exercise the checks on
+incomplete and inconsistent results. Physical device testing remains separate.
 
 ## Candidate checks and future signing
 
@@ -156,7 +181,8 @@ and compares every plaintext byte.
   replacement of the guard itself or a substituted document.
 * The checksum is local and unsigned. Compare with a separately trusted
   value before opening. The page cannot authenticate itself. Testing on the
-  target CI runners, real signature verification and release review remain open.
+  target CI runners passed [for PR #384](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49774417180).
+  Real signature verification and release review remain open.
 * Playwright WebKit offline emulation blocked file navigation and local file
   reads. WebKit used blocked HTTP(S) routes from before navigation instead.
   Chromium and Firefox also used offline emulation. These are desktop tests,

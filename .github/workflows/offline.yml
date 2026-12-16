@@ -90,6 +90,8 @@ jobs:
           npm run test:offline-release
           npm run test:offline
           python3 -B offline/compare.py
+          python3 -B offline/check_ui_test.py
+          npm run test:offline-ui
           node offline/release.mjs check offline/dist "$KEYMAKER_BUILD_ID"
           cmp copies/offline-primary/keymaker.html offline/dist/keymaker.html
           cmp copies/offline-primary/SHA256SUMS offline/dist/SHA256SUMS

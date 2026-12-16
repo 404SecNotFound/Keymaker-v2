@@ -52,6 +52,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Eye, EyeOff, ShieldCheck, TriangleAlert } from "lucide-react";
+import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
 import { cn } from "@/lib/utils";
 import type { SeedChecksum, SeedSealState } from "@/lib/seed-seal-gate";
 
@@ -800,6 +801,11 @@ export function SeedGrid({
   });
 
   const [focused, setFocused] = useState<number | null>(null);
+  // A browser can restore focus to the same cell when the tab returns.
+  // Keep keyboard focus but wait for another edit before showing its word,
+  // suggestions or a spelling hint derived from the draft.
+  const [paused, setPaused] = useState(false);
+  useMaskOnHide(() => setPaused(true));
   const [active, setActive] = useState(0);
   /** True once the arrow keys have moved the highlight — an explicit choice, honoured by Space and Tab. */
   const [navigated, setNavigated] = useState(false);
@@ -845,7 +851,7 @@ export function SeedGrid({
   // Every word of a valid phrase is complete, so the list stays out of the way
   // of the phrase being typed and appears only while a word is half-written.
   const focusedIsWord = !!bip39 && bip39.isBip39Word(focusedWord);
-  const listOpen = focused !== null && !dismissed && !focusedIsWord && completions.length > 0;
+  const listOpen = !paused && focused !== null && !dismissed && !focusedIsWord && completions.length > 0;
   const activeIndex = Math.min(active, Math.max(completions.length - 1, 0));
   const listId = `${uid}-list`;
   const optionId = (k: number) => `${uid}-option-${k}`;
@@ -889,6 +895,7 @@ export function SeedGrid({
       const w = words[i]!;
       const more = flagged.length - 1;
       const tail = more > 0 ? ` ${more} more ${more === 1 ? "word is" : "words are"} flagged.` : "";
+      if (paused && !revealed) return { text: `Check word ${i + 1}.${tail}`, tone: "danger" };
       const heads = bip39.bip39Completions(w, 4);
       if (heads.length > 0) {
         const shown =
@@ -1175,9 +1182,16 @@ export function SeedGrid({
                 aria-activedescendant={open ? optionId(activeIndex) : undefined}
                 aria-invalid={state === "flagged" || undefined}
                 value={w}
-                onChange={(e) => handleInput(i, e.target.value, e.nativeEvent)}
+                onPointerDown={() => setPaused(false)}
+                onChange={(e) => {
+                  setPaused(false);
+                  handleInput(i, e.target.value, e.nativeEvent);
+                }}
                 onPaste={(e) => handlePaste(i, e)}
-                onKeyDown={(e) => handleKeyDown(i, e)}
+                onKeyDown={(e) => {
+                  if (!e.metaKey && !e.altKey && !e.ctrlKey && e.key !== "Shift") setPaused(false);
+                  handleKeyDown(i, e);
+                }}
                 onFocus={() => setFocused(i)}
                 onBlur={() => setFocused((f) => (f === i ? null : f))}
                 // The same protections the textarea carries, for the same
@@ -1196,7 +1210,7 @@ export function SeedGrid({
                   state === "flagged"
                     ? "border-destructive focus-visible:border-destructive"
                     : "border-border focus-visible:border-border-strong",
-                  !revealed && w && !isFocused && "blur-xs"
+                  !revealed && w && (paused || !isFocused) && "blur-xs"
                 )}
               />
             </div>

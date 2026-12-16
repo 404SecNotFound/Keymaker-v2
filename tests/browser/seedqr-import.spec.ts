@@ -296,7 +296,7 @@ test("exported PNG imports, seals, verifies the saved .keym and restores in a cl
     await upload(seal, source);
     await button(seal, "Use 12 words").click();
     await checkGrid(seal, words);
-    await verifySeedBackup(seal, browser, info, expected);
+    await verifySeedBackup(seal, browser, info, "qr", expected);
   } finally {
     await seal.close();
   }

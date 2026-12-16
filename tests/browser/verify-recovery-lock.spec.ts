@@ -356,7 +356,7 @@ test.describe("auto-lock and clipboard", () => {
     await decryptPassword(page).fill(STRONG_PASSWORD);
     await visible(page.getByRole("button", { name: /^Copy$/i })).click();
 
-    const toast = visible(page.getByText(/overwritten in|is overwritten in/i)).first();
+    const toast = visible(page.getByText(/try to clear the clipboard in 60 seconds/i)).first();
     await expect(toast).toBeVisible();
 
     // The timer reaches the current clipboard entry and nothing else. Windows
@@ -386,7 +386,7 @@ test.describe("auto-lock and clipboard", () => {
     await decryptPassword(page).fill(STRONG_PASSWORD);
     await visible(page.getByRole("button", { name: /^Copy$/i })).click();
 
-    await expect(page.getByText(/Clipboard clears in/i)).toBeVisible();
+    await expect(page.getByText(/Clear attempt in/i)).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(STRONG_PASSWORD);
 
     // The old implementation read the clipboard back and only cleared it if the
@@ -394,7 +394,7 @@ test.describe("auto-lock and clipboard", () => {
     // practice, and sat inside a bare catch — so the secret stayed. Overwriting
     // is now unconditional, which is what this asserts.
     await page.clock.runFor("01:05");
-    await expect(page.getByText(/Clipboard clears in/i)).toHaveCount(0);
+    await expect(page.getByText(/Clear attempt in/i)).toHaveCount(0);
     expect(
       await page.evaluate(() => navigator.clipboard.readText()),
       "the clipboard still held the secret after its stated lifetime"
@@ -407,7 +407,7 @@ test.describe("auto-lock and clipboard", () => {
     browserName,
   }) => {
     // A live region is re-read whenever its text changes. Both banners used to
-    // put the ticking count inside one ("Clipboard clears in 57s", "Locking in
+    // put the ticking count inside one ("Clear attempt in 57s", "Locking in
     // 28s"), so a screen reader announced a number every second for a minute,
     // and thirty times before a lock. The visible count still ticks; what is
     // announced must not.
@@ -425,7 +425,7 @@ test.describe("auto-lock and clipboard", () => {
     await visible(page.getByRole("tab", { name: "Decrypt" })).click();
     await decryptPassword(page).fill(STRONG_PASSWORD);
     await visible(page.getByRole("button", { name: /^Copy$/i })).click();
-    await expect(page.getByText(/Clipboard clears in/i)).toBeVisible();
+    await expect(page.getByText(/Clear attempt in/i)).toBeVisible();
     await page.clock.runFor("00:02");
     expect(await tickingLiveText(), "the clipboard countdown is announced every second").toEqual([]);
 
@@ -451,7 +451,7 @@ test.describe("auto-lock and clipboard", () => {
     await visible(page.getByRole("tab", { name: "Decrypt" })).click();
     await decryptPassword(page).fill(STRONG_PASSWORD);
     await visible(page.getByRole("button", { name: /^Copy$/i })).click();
-    await expect(page.getByText(/Clipboard clears in/i)).toBeVisible();
+    await expect(page.getByText(/Clear attempt in/i)).toBeVisible();
 
     // Chromium rejects `navigator.clipboard.writeText` with
     // `NotAllowedError: Document is not focused` whenever the tab is not the
@@ -485,7 +485,7 @@ test.describe("auto-lock and clipboard", () => {
     // The deadline passed and the overwrite was refused. The old code dropped
     // the countdown and the promise with it: banner gone, secret still there.
     await expect(
-      page.getByText(/could not be cleared while this tab was in the background/i),
+      page.getByText(/could not be cleared\. Choose Clear now to retry/i),
       "no notice that the clear was refused, the banner just vanished"
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /Clear now/i })).toBeVisible();
@@ -508,6 +508,6 @@ test.describe("auto-lock and clipboard", () => {
       })
       .toBe("");
     await expect(page.getByText(/could not be cleared/i)).toHaveCount(0);
-    await expect(page.getByText(/Clipboard clears in/i)).toHaveCount(0);
+    await expect(page.getByText(/Clear attempt in/i)).toHaveCount(0);
   });
 });

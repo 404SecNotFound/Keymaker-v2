@@ -3,7 +3,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Camera, ImagePlus, ScanLine, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { SessionDialogContent } from "./shared-ui";
+import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useQrCamera } from "@/components/camera-scan";
 import { readSingleQr, QrDecodeError } from "@/lib/qr-decode";
 import type { SeedQrFormat, SeedQrResult } from "@/lib/bip39";
@@ -104,7 +105,7 @@ function SeedReader({ token, returnFocus }: { token: number; returnFocus: () => 
   };
 
   return (
-    <DialogContent className="max-w-md gap-2.5 p-4 text-sm sm:gap-4 sm:p-6" onCloseAutoFocus={event => {
+    <SessionDialogContent className="max-w-md gap-2.5 p-4 text-sm sm:gap-4 sm:p-6" onCloseAutoFocus={event => {
       // WebKit need not focus a clicked button. Never return to a word
       // cell (which would reveal it) or take focus from the command menu.
       if (document.querySelector('[role="dialog"][data-state="open"]')) return;
@@ -186,6 +187,6 @@ function SeedReader({ token, returnFocus }: { token: number; returnFocus: () => 
         </>
       )}
       <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
-    </DialogContent>
+    </SessionDialogContent>
   );
 }
