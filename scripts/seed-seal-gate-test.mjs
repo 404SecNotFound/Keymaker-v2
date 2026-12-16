@@ -35,7 +35,7 @@ async function load(name) {
   return import(pathToFileURL(out).href);
 }
 const { seedSealState, seedSealBlocked } = await load("seed-seal-gate");
-const { validateBip39 } = await load("bip39");
+const { validateBip39, readSeedQR, toStandardSeedQR } = await load("bip39");
 
 let failed = 0;
 const ok = (cond, msg) => {
@@ -90,6 +90,61 @@ ok(seedSealState(SWAPPED, swappedVerdict, MISMATCH) === "unconfirmed",
    "a confirmation given for other words does not carry over");
 ok(seedSealBlocked(seedSealState(SWAPPED, swappedVerdict, MISMATCH)) === true,
    "a carried-over confirmation does not release the button");
+
+// Public BIP-39 examples, including the first and last English indices.
+const ascii = value => new TextEncoder().encode(value);
+for (const [byte, phrase] of [
+  [0, "abandon ".repeat(11) + "about"],
+  [0x7f, VALID],
+  [0xff, "zoo ".repeat(11) + "wrong"],
+]) {
+  const digits = toStandardSeedQR(phrase.split(" "));
+  const result = await readSeedQR(ascii(digits), "standard");
+  ok(result.words?.join(" ") === phrase, "Standard round trip for " + byte);
+}
+const zero = "0000".repeat(11) + "0003";
+ok((await readSeedQR(ascii(zero), "standard")).words?.[11] === "about", "keep all leading zeroes");
+for (const invalid of [
+  "", "0".repeat(48), zero.slice(4), zero + "0000", zero + "\n", zero + "\0",
+  "2048" + zero.slice(4), "9999" + zero.slice(4), " 000" + zero.slice(4),
+  "000+" + zero.slice(4), "０" + zero.slice(1), "0x00" + zero.slice(4),
+]) {
+  ok(!!(await readSeedQR(ascii(invalid), "standard")).error, "invalid Standard payload refused");
+}
+for (const size of [0, 15, 17, 20, 24, 28, 31, 33, 48]) {
+  ok(!!(await readSeedQR(new Uint8Array(size), "compact")).error, "reject Compact length " + size);
+}
+for (const size of [16, 32]) {
+  const sample = new Uint8Array(size).fill(0xff);
+  const r = await readSeedQR(sample, "compact");
+  const last = size === 16 ? "wrong" : "vote";
+  ok(r.words?.join(" ") === "zoo ".repeat(size * 3 / 4 - 1) + last, "Compact all-ones example " + size);
+  ok(sample.every(b => b === 0xff), "caller still owns the input");
+}
+
+// Hold the actual views given to WebCrypto. A digest failure must wipe the
+// same packed entropy buffer as a successful or mismatched checksum.
+const original = crypto.subtle.digest;
+for (const fault of [false, true]) {
+  let packed, answer;
+  crypto.subtle.digest = async function (algorithm, data) {
+    packed = new Uint8Array(data.buffer);
+    if (fault) throw new Error("synthetic digest failure");
+    const bytes = await original.call(this, algorithm, data);
+    answer = new Uint8Array(bytes);
+    return bytes;
+  };
+  let threw = false;
+  try {
+    await readSeedQR(ascii(toStandardSeedQR(VALID.split(" "))), "standard");
+  } catch {
+    threw = true;
+  } finally {
+    crypto.subtle.digest = original;
+  }
+  ok(threw === fault && packed?.every(b => b === 0), "packed entropy cleared, digest failure " + fault);
+  if (!fault) ok(answer?.every(b => b === 0), "digest bytes cleared");
+}
 
 if (failed) {
   console.error(`\n${failed} failed`);

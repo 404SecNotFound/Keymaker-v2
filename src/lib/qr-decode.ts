@@ -562,3 +562,76 @@ export async function decodeQrImages(files: readonly File[]): Promise<string[]> 
   }
   return out;
 }
+
+/**
+ * A single sensitive symbol. Native detectors only expose text and jsQR's
+ * text can omit undecodable byte segments. Always read the original bytes.
+ * The caller interprets them while borrowed, then we clear every mutable
+ * copy we can reach, including jsQR's separate byte chunks.
+ */
+export async function readSingleQr<T>(
+  source: File | HTMLVideoElement,
+  consume: (bytes: Uint8Array<ArrayBuffer>, byteMode: boolean) => Promise<T>,
+  signal: AbortSignal
+): Promise<T | null> {
+  const jsqr = await loadJsqr();
+  if (signal.aborted) return null;
+  const image = source instanceof File ? await createImageBitmap(source) : source;
+  const bitmap = image instanceof ImageBitmap ? image : null;
+  const canvas = document.createElement("canvas");
+  const erase = (code: NonNullable<ReturnType<typeof jsqr>>) => {
+    code.binaryData.fill(0);
+    for (const chunk of code.chunks) if ("bytes" in chunk) chunk.bytes.fill(0);
+  };
+  try {
+    const w = "videoWidth" in image ? image.videoWidth : image.width;
+    const h = "videoHeight" in image ? image.videoHeight : image.height;
+    if (signal.aborted || !w || !h) return null;
+    const longest = Math.max(w, h);
+    const edges = bitmap ? decodeAttemptEdges(longest) : [Math.min(longest, MAX_FRAME_EDGE)];
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new QrDecodeError("This browser could not open the scanner.");
+    const scan = () => {
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      try {
+        return jsqr(pixels.data, pixels.width, pixels.height, { inversionAttempts: "attemptBoth" });
+      } finally {
+        pixels.data.fill(0);
+      }
+    };
+    for (const edge of edges) {
+      canvas.width = Math.max(1, Math.round(w * edge / longest));
+      canvas.height = Math.max(1, Math.round(h * edge / longest));
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const code = scan();
+      if (!code) continue;
+      try {
+        maskCode(ctx, code.location);
+        const extra = scan();
+        if (extra) {
+          erase(extra);
+          throw new QrDecodeError("More than one QR code found. Show just one code.");
+        }
+        // Release the bitmap, scratch pixels and jsQR arrays synchronously
+        // before waiting for the hash. Even a suspended read can be wiped.
+        const bytes = Uint8Array.from(code.binaryData);
+        const clear = () => { bytes.fill(0); };
+        signal.addEventListener("abort", clear, { once: true });
+        return (async () => {
+          try {
+            return await consume(bytes, code.chunks.length === 1 && code.chunks[0]?.type === "byte");
+          } finally {
+            signal.removeEventListener("abort", clear);
+            clear();
+          }
+        })();
+      } finally {
+        erase(code);
+      }
+    }
+    return null;
+  } finally {
+    canvas.width = canvas.height = 0;
+    bitmap?.close();
+  }
+}

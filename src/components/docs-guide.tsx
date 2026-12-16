@@ -41,7 +41,7 @@ const CHAPTERS: Chapter[] = [
   { id: "encrypt", number: "02", title: "Encrypting", blurb: "A file, a note or a seed phrase, sealed into a container you keep." },
   { id: "decrypt", number: "03", title: "Opening and verifying", blurb: "Getting data back, and proving a backup opens without revealing it." },
   { id: "ways-in", number: "04", title: "Ways in", blurb: "Password, key file, passkey, recovery shares: what each adds and costs." },
-  { id: "seeds", number: "05", title: "Seed phrases and dice", blurb: "Word-by-word checking, SeedQR export, and counting dice rolls." },
+  { id: "seeds", number: "05", title: "Seed phrases and dice", blurb: "Word-by-word checking, SeedQR import and export, and counting dice rolls." },
   { id: "recovery", number: "06", title: "Recovery and inheritance", blurb: "Paper, a Python script, a self-opening page, and a plan for someone else." },
   { id: "audio", number: "07", title: "The audio carrier", blurb: "A container inside a WAV file, and what that does not hide." },
   { id: "internals", number: "08", title: "Under the hood", blurb: "The bytes, the authenticated header, and what the page can prove about itself." },
@@ -518,6 +518,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
             <><strong>Mistakes are named, not coloured.</strong> <em>Word 7 is not on the list, did you mean worth?</em> The border tint is a second channel, never the only one.</>,
             <><strong>The checksum is checked before you seal.</strong> Encrypt waits until it has been computed for the phrase as it stands. A phrase that fails it is caught while the mistake is still fixable, not after a bad backup has been stored for a decade: Encrypt stays held until you tick a box confirming that you checked every word against the original.</>,
             <><strong>Repeated words are legal</strong> and are not flagged. A phrase from a wallet that never followed the standard is still yours to seal; the confirmation makes that a decision rather than a default, and it is asked for again after any edit.</>,
+            <><strong>Import SeedQR</strong> reads one code from your camera or an image. Use Standard for Keymaker exports. Choose Compact only for a known 12- or 24-word binary code. Compact has no checksum of its own, so compare every word with your original. Confirm the count to fill the grid. Anyone with the image can read the seed. Keep it off shared screens and cloud photo libraries.</>,
             <><strong>On the way back out</strong>, a recovered seed can be exported as a <strong>Standard SeedQR</strong> for Coldcard, SeedSigner, Sparrow, Specter, Krux, Keystone or Jade. The QR is not drawn until you press <strong>Reveal</strong>. Ciphertext QR codes show at once; plaintext ones are gated, because a pattern that is your seed is a different category of risk.</>,
           ]} />
           <H3>The dice calculator</H3>

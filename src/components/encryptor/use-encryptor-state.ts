@@ -220,6 +220,9 @@ export function useEncryptorState() {
    * it; its length is the phrase length, a layout choice that stays.
    */
   const [seedMode, setSeedMode] = useState(false);
+  const [compactSeed, setCompactSeed] = useState(false);
+  // An open import can hold a pending phrase even with an empty grid.
+  const [seedImportToken, setSeedImportToken] = useState<number | null>(null);
   const [seedOverflow, setSeedOverflow] = useState<string | null>(null);
   const [seedWords, setSeedWords] = useState<string[]>(() => emptySeedWords(12));
   /**
@@ -1201,6 +1204,22 @@ export function useEncryptorState() {
   }, [textSecret, seedCheckIdle]);
 
   /**
+   * The grid's one write path. The cells are the source of truth while the
+   * grid is showing; `textSecret` follows them so the encrypt path never has
+   * to know which editor was used.
+   */
+  const handleSeedWordsChange = useCallback((words: string[]) => {
+    setSeedOverflow(null);
+    setSeedWords(words);
+    setCompactSeed(false);
+    // A confirmation is for the words it was given on. Any edit, even one
+    // that puts the same words back, asks for it again.
+    setSeedConfirmedPhrase(null);
+    setTextSecret(words.filter(Boolean).join(" "));
+    setTextInputRejected(null);
+  }, []);
+
+  /**
    * Gate the text field before its contents reach React state or the DOM.
    *
    * This runs on every input event, independently of the submit path — which is
@@ -1217,7 +1236,21 @@ export function useEncryptorState() {
    * is on UTF-8 bytes, and a field measured in UTF-16 code units would disagree
    * with it for any non-ASCII secret.
    */
-  const handleTextSecretChange = useCallback(async (next: string): Promise<boolean> => {
+  const handleTextSecretChange = useCallback(async (
+    next: string | { kind: "seedqr"; words: string[]; token: number; compact: boolean }
+  ): Promise<boolean> => {
+    // Only explicit, validated imports enter this branch. Never guess from
+    // digits typed into a text box or a scan made on the Decrypt tab.
+    if (typeof next !== "string") {
+      if (mode !== "encrypt" || !seedMode || next.token !== opSeqRef.current || next.token !== seedImportToken) return false;
+      setPreSeedText(null);
+      setShowTextSecret(false);
+      // The grid keys its verdict and effect by the joined phrase. Keep
+      // that verdict for identical words. Different words recheck normally.
+      handleSeedWordsChange(next.words);
+      setCompactSeed(next.compact);
+      return true;
+    }
     const decrypting = mode === 'decrypt';
     if (decrypting) {
       if (next.length > MAX_TEXT_ARMOR_CHARS) {
@@ -1340,7 +1373,7 @@ export function useEncryptorState() {
     setTextInputRejected(null);
     setTextSecret(next);
     return true;
-  }, [mode, toast]);
+  }, [mode, seedMode, seedImportToken, handleSeedWordsChange, toast]);
 
   const handlePasswordChange = useCallback((pwd: string) => {
     setPassword(pwd);
@@ -1472,6 +1505,7 @@ export function useEncryptorState() {
     }
     // An open scanner holds every strip it has read so far.
     setCameraOpen(false);
+    setSeedImportToken(null);
 
     cancelCalibration();
     // Credentials and key material.
@@ -1488,6 +1522,7 @@ export function useEncryptorState() {
     // The grid's cells are the same secret in another shape. The count is a
     // layout choice and stays.
     setSeedOverflow(null);
+    setCompactSeed(false);
     setSeedWords((w) => w.map(() => ""));
     setSeedChecksum(null);
     setSeedConfirmedPhrase(null);
@@ -1615,6 +1650,7 @@ export function useEncryptorState() {
    * plaintext secret, a decrypted result — so it only runs when that exists.
    */
   const hasSecretsToLock =
+    seedImportToken !== null ||
     password.length > 0 ||
     textSecret.length > 0 ||
     // Mirrored into `textSecret` on every change, so this clause is never the
@@ -1790,6 +1826,7 @@ export function useEncryptorState() {
     setWorkspacePage("workbench");
     if (newMode === mode) return;
     setMode(newMode as Mode);
+    setSeedImportToken(null);
     // The Tools tab has no shared state with encrypt/decrypt — resetting
     // would only wipe an in-progress form when the user peeks at Tools.
     if (newMode === "tools") return;
@@ -1900,6 +1937,8 @@ export function useEncryptorState() {
       const seed = target === 'seed';
       setSeedOverflow(null);
       setSeedMode(seed);
+      setCompactSeed(false);
+      setSeedImportToken(null);
       // Entering or leaving the grid asks for a checksum confirmation again.
       setSeedConfirmedPhrase(null);
       if (seed && seedWordsRead) {
@@ -2177,21 +2216,6 @@ export function useEncryptorState() {
    *  MIME first, extension as the fallback for a drag that carried no type. */
   const isImageFile = useCallback((f: File) => {
     return /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
-  }, []);
-
-  /**
-   * The grid's one write path. The cells are the source of truth while the
-   * grid is showing; `textSecret` follows them so the encrypt path never has
-   * to know which editor was used.
-   */
-  const handleSeedWordsChange = useCallback((words: string[]) => {
-    setSeedOverflow(null);
-    setSeedWords(words);
-    // A confirmation is for the words it was given on. Any edit, even one
-    // that puts the same words back, asks for it again.
-    setSeedConfirmedPhrase(null);
-    setTextSecret(words.filter(Boolean).join(" "));
-    setTextInputRejected(null);
   }, []);
 
   /**
@@ -3238,6 +3262,7 @@ export function useEncryptorState() {
             // A notice that says the text is unchanged is not true of an empty box.
             setTextInputRejected(null);
             // The grid's cells hold the same plaintext; sealed means gone.
+            setCompactSeed(false);
             setSeedWords((w) => w.map(() => ""));
             setSeedChecksum(null);
             setSeedConfirmedPhrase(null);
@@ -4610,6 +4635,7 @@ export function useEncryptorState() {
         run: () => {
           // Same exit rule as the sidebar: Audio owns secret state.
           if (mode === "audio") handleModeChange("encrypt");
+          setSeedImportToken(null);
           setWorkspacePage("docs");
         },
       });
@@ -4626,6 +4652,7 @@ export function useEncryptorState() {
     if (next === "workspace" || next === "recovery" || next === "docs") {
       // Audio owns local secret state. Leaving its view must unmount it.
       if (mode === "audio") handleModeChange("encrypt");
+      setSeedImportToken(null);
       setWorkspacePage(next);
     } else {
       handleModeChange(next);
@@ -4758,6 +4785,7 @@ export function useEncryptorState() {
     compactNavigation,
     inputType, setInputType,
     seedMode, setSeedMode,
+    seedImportToken, setSeedImportToken, compactSeed, replacingSeed: seedWords.some(Boolean) || preSeedText !== null,
     seedWords, setSeedWords,
     seedChecksum, seedSeal, confirmSeedPhrase, seedOverflow, setSeedOverflow,
     bip39, setBip39,

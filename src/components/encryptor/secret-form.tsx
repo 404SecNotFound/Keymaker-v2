@@ -47,6 +47,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SeedQrImport } from "./seed-qr-import";
 import { SeedGrid } from "@/components/seed-grid";
 import { InheritancePlan } from "@/components/inheritance-plan";
 import { SelfExtractExport } from "@/components/self-extract-export";
@@ -321,18 +322,22 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             }, guided)}
           />
         ) : mode === 'encrypt' && seedMode ? (
-          <SeedGrid
-            words={seedWords}
-            onChange={handleSeedWordsChange}
-            revealed={showTextSecret}
-            onRevealedChange={setShowTextSecret}
-            bip39={bip39}
-            checksum={seedChecksum}
-            seal={seedSeal}
-            onConfirmChange={confirmSeedPhrase}
-            overflow={seedOverflow}
-            onOverflow={setSeedOverflow}
-          />
+          <div className="space-y-3">
+            <SeedQrImport />
+            <SeedGrid
+              words={seedWords}
+              onChange={handleSeedWordsChange}
+              revealed={showTextSecret}
+              onRevealedChange={setShowTextSecret}
+              bip39={bip39}
+              checksum={seedChecksum}
+              compactSeed={state.compactSeed}
+              seal={seedSeal}
+              onConfirmChange={confirmSeedPhrase}
+              overflow={seedOverflow}
+              onOverflow={setSeedOverflow}
+            />
+          </div>
         ) : (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">

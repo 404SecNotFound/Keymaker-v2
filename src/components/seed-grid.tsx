@@ -759,6 +759,7 @@ export interface SeedGridProps {
   bip39: Bip39Module | null;
   /** The checksum verdict, with the phrase it was computed for. Computed by the parent, which owns the button it gates. */
   checksum: SeedChecksum;
+  compactSeed: boolean;
   /** The parent's reading of the gate; "unconfirmed" and "confirmed" show the confirmation. */
   seal: SeedSealState;
   /** Ticked or unticked: confirm, for the phrase as it stands, that a mismatched checksum is right as written. */
@@ -774,6 +775,7 @@ export function SeedGrid({
   onRevealedChange,
   bip39,
   checksum,
+  compactSeed,
   seal,
   onConfirmChange,
   overflow,
@@ -906,6 +908,9 @@ export function SeedGrid({
     }
     if (entered < count) return { text: `${entered} of ${count} words entered.`, tone: "muted" };
     if (!checksum || checksum.phrase !== phrase) return { text: "Checking the checksum…", tone: "muted" };
+    if (checksum.valid && compactSeed) {
+      return { text: `Checksum generated from Compact SeedQR. Compare all ${count} words with your original.`, tone: "muted" };
+    }
     return checksum.valid
       ? { text: `Checksum matches — a valid ${count}-word phrase.`, tone: "success" }
       : {

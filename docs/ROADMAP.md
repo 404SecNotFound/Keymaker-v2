@@ -1784,22 +1784,17 @@ separate change to the published pack.
 
 ### 10.3 Scanning a SeedQR to enter a seed phrase
 
-**Why.** The app exports a Standard SeedQR (`toStandardSeedQR` in
-`src/lib/bip39.ts`) and scans container, paper-part and share QR codes, but it
-cannot read a seed back from a SeedQR, so the SeedSigner-style round trip is one
-way. Entering twelve or twenty-four words by hand is where mistakes happen.
-Ranked third because it removes the most error-prone step for people who
-already use SeedQR.
+**Implemented locally.** [Formats, limits and tests](design/SEEDQR-IMPORT.md).
+Choose **Encrypt → Seed phrase → Import SeedQR** to scan one symbol with
+the camera or choose an image. Standard checks the English word indices
+and BIP-39 checksum for 12, 15, 18, 21 or 24 words. Compact is an explicit
+choice for 16 or 32 binary bytes. It has no identifying header or checksum.
+The app asks for confirmation before filling the blurred grid.
 
-Open questions: Standard SeedQR is a digit string and fits the existing text
-route, while Compact SeedQR is raw entropy bytes in a binary QR, and whether
-`jsqr` returns those bytes intact has to be tested against real codes. Where
-the decoded words land, and that a scanned seed is held and erased like a typed
-one, need the same ownership rules as 9.4. Which wordlist and word counts to
-accept, and how to refuse a code that is neither, are open. `qr-decode.ts` only
-turns an image into a string; the new branch belongs in the text routing
-(`handleTextSecretChange`), and must not change how a `keym2:`, `KMPART2:` or
-`KMSHARE2:` string is routed.
+Test coverage includes synthetic images, simulated camera frames, refusal,
+wipe, lock and a round trip from an exported PNG to a saved backup, separate
+verification and a clean restore. Real phone cameras and printed codes on
+physical devices remain untested.
 
 ### 10.4 A notice for an internet-connected device
 
