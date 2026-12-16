@@ -1,5 +1,7 @@
 "use client";
 
+import { asset } from "@/lib/portable";
+
 import { memo, useId, type RefObject } from "react";
 import { Check, FileCheck2, LockKeyhole, AlertTriangle, KeyRound, Layers3, ScanLine, ShieldCheck, Fingerprint, Binary } from "lucide-react";
 import { BASE_PATH } from "./shared";
@@ -70,7 +72,7 @@ export const CryptoCircuit = memo(function CryptoCircuit({ stage, running, mode,
       onDragOver={event => { if (pickerRef) event.preventDefault(); }}
       onDrop={event => pickerRef?.current?.drop(event)}>
       <div className="kc-hardware" aria-hidden="true">
-        <img src={`${BASE_PATH}/art-circuit.webp`} alt="" width="1536" height="1024" fetchPriority="high"/>
+        <img src={asset(BASE_PATH, "art-circuit.webp")} alt="" width="1536" height="1024" fetchPriority="high"/>
         <svg viewBox="0 0 1536 1024" fill="none">
           <defs>
             <clipPath id={surface}><path d={edge}/></clipPath>

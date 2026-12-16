@@ -1,5 +1,7 @@
 "use client";
 
+import { asset } from "@/lib/portable";
+
 /**
  * The Recovery workspace page: the current session's backup, a way to test
  * it, and a way to check a printout. Moved verbatim out of
@@ -162,7 +164,7 @@ export function RecoveryTab() {
           </div>
         </section>
         <figure className="km-art km-art-wide">
-          <img src={`${BASE_PATH}/art-key-shards.webp`} alt="A key broken into three shards on separate plates, hairline paths leading back to a keyhole, a folded printed sheet beside one shard" width={2100} height={900} loading="lazy" decoding="async" />
+          <img src={asset(BASE_PATH, "art-key-shards.webp")} alt="A key broken into three shards on separate plates, hairline paths leading back to a keyhole, a folded printed sheet beside one shard" width={2100} height={900} loading="lazy" decoding="async" />
         </figure>
         <section className="km-form-section km-recovery-reference" aria-labelledby="recovery-offline-title">
           <div><h2 id="recovery-offline-title">Recovery without this app</h2><p>The standalone recovery kit and an inheritance plan help you prepare for someone else opening your backup.</p></div>

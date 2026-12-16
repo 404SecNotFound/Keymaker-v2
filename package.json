@@ -3,6 +3,9 @@
   "version": "2.6.0",
   "private": true,
   "scripts": {
+    "build:offline": "node offline/build.mjs",
+    "test:offline": "node offline/flow.mjs && node offline/controls.mjs",
+    "test:offline-release": "node --test offline/release-test.mjs",
     "dev": "node scripts/build-crypto-worker.mjs && next dev -p 9002",
     "build": "node scripts/build-crypto-worker.mjs && node scripts/build-recovery-kit.mjs && next build && node scripts/check-argon2-blob.mjs && node scripts/apply-csp-hashes.mjs && node scripts/apply-build-id.mjs && node scripts/build-manifest.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.scripts.json",

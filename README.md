@@ -451,7 +451,8 @@ them filled in for the build in front of you.
 
 The **Download for offline use** control in the app's top bar opens a short dialog
 with links to the latest release, to the verification steps and to this section.
-It points at the procedure above; it is not a one-click offline app.
+It points at the procedure above. The separate [single-file study](offline/README.md)
+is an unsigned local prototype for synthetic samples only.
 
 **Built-from-source removes the last party**, at the cost of trusting Node and
 the dependency tree instead. The build is reproducible and CI enforces that, so
@@ -714,6 +715,8 @@ npm run test:csp-egress           # the build refuses a page whose CSP leaves an
 npm run test:release-notes        # release notes stay generated from docs/VERIFYING.md
 npm run test:release-recipe       # VERIFYING.md's release rebuild recipe sets what release.yml sets
 npm run test:readme-local-recipe  # the README local-serving recipe puts index.html where its URL points
+npm run test:offline              # after build:offline, test file recovery and refusal in three browsers
+npm run test:offline-release      # after build:offline, rehearse offline packaging and signature checks
 npm run test:release-gate         # deploy and release wait for every suite before signing
 npm run test:reproduced-manifest  # the sign job refuses a manifest no other runner reproduced
 npm run test:screenshots          # every README and walkthrough screenshot is one width

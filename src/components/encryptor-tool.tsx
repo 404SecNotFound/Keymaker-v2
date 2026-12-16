@@ -1,5 +1,7 @@
 "use client";
 
+import { asset, portable, showBuildDetails } from "@/lib/portable";
+
 /**
  * The Encryptor tool's entry point and shell: the Tabs/sidebar/footer chrome
  * that was always the outermost layer of this file, now composing the tab
@@ -37,6 +39,7 @@ import { RecoveryTab } from "./encryptor/recovery-tab";
 import { SharesDialog } from "./encryptor/shares-dialog";
 import { InputSwitchDialog } from "./encryptor/input-switch-dialog";
 import { RecoveryKitDialog } from "./encryptor/recovery-kit-dialog";
+import { PortableDetails } from "./portable-details";
 import { OfflineDownload } from "./encryptor/offline-download";
 import { WorkflowSteps } from "./encryptor/workflow-steps";
 import { FileJourneySteps, fileJourneyScreen } from "./encryptor/file-journey";
@@ -132,7 +135,7 @@ export function EncryptorTool() {
     <Tabs value={activePage} onValueChange={navigateWorkspace} orientation={compactNavigation ? "horizontal" : "vertical"} className={cn("km-app flex min-h-screen flex-col", guided && "km-guided", circuit && "km-file-guide")}>
       <header className="km-topbar">
         <div className="km-brand">
-          <img src={`${BASE_PATH}/logo.svg`} alt="Keymaker" width={24} height={24} />
+          <img src={asset(BASE_PATH, "logo.svg")} alt="Keymaker" width={24} height={24} />
           <span>Keymaker</span>
           <span className="km-brand-divider" aria-hidden="true" />
           <span className="km-topbar-context"><Lock size={14} aria-hidden="true"/>Runs locally</span>
@@ -162,7 +165,7 @@ export function EncryptorTool() {
           <span>Search commands</span>
           <kbd>{isApplePlatform ? "⌘" : "Ctrl"} K</kbd>
         </button>
-        <OfflineDownload />
+        {portable ? <PortableDetails /> : <OfflineDownload />}
       </header>
       {/* The one sentence a user should read before trusting this with
           anything. On every view and at every width, above the fold, in the
@@ -173,7 +176,7 @@ export function EncryptorTool() {
       <div className="km-notice" role="note" data-testid="disclaimer">
         <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
         <span>
-          Reviewed by its author, not independently audited. Free software with no warranty. {!guided && "It cannot protect a compromised device, a weak password, or a password you forget. "}Test that a backup opens before you rely on it.
+          {portable ? "Unsigned prototype. Use sample files and dummy passwords only." : "Reviewed by its author, not independently audited."} Free software with no warranty. {!guided && "It cannot protect a compromised device, a weak password, or a password you forget. "}Test that a backup opens before you rely on it.
         </span>
         <button
           type="button"
@@ -293,9 +296,11 @@ export function EncryptorTool() {
               beside a verify/ directory of router payloads, so the
               extensionless path resolves to a directory with no index and 404s.
             */}
-            <a href={`${BASE_PATH}/verify.html`} className="whitespace-nowrap py-1.5 hover:underline">
+            {portable ? (
+              <button type="button" className="whitespace-nowrap py-1.5 hover:underline" onClick={showBuildDetails}>Check this file</button>
+            ) : <a href={`${BASE_PATH}/verify.html`} className="whitespace-nowrap py-1.5 hover:underline">
               Verify this build
-            </a>
+            </a>}
             {/*
               6.1. Two numbers, stated separately and on purpose.
 

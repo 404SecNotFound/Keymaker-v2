@@ -1,0 +1,95 @@
+name: Offline candidate checks
+
+# Unprivileged rehearsal only. No publication or signing identity.
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  KEYMAKER_BUILD_ID: ${{ github.sha }}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: primary
+            node: 22
+            dir: keymaker
+          - id: spaced
+            node: 22
+            dir: "Keymaker USB copy ü"
+          - id: alternate
+            node: 24
+            dir: keymaker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ${{ matrix.dir }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm ci
+        working-directory: ${{ matrix.dir }}
+      - name: Build and inspect the standalone file
+        working-directory: ${{ matrix.dir }}
+        run: |
+          npm run build:offline
+          node offline/release.mjs check offline/dist "$KEYMAKER_BUILD_ID"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-${{ matrix.id }}
+          path: ${{ matrix.dir }}/offline/dist/
+          retention-days: 1
+          include-hidden-files: true
+          if-no-files-found: error
+
+  verify:
+    needs: rebuild
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: offline-*
+          path: copies
+      - name: Require all three matching builds before opening any HTML
+        run: node offline/release.mjs stage copies "$KEYMAKER_BUILD_ID" offline/dist
+      - name: Prepare independent readers and worker reference
+        run: |
+          npm ci
+          npm run build:worker
+          node scripts/build-recovery-kit.mjs
+          python3 -m pip install --require-hashes -r reference/conformance-requirements.txt
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Test the exact staged bytes and check them again afterwards
+        run: |
+          node offline/release.mjs check offline/dist "$KEYMAKER_BUILD_ID"
+          cmp copies/offline-primary/keymaker.html offline/dist/keymaker.html
+          npm run test:offline-release
+          npm run test:offline
+          python3 -B offline/compare.py
+          node offline/release.mjs check offline/dist "$KEYMAKER_BUILD_ID"
+          cmp copies/offline-primary/keymaker.html offline/dist/keymaker.html
+          cmp copies/offline-primary/SHA256SUMS offline/dist/SHA256SUMS

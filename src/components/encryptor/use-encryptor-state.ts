@@ -1,5 +1,7 @@
 "use client";
 
+import { portable, showBuildDetails } from "@/lib/portable";
+
 /**
  * The Encryptor tool's shared state: every piece of it more than one tab
  * module reads or writes, plus the handlers that touch it. This is the
@@ -950,6 +952,7 @@ export function useEncryptorState() {
   // A key that cannot derive is caught at enrolment, against an action the user
   // just took.
   useEffect(() => {
+    if (portable) return;
     let live = true;
     void (async () => {
       const { probePasskeySupport } = await import("@/lib/webauthn-prf");
@@ -4587,11 +4590,11 @@ export function useEncryptorState() {
     });
     items.push({
       id: "verify-build", group: "Reference", label: "Verify this build",
-      hint: "verify.html", icon: ShieldCheck,
+      hint: portable ? "Local file" : "verify.html", icon: ShieldCheck,
       keywords: "manifest reproducible signature",
       // Same-tab, like the footer link it restates — and `.html` for the
       // reason the footer comment gives: the export has no /verify index.
-      run: () => window.location.assign(`${BASE_PATH}/verify.html`),
+      run: portable ? showBuildDetails : () => window.location.assign(`${BASE_PATH}/verify.html`),
     });
     items.push({
       id: "github", group: "Reference", label: "Open the source on GitHub",
