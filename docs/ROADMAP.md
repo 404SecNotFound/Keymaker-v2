@@ -1827,23 +1827,16 @@ spoken feedback and a compromised browser or OS can still expose words.
 
 ### 10.6 An OpenTimestamps proof for each release digest
 
-**Why.** A GitHub build attestation is already made for the tarball and for
-`SHA256SUMS` (`.github/workflows/release.yml`, `docs/VERIFYING.md`, "A second
-statement about the same bytes, from GitHub"), and a tarball-bound post-quantum
-signature is designed, with its verifier merged, though no release carries one
-yet (`docs/PQ-RELEASE-SIGNATURE.md`, stage S3 is outstanding), so neither is
-repeated here. What neither gives is a time: proof that this
-digest existed before some date, independent of any signing key. That is the
-property the Docs chapter asks users to approximate by writing a digest down.
-Ranked last because the Sigstore signature and the attestation already cover
-the claim most people check, and a timestamp matters only to someone worried
-about a forged-later release.
+**Implemented as an optional post-release step.** The owner can
+[timestamp the canonical release statement](RELEASE-TIMESTAMPS.md)
+covering the tag, commit, manifest and archive. Signing and publishing
+continue without waiting for Bitcoin. Only a verified proof is eligible
+for distribution. Calendar receipts stay local. The app, the offline
+file and the release workflow do not contact timestamp services.
 
-Open questions: where the `.ots` proof is made and attached (the release
-workflow, or the owner after the fact, since Bitcoin confirmation takes hours);
-whether a pending proof may be published and upgraded later; what the
-verification section would teach, and with which client; and whether this is
-worth a release asset for a project with one maintainer.
+The synthetic rehearsal uses the OpenTimestamps client with simulated
+calendars and Bitcoin Core. A live submission, independent mainnet check
+and proof distribution for a published release remain untested.
 
 ### Seed checksum confirmation before sealing, shipped
 

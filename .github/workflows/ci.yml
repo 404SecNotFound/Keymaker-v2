@@ -272,6 +272,10 @@ jobs:
       - name: Release notes still track docs/VERIFYING.md
         run: npm run test:release-notes
 
+      # Use the frozen test archive and a simulated ots process. No network or node.
+      - name: Only a verified timestamp can become a release proof
+        run: npm run test:release-timestamp
+
       # A release is built with one more variable than a deployment, and that
       # variable is compiled into a content-hashed chunk. The rebuild recipe in
       # docs/VERIFYING.md has to set exactly what release.yml sets, or a
