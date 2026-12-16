@@ -1720,8 +1720,10 @@ recovery and Python byte comparison on three desktop engines. The local script
 regression now passes on Firefox 142.0.1 using a nonstandard pre-execution
 event. Chromium and WebKit blocked the marker through CSP. A read-only CI
 workflow now defines three rebuilds, byte comparison and tests on the staged
-HTML. A local signing rehearsal checks the manifest and signer policy. Target
-runner results, additional Firefox coverage and live signing remain open.
+HTML. The [three rebuilds and verification](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49774417180)
+passed on the target runners for PR #384. A local signing rehearsal checks
+the manifest and signer policy. Additional Firefox coverage and live
+signing remain open.
 The hosted release and deployment paths are unchanged. The original design
 questions follow.
 
@@ -1837,6 +1839,16 @@ file and the release workflow do not contact timestamp services.
 The synthetic rehearsal uses the OpenTimestamps client with simulated
 calendars and Bitcoin Core. A live submission, independent mainnet check
 and proof distribution for a published release remain untested.
+
+### Session privacy review
+
+[Session privacy](design/SESSION-PRIVACY.md) covers the five-minute lock,
+the clipboard deadline, masking after a short absence and keeping the lock
+warning usable inside the seed dialogs. The Audio tab also arms its lock
+when the only input is a selected secret file. The
+[browser tests](../tests/browser/session-privacy.spec.ts) use synthetic
+inputs. Physical app-switcher previews, first frames on return and manual
+screen reader feedback remain separate checks.
 
 ### Seed checksum confirmation before sealing, shipped
 
@@ -1965,7 +1977,7 @@ v4        Padded payload               ─ done ─  spec · reference · parity
 Phase 9   Assurance work               ─ done ─  inheritance plan · claims narrowed · verify-only in the worker · buffer owners · one derivation
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
-Phase 10  Offline and seed entry       ──────    10.1 unsigned prototype · 10.2 startup checks · 10.3 SeedQR import · 10.4 offline guidance · 10.5 word picker
+Phase 10  Offline and seed entry       ──────    10.1 unsigned prototype · 10.2 startup checks · 10.3 SeedQR import · 10.4 offline guidance · 10.5 word picker · 10.6 optional release proofs
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · release gate met by v2.4.0
 ```
 

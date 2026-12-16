@@ -384,13 +384,15 @@ Two things it states plainly, because a security tool should not oversell hiding
   project site shares its origin with every other project the same account
   publishes, and only a client under this registration's own scope can promote
   a waiting version
-- Secret input and decrypted output blurred by default
+- The Encrypt and Decrypt tabs mask revealed passwords, text and words
+  again when the page becomes hidden. A revealed recovery QR closes its
+  preview. A short absence keeps the draft. [Session privacy and its limits](docs/design/SESSION-PRIVACY.md)
 - A running derivation can be stopped. Slow unlocks are announced before they
   start, priced from the container's own header, so a file that asks for
   minutes of work says so instead of looking frozen
-- Clipboard auto-clear after 60 seconds — best-effort, and only the entry
-  Keymaker wrote. Clipboard *history* (Win+V, a clipboard manager, phone
-  keyboard history, cloud sync) keeps a copy no web page can reach or detect
+- After a copy, Keymaker tries to clear the current clipboard entry after
+  60 seconds. This can also clear something you copied later. Clipboard
+  history, keyboard history and synced copies are outside its reach
 - No accounts, no analytics, no fonts or assets from third-party origins
 
 ---

@@ -22,6 +22,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
+import { deadlineAfter, remainingMs } from "@/lib/session-deadline";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
@@ -130,9 +132,6 @@ export function AudioStegoTool() {
   // while awaiting, so a decrypt that finishes after the tab was cleared or the
   // carrier swapped never repaints the secret it was told to forget.
   const opSeqRef = useRef(0);
-  // Sampled once a second by the inactivity effect, rather than resetting a
-  // timer in state on every pointer and key event.
-  const lastActivityRef = useRef(Date.now());
 
   const capacity = carrierPcm ? audioCapacityBytes(carrierPcm.samples.length, 1) : 0;
 
@@ -165,53 +164,36 @@ export function AudioStegoTool() {
     setKdfNotice(null);
   }, []);
 
-  // Auto-lock, matching the main tool's posture: a tab that is hidden or being
-  // navigated away from should not keep a password and a decrypted secret in
-  // memory, and neither should one that unmounts (which is what a tab switch
-  // does here, since this panel is not force-mounted).
-  useEffect(() => {
-    const onHide = () => {
-      if (document.visibilityState === "hidden") clearSecrets();
-    };
-    document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", clearSecrets);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", clearSecrets);
-      clearSecrets();
-    };
-  }, [clearSecrets]);
+  // Audio discards its input even on a short absence. Leaving the Audio
+  // tab unmounts this panel and invalidates any work still in flight.
+  useMaskOnHide(clearSecrets);
+  useEffect(() => clearSecrets, [clearSecrets]);
 
-  // Auto-lock on inactivity, matching the main tool: a password, a chosen
-  // secret, or a recovered secret left untouched for five minutes is wiped from
-  // memory. Activity is tracked in a ref and sampled once a second so the clock
-  // does not re-render the tab on every event.
   const hasSecretsOnScreen =
-    password.length > 0 || secretText.length > 0 || revealedBytes !== null;
+    password.length > 0 || secretText.length > 0 || secretFile !== null || revealedBytes !== null;
   useEffect(() => {
     if (!hasSecretsOnScreen) return;
-    lastActivityRef.current = Date.now();
+    let deadline = deadlineAfter(AUTO_LOCK_MS);
+    const expire = () => {
+      if (remainingMs(deadline) > 0) return;
+      deadline = deadlineAfter(AUTO_LOCK_MS);
+      clearSecrets();
+      toast({
+        title: "Locked — secrets cleared",
+        description: "Five minutes passed without activity. Your password, secret input and recovered output were cleared.",
+      });
+    };
     const bump = () => {
-      lastActivityRef.current = Date.now();
+      expire();
+      deadline = deadlineAfter(AUTO_LOCK_MS);
     };
     const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
     for (const event of events) window.addEventListener(event, bump, { passive: true });
-
-    const id = setInterval(() => {
-      if (Date.now() - lastActivityRef.current >= AUTO_LOCK_MS) {
-        // Re-arm before wiping so a password typed later while the tab stays
-        // mounted restarts the clock rather than locking every second.
-        lastActivityRef.current = Date.now();
-        clearSecrets();
-        toast({
-          title: "Locked — secrets cleared",
-          description: `Nothing was touched for ${AUTO_LOCK_MS / 60_000} minutes, so the password and any recovered secret were cleared from the page.`,
-        });
-      }
-    }, 1000);
-
+    window.addEventListener("focus", expire);
+    const id = setInterval(expire, 1000);
     return () => {
       for (const event of events) window.removeEventListener(event, bump);
+      window.removeEventListener("focus", expire);
       clearInterval(id);
     };
   }, [hasSecretsOnScreen, clearSecrets, toast]);
@@ -517,7 +499,12 @@ export function AudioStegoTool() {
                   id="audio-secret-file-input"
                   type="file"
                   className="hidden"
-                  onChange={(e) => setSecretFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    // Keep a single reference so clearing state releases the
+                    // selection and picking the same file again fires change.
+                    setSecretFile(e.target.files?.[0] ?? null);
+                    e.target.value = "";
+                  }}
                 />
                 <button
                   type="button"

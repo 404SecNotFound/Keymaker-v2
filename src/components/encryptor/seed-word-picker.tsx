@@ -3,7 +3,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Delete, Keyboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { SessionDialogContent } from "./shared-ui";
+import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useEncryptorContext } from "./context";
 
@@ -45,12 +46,6 @@ function Picker({ token, list, returnFocus }: {
   const panel = useRef<HTMLDivElement>(null);
   const close = () => setSeedDialog(null);
 
-  useLayoutEffect(() => {
-    const hide = () => { if (document.hidden) setSeedDialog(null); };
-    document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
-  }, [setSeedDialog]);
-
   // After a key disables itself or choices disappear, keep keyboard users
   // inside the active controls. Touch never focuses a text field.
   useLayoutEffect(() => {
@@ -79,7 +74,7 @@ function Picker({ token, list, returnFocus }: {
   const keyStyle = "h-11 min-w-0 touch-manipulation rounded-lg px-0 text-base font-medium text-foreground disabled:text-subtle-foreground";
 
   return (
-    <DialogContent ref={panel} className="max-h-[98dvh] max-w-md gap-1.5 p-3 text-sm sm:gap-3 sm:p-5"
+    <SessionDialogContent ref={panel} className="max-h-[98dvh] max-w-md gap-1.5 p-3 text-sm sm:gap-3 sm:p-5"
       onKeyDownCapture={() => { keyboard.current = true; }}
       onPointerDownCapture={() => { keyboard.current = false; }}
       onOpenAutoFocus={event => {
@@ -157,6 +152,6 @@ function Picker({ token, list, returnFocus }: {
         </>
       )}
       <Button type="button" variant="ghost" className="h-11" onClick={close}>Back to grid</Button>
-    </DialogContent>
+    </SessionDialogContent>
   );
 }

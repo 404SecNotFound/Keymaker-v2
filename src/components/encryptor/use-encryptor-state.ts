@@ -1,5 +1,7 @@
 "use client";
 
+import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
+import { deadlineAfter, remainingMs, type Deadline } from "@/lib/session-deadline";
 import { portable, showBuildDetails } from "@/lib/portable";
 
 /**
@@ -595,12 +597,12 @@ export function useEncryptorState() {
 
   const clipboardTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /**
-   * Wall-clock instant the clipboard is due to be overwritten, or null.
+   * Expiry of the current clipboard copy, or null.
    *
    * A deadline rather than a countdown integer, so the ticking effect owns the
    * display and nothing has to fire a side effect from inside a state updater.
    */
-  const [clipboardDeadline, setClipboardDeadline] = useState<number | null>(null);
+  const [clipboardDeadline, setClipboardDeadline] = useState<Deadline | null>(null);
   /**
    * True from a copy until the overwrite it armed has run. A ref rather than
    * the deadline state because the wipe reads it from a callback with no
@@ -623,9 +625,9 @@ export function useEncryptorState() {
    */
   const [clipboardClearPending, setClipboardClearPending] = useState(false);
 
-  // Auto-lock. lastActivityRef is a ref because it is written on every pointer
+  // Auto-lock. idleDeadlineRef is a ref because it is written on every pointer
   // and key event: as state it would re-render the whole tool on mouse-down.
-  const lastActivityRef = useRef<number>(0);
+  const idleDeadlineRef = useRef<Deadline>({ wall: 0, monotonic: 0 });
   const [lockSecondsLeft, setLockSecondsLeft] = useState<number | null>(null);
 
   /**
@@ -1072,7 +1074,7 @@ export function useEncryptorState() {
   /**
    * Drive the clipboard countdown, and overwrite when it reaches zero.
    *
-   * Deliberately derived from a deadline and `Date.now()` rather than counting
+   * Derived from the earlier of the two deadlines instead of counting
    * ticks down: a background tab has its timers throttled to roughly once a
    * minute, so a tick-counter would still be showing "43 seconds" long after
    * the minute was up. The clipboard is exactly the thing that must not
@@ -1085,8 +1087,8 @@ export function useEncryptorState() {
     }
     let cancelled = false;
     const tick = () => {
-      if (cancelled) return;
-      const left = Math.ceil((clipboardDeadline - Date.now()) / 1000);
+      if (cancelled || !clipboardArmedRef.current) return;
+      const left = Math.ceil(remainingMs(clipboardDeadline) / 1000);
       if (left <= 0) {
         clipboardArmedRef.current = false;
         setClipboardDeadline(null);
@@ -1102,11 +1104,18 @@ export function useEncryptorState() {
       }
       setClipboardSecondsLeft(left);
     };
+    const onReturn = () => {
+      if (document.visibilityState === "visible") tick();
+    };
     tick();
     const id = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
     return () => {
       cancelled = true;
       clearInterval(id);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
     };
   }, [clipboardDeadline]);
 
@@ -1607,7 +1616,7 @@ export function useEncryptorState() {
     //
     // So an *explicit* act may destroy them — Wipe now, a reset, a mode change —
     // and a *timer* may not. The dialog exists to be read slowly onto paper, and
-    // `lastActivityRef` moves on pointerdown, keydown, wheel and touchstart:
+    // `idleDeadlineRef` moves on pointerdown, keydown, wheel and touchstart:
     // transcription produces none of those. Wiping on a five-minute idle is
     // therefore aimed precisely at the user who is doing the right thing.
     if (!opts?.sparingIssuedShares) setIssuedShares(null);
@@ -1700,8 +1709,18 @@ export function useEncryptorState() {
    */
   const hasSecretsOnScreen = hasSecretsToLock || outputText.length > 0;
 
+  // A short absence keeps the draft. Previously revealed values need a
+  // fresh action to reveal again, even if the idle timer was not armed.
+  useMaskOnHide(() => {
+    setShowPassword(false);
+    setShowTextSecret(false);
+    setShowDecryptedText(false);
+    setIsDecryptedQrRevealed(false);
+    setSeedDialog(dialog => dialog?.kind === "picker" ? null : dialog);
+  });
+
   const keepOpen = useCallback(() => {
-    lastActivityRef.current = Date.now();
+    idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
     setLockSecondsLeft(null);
   }, []);
 
@@ -1723,15 +1742,7 @@ export function useEncryptorState() {
       return;
     }
 
-    lastActivityRef.current = Date.now();
-    const bump = () => {
-      lastActivityRef.current = Date.now();
-    };
-    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
-    for (const event of events) {
-      window.addEventListener(event, bump, { passive: true });
-    }
-
+    idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
     const lockNow = () => {
         // Re-arm before wiping. When issued shares are spared the secrets stay
         // on screen, this effect does not re-run, and the interval keeps
@@ -1742,7 +1753,7 @@ export function useEncryptorState() {
         // idle period and re-arm naturally if a password is typed later while
         // the shares remain. Clearing the interval instead would leave that
         // later password unprotected, because nothing would restart the clock.
-        lastActivityRef.current = Date.now();
+        idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
         setLockSecondsLeft(null);
         const sparedShares = issuedSharesRef.current !== null;
         // Section 06f. When the shares stay, so does what the page knows about
@@ -1773,6 +1784,17 @@ export function useEncryptorState() {
         });
     };
 
+    // A sleeping device may deliver a key or tap before the next timer
+    // tick. Check the old deadline before allowing that event to renew it.
+    const bump = () => {
+      if (!isLoadingRef.current && remainingMs(idleDeadlineRef.current) <= 0) lockNow();
+      else idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    for (const event of events) {
+      window.addEventListener(event, bump, { passive: true });
+    }
+
     const id = setInterval(() => {
       // An operation in progress is the user waiting on this tab, not a tab
       // left alone. A container may ask for minutes of derivation (the §6
@@ -1780,11 +1802,11 @@ export function useEncryptorState() {
       // it cancelled the unlock the user was sitting through and wiped the
       // password they had just typed. The idle clock starts when it finishes.
       if (isLoadingRef.current) {
-        lastActivityRef.current = Date.now();
+        idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
         setLockSecondsLeft(null);
         return;
       }
-      const left = Math.ceil((AUTO_LOCK_MS - (Date.now() - lastActivityRef.current)) / 1000);
+      const left = Math.ceil(remainingMs(idleDeadlineRef.current) / 1000);
       if (left <= 0) {
         lockNow();
         return;
@@ -1795,27 +1817,27 @@ export function useEncryptorState() {
     // The interval above is the lock's clock, and a hidden tab does not keep
     // one: browsers throttle background timers to once a minute and freeze a
     // tab in the back-forward cache outright, so a secret left in a hidden
-    // tab outlived the five minutes by as long as the tab stayed hidden. Two
-    // events close that. `pagehide` is the tab going away (navigation, close,
+    // tab outlived the five minutes by as long as the tab stayed hidden.
+    // `pagehide` is the tab going away (navigation, close,
     // or into the cache), and nothing it leaves behind can be wanted. On
-    // return from hidden, the wall clock is consulted directly: if the idle
-    // period elapsed while no timer could fire, the lock fires now, before a
-    // single frame of the secret is painted.
+    // return, check both clocks even if the interval has not resumed.
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
       if (isLoadingRef.current) return;
-      if (Date.now() - lastActivityRef.current >= AUTO_LOCK_MS) lockNow();
+      if (remainingMs(idleDeadlineRef.current) <= 0) lockNow();
     };
     const onPageHide = () => {
       if (isLoadingRef.current) return;
       lockNow();
     };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
     window.addEventListener("pagehide", onPageHide);
 
     return () => {
       for (const event of events) window.removeEventListener(event, bump);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
       clearInterval(id);
     };
@@ -2501,14 +2523,13 @@ export function useEncryptorState() {
       toast({
         title: "Copied to clipboard",
         description:
-          `This entry is overwritten in ${CLIPBOARD_CLEAR_SECONDS} seconds. If your ` +
-          `system keeps clipboard history — Windows Win+V, a clipboard manager, ` +
-          `phone keyboard history — it keeps its own copy, and no website can clear that.`,
+          `Keymaker will try to clear the clipboard in ${CLIPBOARD_CLEAR_SECONDS} seconds, ` +
+          `even if you copy something else. It cannot clear clipboard history or synced copies.`,
       });
       // A fresh copy supersedes any clear still pending from the last one:
       // otherwise the next keystroke would wipe the secret just copied.
       setClipboardClearPending(false);
-      setClipboardDeadline(Date.now() + CLIPBOARD_CLEAR_SECONDS * 1000);
+      setClipboardDeadline(deadlineAfter(CLIPBOARD_CLEAR_SECONDS * 1000));
       clipboardArmedRef.current = true;
     }).catch(() => {
        toast({ title: "Failed to copy", variant: "destructive" });
@@ -4841,7 +4862,6 @@ export function useEncryptorState() {
     clipboardDeadline, setClipboardDeadline,
     clipboardSecondsLeft,
     clipboardClearPending,
-    lastActivityRef,
     lockSecondsLeft,
     opSeqRef,
     isDecryptedQrModalOpen, setIsDecryptedQrModalOpen,

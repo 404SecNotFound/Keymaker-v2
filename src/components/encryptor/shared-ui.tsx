@@ -7,19 +7,21 @@
  * Moved verbatim out of `encryptor-tool.tsx` as part of the module split —
  * see `shared.ts`'s header for why. Behaviour is unchanged.
  */
-import { type ChangeEvent, type DragEvent, type ReactNode, type RefObject, useCallback, useImperativeHandle, useRef, useState } from "react";
+import { type ComponentProps, type ChangeEvent, type DragEvent, type ReactNode, type RefObject, useCallback, useImperativeHandle, useRef, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import { TriangleAlert, X, Eye, EyeOff, Download, QrCode, Info, Copy, ArrowUp, FolderOpen } from "lucide-react";
+import { DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useEncryptorContext } from "./context";
 import { cn } from "@/lib/utils";
 import { OFFSCREEN_STYLE, formatBytes } from "./shared";
 
 /**
  * The imminent-lock warning, and the control that answers it.
  *
- * A component rather than JSX written once, because it has to render in two
+ * A component rather than JSX written once, because it has to render in several
  * places. Radix marks everything outside an open dialog `aria-hidden` and
  * covers it with an overlay, so while a dialog is up the page's copy of this
  * banner is neither clickable nor announced — a `role="alert"` inside an
@@ -27,7 +29,7 @@ import { OFFSCREEN_STYLE, formatBytes } from "./shared";
  *
  * That turned the one screen showing secrets which exist exactly once into the
  * one screen where the warning could not be acted on. Freshly issued shares are
- * read slowly onto paper, reading is not activity, and `lastActivityRef` only
+ * read slowly onto paper, reading is not activity, and the idle deadline only
  * moves on pointer and key events — so the five-minute lock fires mid
  * transcription and the Keep open button is behind the overlay.
  */
@@ -56,18 +58,35 @@ export function LockWarning({
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-warning">
         <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">
+        <span>
           Locking in <span className="tabular-nums font-medium">{secondsLeft}s</span> — secrets will be cleared
         </span>
       </span>
       <button
         type="button"
         onClick={onKeepOpen}
-        className="shrink-0 cursor-pointer rounded-lg border border-warning/40 px-2.5 py-1 font-medium text-warning transition-colors hover:bg-warning/15"
+        className="min-h-11 shrink-0 cursor-pointer rounded-lg border border-warning/40 px-2.5 py-1 font-medium text-warning transition-colors hover:bg-warning/15"
       >
         Keep open
       </button>
     </div>
+  );
+}
+
+// The modal traps focus. Give the warning its own row so it cannot cover
+// an action on a short screen. The contents above it scroll independently.
+export function SessionDialogContent({ children, className, ...props }: ComponentProps<typeof DialogContent>) {
+  const { lockSecondsLeft, keepOpen } = useEncryptorContext();
+  return (
+    <DialogContent {...props} className={cn(
+      className, "flex flex-col overflow-hidden",
+      lockSecondsLeft !== null && "max-h-[98dvh] gap-1 p-2 sm:gap-3 sm:p-5",
+    )}>
+      <div className="-m-1 grid min-h-0 gap-[inherit] overflow-y-auto p-1">
+        {children}
+      </div>
+      {lockSecondsLeft !== null && <LockWarning secondsLeft={lockSecondsLeft} onKeepOpen={keepOpen} />}
+    </DialogContent>
   );
 }
 

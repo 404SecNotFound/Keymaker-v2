@@ -156,7 +156,8 @@ and compares every plaintext byte.
   replacement of the guard itself or a substituted document.
 * The checksum is local and unsigned. Compare with a separately trusted
   value before opening. The page cannot authenticate itself. Testing on the
-  target CI runners, real signature verification and release review remain open.
+  target CI runners passed [for PR #384](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49774417180).
+  Real signature verification and release review remain open.
 * Playwright WebKit offline emulation blocked file navigation and local file
   reads. WebKit used blocked HTTP(S) routes from before navigation instead.
   Chromium and Firefox also used offline emulation. These are desktop tests,

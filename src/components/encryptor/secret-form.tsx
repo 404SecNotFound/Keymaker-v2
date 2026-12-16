@@ -63,7 +63,7 @@ import { usesKeyFile } from "@/lib/access-policy";
 import { MAX_PASSWORD_LENGTH, CipherId } from "@/lib/keymaker-crypto";
 import { predictArgon2Ms } from "@/lib/kdf-calibration";
 import { EFF_LARGE_WORDLIST_SIZE } from "@/lib/eff-wordlist";
-import { type FilePickerHandle, FileSelector, RevealableQr, InfoTip, LockWarning } from "./shared-ui";
+import { type FilePickerHandle, FileSelector, RevealableQr, InfoTip, LockWarning, SessionDialogContent } from "./shared-ui";
 import {
   type Mode,
   bip39Module,
@@ -443,7 +443,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 }
                 aria-invalid={mode === 'encrypt' && textSecretSeedStatus === 'invalid'}
                 className={cn(
-                  "rounded-xl border-input bg-inset pr-12 transition-[filter] duration-150 focus-visible:border-border-strong focus-visible:ring-0",
+                  "rounded-xl border-input bg-inset pr-12 transition-[border-color] duration-150 focus-visible:border-border-strong focus-visible:ring-0",
                   mode === 'encrypt' && !showTextSecret && textSecret && "blur-xs",
                   // Subtle seed-phrase feedback: green border = valid BIP-39
                   // seed, red = seed-shaped but invalid (likely typo). The
@@ -1843,7 +1843,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                       <QrCode />
                     </Button>
                   </DialogTrigger>
-                  <DialogContent>
+                  <SessionDialogContent>
                     <DialogHeader>
                       <DialogTitle>
                         {decryptedQrStatus.kind === 'seed' ? 'Standard SeedQR' : 'QR Code'}
@@ -1894,7 +1894,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                         </div>
                       )}
                     </div>
-                  </DialogContent>
+                  </SessionDialogContent>
                 </Dialog>
               )}
             </div>
@@ -1946,8 +1946,8 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               count below is for sighted users and is not a live region. */}
           <span role="status" className="sr-only" data-testid="clipboard-announcement">
             {clipboardClearPending
-              ? "Clipboard not cleared yet, because the tab was in the background. It will be cleared when you come back to this tab."
-              : "The clipboard will be cleared in about a minute. Choose Clear now to clear it sooner."}
+              ? "Clipboard not cleared. Choose Clear now to retry."
+              : "Keymaker will try to clear the clipboard in about a minute. Choose Clear now to try sooner."}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
             {clipboardClearPending ? (
@@ -1957,15 +1957,14 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
               <>
                 <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
                 <span>
-                  The clipboard could not be cleared while this tab was in the
-                  background. It will be cleared when you return.
+                  The clipboard could not be cleared. Choose Clear now to retry.
                 </span>
               </>
             ) : (
               <>
                 <Timer className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">
-                  Clipboard clears in <span className="tabular-nums font-medium text-foreground">{clipboardSecondsLeft}s</span>
+                  Clear attempt in <span className="tabular-nums font-medium text-foreground">{clipboardSecondsLeft}s</span>
                 </span>
               </>
             )}
