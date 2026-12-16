@@ -325,7 +325,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           />
         ) : mode === 'encrypt' && seedMode ? (
           <div className="space-y-3">
-            <SeedDeviceWarning id={seedWarningId} />
+            <SeedDeviceWarning id={seedWarningId} preparation />
             <SeedQrImport warningId={seedWarningId} />
             <SeedGrid
               warningId={seedWarningId}

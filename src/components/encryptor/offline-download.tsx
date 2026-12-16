@@ -54,22 +54,28 @@ export function OfflineDownload() {
         </DialogHeader>
 
         <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">
-          It is not a one-click app. The release is a tarball: check it against the signed <code className="rounded bg-inset px-1 py-0.5 text-[0.75rem]">SHA256SUMS</code> file that comes with it, unpack it and
-          serve the folder from a local web server. It does not open from a <code className="rounded bg-inset px-1 py-0.5 text-[0.75rem]">file://</code> address.
+          It is not a one-click app. Unpack the release tarball into an empty folder. Check the files against the signed <code className="rounded bg-inset px-1 py-0.5 text-[0.75rem]">SHA256SUMS</code> list and verify its signature.
+          Serve the checked folder from a local web server. It does not open from a <code className="rounded bg-inset px-1 py-0.5 text-[0.75rem]">file://</code> address.
         </p>
 
-        <div className="space-y-2">
-          <a href={OFFLINE_RELEASE_URL} target="_blank" rel="noopener noreferrer" data-testid="offline-release" className={linkClass}>
-            Latest release on GitHub
-          </a>
-          <a href={OFFLINE_VERIFY_URL} target="_blank" rel="noopener noreferrer" data-testid="offline-verify" className={linkClass}>
-            How to verify it
-          </a>
-          <a href={OFFLINE_SERVE_URL} target="_blank" rel="noopener noreferrer" data-testid="offline-serve" className={linkClass}>
-            How to serve it locally
-          </a>
-        </div>
+        <OfflineLinks />
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function OfflineLinks() {
+  return (
+    <div className="space-y-2">
+      <a href={OFFLINE_RELEASE_URL} target="_blank" rel="noopener noreferrer" data-testid="offline-release" className={linkClass}>
+        Latest release on GitHub
+      </a>
+      <a href={OFFLINE_VERIFY_URL} target="_blank" rel="noopener noreferrer" data-testid="offline-verify" className={linkClass}>
+        How to verify it
+      </a>
+      <a href={OFFLINE_SERVE_URL} target="_blank" rel="noopener noreferrer" data-testid="offline-serve" className={linkClass}>
+        How to serve it locally
+      </a>
+    </div>
   );
 }

@@ -94,6 +94,14 @@ test.describe("axe", () => {
       },
     ],
     [
+      "offline preparation from the seed warning",
+      async (page) => {
+        await visible(page.getByRole("button", { name: "Seed phrase", exact: true })).click();
+        await page.getByRole("button", { name: "How to prepare offline" }).click();
+        await expect(page.getByRole("dialog", { name: "Prepare for offline use" })).toBeVisible();
+      },
+    ],
+    [
       "SeedQR import with the Compact warning",
       async (page) => {
         await visible(page.getByRole("button", { name: "Seed phrase", exact: true })).click();
