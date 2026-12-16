@@ -8,7 +8,7 @@ import { cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, after } from "node:test";
-import { checkHTML, sha, version } from "./gates.mjs";
+import { checkHTML, policy, sha, version } from "./gates.mjs";
 import { inspect, legs, stage, verifyRelease } from "./release.mjs";
 
 const base = mkdtempSync(join(tmpdir(), "keymaker-offline-"));
@@ -18,8 +18,13 @@ const html = readFileSync(join(built, "keymaker.html"));
 const revision = checkHTML(html.toString()).revision;
 const tag = "v" + version;
 const wrong = (revision[0] === "0" ? "1" : "0") + revision.slice(1);
-const altered = html.toString().replace("Local prototype</title>", "Different copy</title>");
+// A second internally consistent build for the byte-agreement and signature
+// checks. Editing the title alone now fails the embedded shell digest.
+const source = html.toString();
+const js = source.slice(source.indexOf("<script>") + "<script>".length, source.indexOf("</script>"));
+const altered = source.replace("<script>", "<script> ").replace(policy(js), policy(" " + js));
 assert.notEqual(sha(altered), sha(html));
+assert.equal(checkHTML(altered).revision, revision);
 const sums = bytes => sha(bytes) + "  keymaker.html\n";
 function copy() {
   const dir = mkdtempSync(join(base, "copy-"));
@@ -72,6 +77,13 @@ test("changed executable fails even after recomputing the file checksum", () => 
   writeFileSync(join(dir, "keymaker.html"), changed);
   writeFileSync(join(dir, "SHA256SUMS"), sums(changed));
   assert.throws(() => inspect(dir, revision), /policy or executable hash/);
+});
+test("changed layout fails even after recomputing the file checksum", () => {
+  const dir = copy();
+  const changed = source.replace("Local prototype</title>", "Different copy</title>");
+  writeFileSync(join(dir, "keymaker.html"), changed);
+  writeFileSync(join(dir, "SHA256SUMS"), sums(changed));
+  assert.throws(() => inspect(dir, revision), /shell hash mismatch/);
 });
 test("require all three named rebuilds and byte equality", () => {
   const dir = matrix();

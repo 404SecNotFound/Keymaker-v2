@@ -29,20 +29,24 @@ export function checkHTML(html) {
   assert.ok(end > start, "missing script terminator");
   const js = html.slice(start, end);
   const tail = html.slice(end + "</script>".length);
+  assert.ok(!/<\/?script\b/i.test(tail), "extra script tag");
   const revision = /^<meta name="keymaker-offline" content="[^"]+@([a-f0-9]{40})">/.exec(tail)?.[1];
   assert.ok(revision && tail.startsWith(sourceMeta(revision)), "missing or invalid offline source");
   assert.ok(js.includes('revision:"' + revision + '"'), "embedded revision differs from source");
   const shell = prefix + tail.slice(sourceMeta(revision).length);
   assert.ok(shell.endsWith("</body></html>\n"), "unexpected trailing markup");
-  assert.ok(!/<\/?script\b/i.test(shell), "extra script tag");
   assert.ok(js.includes('"beforescriptexecute"'), "missing pre-execution guard");
+  assert.ok(js.includes('document.write("<noscript id=offline-shell>")'), "missing inert shell guard");
+  assert.equal(js.split("document.write(").length, 2, "expected one fixed parser write");
+  assert.ok(!/<\/noscript|\r|\0/i.test(tail), "unsafe raw text delimiter");
+  assert.ok(js.includes('"' + sha(tail) + '"'), "offline shell hash mismatch");
   assert.ok(!/<\/script|<!--|\r|\0/i.test(js), "unsafe inline script delimiter");
   assert.ok(!/\bTURBOPACK\b|__next_f\.push/.test(js), "runtime chunks");
   assert.equal(meta, policy(js), "policy or executable hash mismatch");
   assert.equal((shell.match(/<\/style/gi) ?? []).length, 1, "CSS delimiter");
   const markup = shell.replace(/<style>[\s\S]*?<\/style>/, "<style></style>");
   assert.deepEqual([...markup.matchAll(/<([a-z0-9-]+)/gi)].map(m => m[1]),
-    ["html","head","meta","meta","meta","meta","meta","title","style","body","div","p","noscript"],
+    ["html","head","meta","meta","meta","meta","meta","title","style","body","div","p"],
     "unexpected element or second policy");
   assert.ok(!/\s(?:src|href|on\w+)\s*=|@import|<!--/i.test(shell), "external resource or event");
   const urls = [...shell.matchAll(/url\(([^)]*)\)/gi)].map(m => m[1]);

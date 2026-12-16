@@ -1716,16 +1716,20 @@ assistive-technology users. Either can be reopened.
 **Local prototype only.** [Build and repeat the offline study](../offline/README.md).
 An isolated build of the React tool and its existing worker embeds the recovery kit,
 fonts and circuit. A saved synthetic file passed verification, separate clean-session
-recovery and Python byte comparison on three desktop engines. The local script
-regression now passes on Firefox 142.0.1 using a nonstandard pre-execution
-event. Chromium and WebKit blocked the marker through CSP. A read-only CI
-workflow now defines three rebuilds, byte comparison and tests on the staged
-HTML. The [three rebuilds and verification](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49774417180)
-passed on the target runners for PR #384. A local signing rehearsal checks
-the manifest and signer policy. Additional Firefox coverage and live
-signing remain open.
-The hosted release and deployment paths are unchanged. The original design
-questions follow.
+recovery and Python byte comparison on three desktop engines.
+Firefox 159.0 ran a harmless marker in a deliberately changed local file
+that Firefox 142.0.1 had blocked. The [startup check](../offline/README.md#checking-the-layout-before-startup)
+now keeps the remaining layout as text and checks its digest before
+starting the worker. The read-only workflow compares three rebuilds, then
+tests the agreed bytes in Chromium, WebKit and two Firefox versions.
+The [previous workflow](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49795771528)
+covered three browser builds. The [local archive rehearsal](../offline/README.md#offline-archive-rehearsal)
+packages a separate offline manifest, signature bundle and HTML. It checks
+the archive digest and the signed contents before writing any recovered
+file. The tests use a disposable key and simulated certificate details.
+Live signing, archive attestation, independent review and repeat checks on
+target systems remain open.
+The hosted release and deployment paths are unchanged.
 
 **Why.** Today the offline route is a tarball that has to be verified, extracted
 and served from a local web server, because the build is made for the path it is
@@ -1738,7 +1742,7 @@ It answers the questions below with measurements taken in Chromium, and names
 what is still open (Firefox, WebKit and other operating systems). Whether to
 build it is the owner's decision.
 
-Open questions, none of them settled:
+**Original design questions from the initial study**
 
 - **Inlining.** Can every script, the stylesheet, the Argon2id WASM
   (`hash-wasm`) and the crypto worker go into one file? The worker is the hard

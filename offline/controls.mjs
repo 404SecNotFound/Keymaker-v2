@@ -16,6 +16,8 @@ for(const [name,from,to] of [
   ["missing source", 'name="keymaker-offline"', 'name="offline"'],
   ["early script",'<meta charset="utf-8">','<script src="neighbour.js"></script><meta charset="utf-8">'],
   ["missing guard","beforescriptexecute","missing-guard"],
+  ["missing shell guard", "document.write(\"<noscript id=offline-shell>\")", "void 0"],
+  ["early end of raw text", "</head>", "</noscript></head>"],
   ["late startup","<script>",'<meta name="unexpected"><script>'],
   ["policy order","<head>","<head><title>premature</title>"],
   ["script self","script-src ","script-src 'self' "],
@@ -50,12 +52,14 @@ const insert = (label, before, attributes = "") => {
   const tag = '<script src="neighbour.js"' + attributes + '></script>';
   const doc = html.slice(0, i) + tag + html.slice(i);
   assert.throws(() => check(doc, worker), /extra script tag/);
-  cases.push([label, put(label + ".html", doc)]);
+  cases.push([label, put(label + ".html", doc), tag]);
 };
 insert("sibling", "</head>");
 insert("deferred", "</head>", " defer");
 insert("async", "</head>", " async");
 insert("body", "</body>");
+insert("after-entry", '<meta name="keymaker-offline"');
+const shellChange = put("shell-change.html", html.replace("Local prototype</title>", "Different copy</title>"));
 const changed = put("changed.html", html.replace("<script>", "<script>document.documentElement.dataset.changed='ran';"));
 const button=(p,n)=>p.getByRole("button",{name:n,exact:true});
 async function run(engine) {
@@ -90,25 +94,30 @@ async function run(engine) {
     assert.equal(await p.evaluate(()=>document.documentElement.dataset.neighbour),"loaded");
     let workers=0;
     p.on("worker",()=>workers++);
-    for (const [label, path] of cases) {
+    for (const [label, path, tag] of cases) {
       await p.goto(path,{waitUntil:"load"});
       await p.getByRole("alert").filter({hasText:"Unexpected scripts"}).waitFor();
-      assert.equal(await p.locator('script[src="neighbour.js"]').count(),1);
-      const state=await p.evaluate(()=>({
+      assert.equal(await p.locator('script[src]').count(),0);
+      const state=await p.evaluate(expected=>({
+        inert:document.querySelector("head > noscript#offline-shell")?.textContent.includes(expected),
         marker:document.documentElement.dataset.neighbour ?? null,
         blocked:window.blocked,
         cancellations:window.cancellations,
-        inputs:document.querySelectorAll("input,#portable-details").length
-      }));
+        inputs:document.querySelectorAll("input,textarea,button,#portable-details").length
+      }), tag);
       console.log(name,label,state);
       assert.equal(state.marker,null,label+" executed");
       assert.equal(state.inputs,0);
       assert.equal(workers,0);
-      assert.ok(state.blocked.some(d=>d.startsWith("script-src")) ||
-        state.cancellations.includes(true),label+" missing evidence of a block");
+      assert.equal(state.inert,true,label+" missing marker in inert text");
       result.policy.push({label, ...state, workers});
     }
     result.extraScriptStartup="refused";
+    await p.goto(shellChange);
+    await p.getByRole("alert").filter({hasText:"Unexpected scripts"}).waitFor();
+    assert.equal(await p.locator("input,textarea,button,style").count(),0);
+    assert.equal(workers,0);
+    result.shellChange="refused";
     await p.goto(changed);
     await p.waitForFunction(()=>window.blocked.some(d=>d.startsWith("script-src")));
     assert.equal(await p.evaluate(()=>document.documentElement.dataset.changed),undefined);
@@ -116,9 +125,22 @@ async function run(engine) {
     assert.equal(await p.locator("#portable-details,input").count(),0);
     assert.equal(workers,0);
     result.inlineChange="blocked";
+    // An engine that ignores the parser write must never receive inputs.
+    const ignored = await ctx.newPage();
+    ignored.on("worker",()=>workers++);
+    await ignored.addInitScript(()=>{document.write=()=>{};});
+    await ignored.goto(file);
+    await ignored.getByRole("alert").filter({hasText:"Unexpected scripts"}).waitFor();
+    assert.equal(await ignored.locator("input,textarea,button").count(),0);
+    assert.equal(workers,0);
+    await ignored.close();
+    result.missingCapture="refused";
     console.log(name,"app details, art, recovery kit");
     await p.goto(file);
     await p.locator("#portable-details").press("Enter");
+    assert.equal(await p.locator('meta[name="keymaker-offline"]').getAttribute("content"),
+      "v"+report.build.version+"@"+report.build.revision);
+    assert.equal(await p.locator("#offline-shell").count(),0);
     await p.getByRole("dialog").getByText(/Passkeys are unavailable/).waitFor();
     await p.keyboard.press("Escape");
     await p.getByRole("dialog").waitFor({state:"hidden"});

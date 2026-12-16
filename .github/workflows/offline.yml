@@ -83,8 +83,20 @@ jobs:
           node scripts/build-recovery-kit.mjs
           python3 -m pip install --require-hashes -r reference/conformance-requirements.txt
           npx playwright install --with-deps chromium firefox webkit
+      # Use the second lockfile only to select and install another Firefox.
+      # Keep its cache separate so neither installer prunes the other build.
+      - name: Install the additional pinned Firefox
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/offline-firefox
+        run: |
+          npm ci --prefix offline/firefox --ignore-scripts --no-audit --no-fund
+          node offline/firefox/node_modules/playwright-core/cli.js install firefox
+          extra=$(node -p "require('./offline/firefox/node_modules/playwright-core').firefox.executablePath()")
+          test -x "$extra"
+          echo "KEYMAKER_EXTRA_FIREFOX=$extra" >> "$GITHUB_ENV"
       - name: Test the exact staged bytes and check them again afterwards
         run: |
+          test -x "$KEYMAKER_EXTRA_FIREFOX"
           node offline/release.mjs check offline/dist "$KEYMAKER_BUILD_ID"
           cmp copies/offline-primary/keymaker.html offline/dist/keymaker.html
           npm run test:offline-release

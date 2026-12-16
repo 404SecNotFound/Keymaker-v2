@@ -77,3 +77,4 @@ graphify-out/.graphify_python
 # Local offline prototype
 /offline/dist/
 /offline/evidence/
+/offline/firefox/node_modules/

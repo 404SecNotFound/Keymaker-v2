@@ -38,17 +38,33 @@ All three engines must pass the same checks. Running again replaces the
 synthetic files and reports under `offline/evidence/`. Fresh encryption
 produces new ciphertext. Run the Python check against those same files.
 
-To add a second Playwright-compatible Firefox installed locally, export
-`KEYMAKER_EXTRA_FIREFOX` with its absolute executable path before both the
-browser suite and the Python comparison. Both run all three default engines
-plus the additional one. A duplicate binary, duplicate version or incompatible
-executable fails the run. Use only an independently trusted installation.
+### Repeat with two Firefox versions
+
+The offline workflow adds another Firefox to **both** browser suites. The
+root lockfile still selects the usual three browsers. A separate test-only
+lockfile selects the additional binary. From the repository root, before the
+browser commands above, run the following in the same shell. This preparation
+requires connectivity or cached packages and browsers.
+
+```sh
+npm ci --prefix offline/firefox --ignore-scripts --no-audit --no-fund
+extra_cache="$PWD/offline/evidence/additional"
+PLAYWRIGHT_BROWSERS_PATH="$extra_cache" node offline/firefox/node_modules/playwright-core/cli.js install firefox
+extra=$(PLAYWRIGHT_BROWSERS_PATH="$extra_cache" node -p "require('./offline/firefox/node_modules/playwright-core').firefox.executablePath()")
+test -x "$extra" && export KEYMAKER_EXTRA_FIREFOX="$extra"
+```
+
+You can also set `KEYMAKER_EXTRA_FIREFOX` to an independently trusted
+Playwright-compatible Firefox executable. Keep this variable set for the
+Python comparison. The checks reject duplicates and require distinct
+browser versions. Without this variable a local run covers only the three
+default browsers. CI requires the extra executable.
 
 ## Standalone seed and privacy checks
 
 `npm run test:offline-ui` checks the existing unsigned HTML and manifest
-against `KEYMAKER_BUILD_ID` before and after the run. It uses the three
-pinned Playwright engines, without a web server or a hosted build. HTTP(S)
+against `KEYMAKER_BUILD_ID` before and after the run. It uses the configured
+browsers without a web server or a hosted build. HTTP(S)
 routes are blocked. Chromium and Firefox also use offline emulation.
 Each seed entry, SeedQR and session privacy test must pass on the first
 attempt in every engine. The camera and clipboard are simulated.
@@ -124,6 +140,70 @@ may require connectivity for trust material. Verify before moving the file
 to a disconnected device and recheck its independently retained digest there.
 The unsigned prototype fails this release command by design.
 
+## Offline archive rehearsal
+
+**Local tests only.** After building, run `npm run test:offline-release`.
+The tests use a disposable Ed25519 key in memory and simulated signer
+details. They pack two copies, compare them to an independent test writer,
+unpack into a new directory and verify all three recovered files. They also
+replace inputs during verification to check that the output comes from the
+verified bytes. No package or signature is retained by the tests.
+
+The [archive tool](archive.mjs) keeps the standalone build separate from
+the hosted site. Including it in the hosted manifest would also put a
+second app on the site. The proposed `keymaker-offline-vX.Y.Z.tar` has
+exactly three regular files under a directory of the same stem. In order,
+they are `keymaker.html`, `SHA256SUMS` and `SHA256SUMS.sigstore`. The
+uncompressed ustar representation has fixed permissions, zero timestamps
+and owners, and two final zero blocks. The same three inputs give identical
+bytes. A fresh signature changes the bundle and the archive digest.
+
+The [existing tar reader](../scripts/release-tarball.mjs) reads bounded
+bytes in memory. The tool checks the exact paths, order, headers, padding
+and end of file by comparing a fresh encoding. It rejects malformed
+archives, links, duplicate names, extra entries, alternate encodings and
+reused destinations. Only fixed local filenames are written. Test cases
+also supply the digest of each altered archive so the checks inside the
+archive must reject the changes themselves.
+
+### Future signed files
+
+The commands below require a real signed offline manifest. The CLI has
+no switch for the simulated verifier. Use a trusted checkout for the
+expected tag, a private working directory and trusted parent directories.
+Set `KEYMAKER_BUILD_ID` to the expected full commit and `EXPECTED_TAG`
+to the exact release tag. In a future signing job, use an existing output
+directory separate from the three signed files in `candidate`.
+
+```sh
+node offline/archive.mjs pack candidate "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG" packages
+```
+
+The command verifies the manifest signature, checks the archive with
+the repository reader and compares the saved bytes. Before publication
+the signing job would need to verify the round trip against its recorded
+digest and attest the exact archive. The CLI does not create or verify
+that attestation. Neither the hosted archive's attestation nor its
+post-quantum statement covers the offline package.
+
+For an independent check, obtain `TRUSTED_TAR_SHA256` from separately
+verified provenance for this exact offline artifact, tag and revision.
+Computing a checksum from the untrusted download alone cannot establish
+that value. Stop if trusted provenance is unavailable.
+
+```sh
+node offline/archive.mjs unpack "keymaker-offline-$EXPECTED_TAG.tar" "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG" "$TRUSTED_TAR_SHA256" recovered
+node offline/release.mjs verify recovered "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG"
+```
+
+The tool checks the expected archive digest, structure, HTML, manifest,
+tag, revision and signature before creating `recovered`. It reads back
+each output file and compares the bytes. On any error, including a partial
+write, discard the attempt. Only move the checked HTML to the destination
+machine after successful verification. Recheck the raw file there against
+its independently retained SHA-256 before opening it. Physical transfer,
+live Sigstore verification and attestation remain untested.
+
 ## What the file contains
 
 The same Home component, SelfTestGate, guided file flow, circuit, worker
@@ -161,28 +241,46 @@ same dummy passphrase and choose **Decrypt File**. Compare the new download
 against the original. The independent reader checks the same encrypted file
 and compares every plaintext byte.
 
+## Checking the layout before startup
+
+In a deliberately changed copy, Firefox 159.0 under Playwright on macOS ran
+the harmless local marker even though startup then refused the file.
+Firefox 142.0.1 cancelled that marker through
+[`beforescriptexecute`](https://developer.mozilla.org/en-US/docs/Web/API/Document/beforescriptexecute_event).
+The event is nonstandard and remains supplemental.
+
+The [first script](entry.ts) runs immediately after the policy and charset.
+During parsing, one fixed [`document.write`](https://developer.mozilla.org/en-US/docs/Web/API/Document/write)
+call opens a `noscript` element. With scripting enabled the parser treats
+the rest of this document as text. No file data goes into that call.
+The build rejects a closing delimiter and embeds the SHA-256 of the expected
+text in the CSP-hashed script. The page checks the structure and digest
+before creating any inputs or worker. It copies only the checked stylesheet
+as text and creates the fixed presentation elements with DOM APIs. It
+never interprets the captured string as HTML. With scripting disabled or
+the entry script blocked, the static fallback explains why startup stopped.
+
+[Controls](controls.mjs) first require the marker to run on a separate test
+page. Ordinary, deferred, async, body and immediately post-entry additions
+must stay in the captured text, without a live script element, marker
+effect, input or worker. The tests also change the title, suppress the
+parser write on the unmodified file, and change the executable. Each
+must prevent the workspace from starting.
+
 ## Release blockers and scope
 
-* **Firefox 142.0.1 under Playwright on macOS** previously executed a harmless
-  local script deliberately referenced in a changed copy of the HTML. The
-  original HTML has no such reference. The sole hashed script now runs
-  immediately after the policy and charset. It installs a synchronous
-  `beforescriptexecute` listener that cancels later scripts in this Firefox
-  build. After parsing, the app checks the script count and identity before
-  loading the workspace or starting its worker.
-* The marker must run in a separate positive control. In four altered copies
-  (ordinary, deferred and async scripts in the head, plus a body script), it
-  must never run. All four must refuse startup without any inputs or workers.
-  The tests observe Firefox cancellation and Chromium and WebKit CSP blocks.
-  A separate changed inline script must fail its hash check on all engines.
-* The Firefox event is nonstandard. The local-file CSP behavior in Firefox
-  remains unchanged. Repeat these controls on target browser versions before
-  considering distribution. The guard cannot protect against earlier code,
-  replacement of the guard itself or a substituted document.
+* The parser write is a deprecated, timing-sensitive API. Test it again in
+  target browsers. An ignored write blocks Keymaker startup but cannot
+  guarantee that the browser will keep other markup inert. Earlier code,
+  an early end to the text region, a changed policy or a replacement file
+  are outside the protection this check can establish. The digest covers
+  parsed text, which can normalize line endings. Always check the raw
+  file externally before opening it.
 * The checksum is local and unsigned. Compare with a separately trusted
-  value before opening. The page cannot authenticate itself. Testing on the
-  target CI runners passed [for PR #384](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49774417180).
-  Real signature verification and release review remain open.
+  value before opening. The page cannot authenticate itself. The earlier
+  [three-browser CI run](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49795771528)
+  predates this change. Real signature verification and release review
+  remain open.
 * Playwright WebKit offline emulation blocked file navigation and local file
   reads. WebKit used blocked HTTP(S) routes from before navigation instead.
   Chromium and Firefox also used offline emulation. These are desktop tests,
