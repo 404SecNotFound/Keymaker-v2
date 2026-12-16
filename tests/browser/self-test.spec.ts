@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import PUBLISHED from "../primitive-vectors.cjs";
 
 /**
  * Startup self-tests (roadmap 10.2, docs/design/STARTUP-SELF-TESTS.md).
@@ -13,10 +12,22 @@ import { join } from "node:path";
  * code has no switch that could turn the self-test off.
  */
 
-const PACK = JSON.parse(readFileSync(join(process.cwd(), "docs", "vectors", "primitives.json"), "utf8")) as {
-  vectors: Array<{ id: string; primitive: string; erratum?: unknown; typescript?: unknown }>;
-};
-const PUBLISHED = PACK.vectors.filter((v) => v.erratum === undefined && v.typescript !== false).map((v) => v.id);
+// Capture the real worker's report before the client reads it. In one
+// negative control keep the count and the pass flag but repeat a vector.
+async function observeWorker(page: Page, duplicate = false) {
+  await page.addInitScript((alter) => {
+    window.Worker = class extends Worker {
+      constructor(url: URL | string, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener("message", ({ data }) => {
+          if (data.op !== "ping") return;
+          if (alter) data.selfTest.ran[0] = data.selfTest.ran[1];
+          document.documentElement.dataset.testWorkerReport = JSON.stringify(data.selfTest);
+        });
+      }
+    };
+  }, duplicate);
+}
 
 /**
  * Wrap `crypto.subtle.encrypt` so AES-GCM returns one wrong bit. Runs as source
@@ -37,14 +48,53 @@ async function toolInputs(page: Page): Promise<number> {
   return page.locator("main input, main textarea, main [data-testid='guide-toggle']").count();
 }
 
-test("the page runs exactly the published primitive vectors, then opens the tool", async ({ page }) => {
+test("the page and worker run exactly the published primitive vectors", async ({ page }) => {
+  await observeWorker(page);
   await page.goto("/");
   await expect(page.getByTestId("self-test-gate")).toHaveAttribute("data-self-test", "passed");
   const ran = await page.evaluate(() => document.documentElement.dataset.selfTestRan ?? "");
   expect(ran.split(" ").sort(), "the page ran a different set of vectors from docs/vectors/primitives.json").toEqual(
     [...PUBLISHED].sort()
   );
+  await page.waitForFunction(() => document.documentElement.dataset.testWorkerReport);
+  const report = await page.evaluate(() => JSON.parse(document.documentElement.dataset.testWorkerReport!));
+  expect(report.ok).toBe(true);
+  expect(report.ran.sort()).toEqual([...PUBLISHED].sort());
+  expect(report.unavailable).toBeUndefined();
   await expect(page.getByTestId("self-test-refusal")).toHaveCount(0);
+});
+
+test("a worker pass that substitutes a duplicate for one published vector is refused", async ({ page }) => {
+  await observeWorker(page, true);
+  await page.goto("/");
+  const refusal = page.getByTestId("self-test-refusal");
+  await expect(refusal).toBeVisible();
+  await expect(refusal).toHaveAttribute("data-failed-realm", "worker");
+  await expect(refusal).toHaveAttribute("data-failed-check", "worker-self-test");
+  await expect(refusal).toContainText("unknown or repeated check");
+  expect(await toolInputs(page)).toBe(0);
+});
+
+test("a browser returning bytes for an altered AES-GCM tag fails startup", async ({ page }) => {
+  await page.addInitScript(() => {
+    const subtle = crypto.subtle;
+    const decrypt = subtle.decrypt.bind(subtle);
+    subtle.decrypt = async (algorithm, key, data) => {
+      try {
+        return await decrypt(algorithm, key, data);
+      } catch (e) {
+        if (typeof algorithm === "object" && algorithm.name === "AES-GCM") return new ArrayBuffer(0);
+        throw e;
+      }
+    };
+  });
+  await page.goto("/");
+  const refusal = page.getByTestId("self-test-refusal");
+  await expect(refusal).toBeVisible();
+  await expect(refusal).toHaveAttribute("data-failed-realm", "page");
+  await expect(refusal).toHaveAttribute("data-failed-check", "aes256gcm-nist-cavp");
+  await expect(refusal).toContainText("AES-256-GCM accepted altered tag");
+  expect(await toolInputs(page)).toBe(0);
 });
 
 test("until the page's run has passed, the tool is on the page but cannot be used", async ({ page }) => {

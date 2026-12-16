@@ -121,7 +121,7 @@ the algorithm a choice, and writes that choice into the file.
 | Tamper protection | ciphertext only | **entire header authenticated as AAD** |
 | Unicode passwords | no normalization | **NFC-normalized** before derivation |
 | Filenames | leaked in plaintext | optional **filename obscuring** |
-| Seed phrases | BIP-39 validity hint | **Seed Phrase mode** — word-by-word check, completion, checksum in words — plus **Standard SeedQR export** |
+| Seed phrases | BIP-39 validity hint | **Seed Phrase mode** — word-by-word check, completion, checksum in words — plus **SeedQR import and Standard SeedQR export** |
 | Entropy tooling | none | **dice entropy calculator** |
 | Reading old files | n/a | **decrypts IBTZ v0 and v1 transparently** |
 
@@ -247,6 +247,14 @@ the checksum, and a phrase that fails it is sealed only after you tick a box
 confirming that you checked every word against the original. The confirmation is
 for that exact phrase: any edit asks for it again.
 
+In **Encrypt → Seed phrase → Import SeedQR**, scan one code with the camera
+or choose an image. Standard accepts all five English BIP-39 lengths and
+checks the encoded checksum before offering to fill the grid. Choose Compact
+only for a known 12- or 24-word binary SeedQR. Compact has no checksum to
+verify and unrelated binary data can produce words. Compare every word with
+your original. The code itself is unencrypted. Keep it private and out of
+photo sync. [Formats and limits](docs/design/SEEDQR-IMPORT.md)
+
 On decryption, a recovered seed can be exported as a **Standard SeedQR** for direct
 import into Coldcard, SeedSigner, Sparrow, Specter, Krux, Keystone, or Jade.
 
@@ -346,7 +354,7 @@ Two things it states plainly, because a security tool should not oversell hiding
 - Files and text. Encrypted files use `.keym`; encrypted text is prefixed `keym2:` so
   blobs are self-identifying
 - Optional filename obscuring, replacing the name with `keymaker-<random>.keym`
-- QR export for encrypted text, and Standard SeedQR export for recovered seeds
+- QR export for encrypted text, SeedQR import and Standard SeedQR export for recovered seeds
 - **Encrypted audio carrier**: pack the sealed container into an audio file's sample
   LSBs and recover it (Audio tab). Input MP3/WAV/FLAC/Ogg, lossless WAV out;
   concealment layered on the same crypto, not a replacement for it

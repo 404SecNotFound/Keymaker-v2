@@ -24,6 +24,14 @@ python3 -B offline/compare.py
 ```
 
 `npm run test:offline` runs `offline/flow.mjs` and `offline/controls.mjs`.
+The flow includes [startup controls](startup.mjs) for the [Phase 10.2
+self-tests](../docs/design/STARTUP-SELF-TESTS.md). Each browser must wait
+for both sets of checks, refuse altered cryptographic results, and reject
+missing and incomplete reports. The controls change browser behavior only
+in test contexts. The backup and restoration runs start in fresh contexts.
+The reports record the actual vector IDs and timings for both the page and
+the workers.
+
 All three engines must pass the same checks. Running again replaces the
 synthetic files and reports under `offline/evidence/`. Fresh encryption
 produces new ciphertext. Run the Python check against those same files.

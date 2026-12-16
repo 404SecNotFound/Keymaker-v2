@@ -17,7 +17,8 @@ function app() {
 }
 export async function start() {
   const unavailable = () => refuse("The embedded crypto worker is unavailable. This prototype requires a working background worker.");
-  onWorkerUnavailable(unavailable);
+  // A failed self-test has its own named refusal, including on a later probe.
+  onWorkerUnavailable(() => { if (!selfTestFailed()) unavailable(); });
   try {
     // The client's ping runs the page and worker self-tests and checks
     // that the worker build matches this page before enabling inputs.

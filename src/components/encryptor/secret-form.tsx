@@ -13,7 +13,7 @@
  * All state comes from `EncryptorContext` — see `use-encryptor-state.ts` for
  * where it lives and `context.tsx` for how it gets here.
  */
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useId, useRef, type RefObject } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import {
   Camera,
@@ -47,6 +47,8 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SeedDeviceWarning } from "./seed-device-warning";
+import { SeedQrImport } from "./seed-qr-import";
 import { SeedGrid } from "@/components/seed-grid";
 import { InheritancePlan } from "@/components/inheritance-plan";
 import { SelfExtractExport } from "@/components/self-extract-export";
@@ -87,6 +89,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
   const state = useEncryptorContext();
   const journey = fileJourneyScreen(state);
   const nextRef = useRef<HTMLButtonElement>(null);
+  const seedWarningId = useId();
   const savedCopyForm = state.checkingSavedFile && state.guideScreen === "content" && !!state.file;
   const {
     inputType, seedMode, seedWords, seedChecksum, seedSeal, confirmSeedPhrase, seedOverflow, setSeedOverflow, bip39, file, setFile, qrScanBusy,
@@ -321,18 +324,24 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             }, guided)}
           />
         ) : mode === 'encrypt' && seedMode ? (
-          <SeedGrid
-            words={seedWords}
-            onChange={handleSeedWordsChange}
-            revealed={showTextSecret}
-            onRevealedChange={setShowTextSecret}
-            bip39={bip39}
-            checksum={seedChecksum}
-            seal={seedSeal}
-            onConfirmChange={confirmSeedPhrase}
-            overflow={seedOverflow}
-            onOverflow={setSeedOverflow}
-          />
+          <div className="space-y-3">
+            <SeedDeviceWarning id={seedWarningId} />
+            <SeedQrImport warningId={seedWarningId} />
+            <SeedGrid
+              warningId={seedWarningId}
+              words={seedWords}
+              onChange={handleSeedWordsChange}
+              revealed={showTextSecret}
+              onRevealedChange={setShowTextSecret}
+              bip39={bip39}
+              checksum={seedChecksum}
+              compactSeed={state.compactSeed}
+              seal={seedSeal}
+              onConfirmChange={confirmSeedPhrase}
+              overflow={seedOverflow}
+              onOverflow={setSeedOverflow}
+            />
+          </div>
         ) : (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">

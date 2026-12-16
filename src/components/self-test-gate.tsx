@@ -26,9 +26,9 @@ import {
 const ISSUES = "https://github.com/404SecNotFound/Keymaker-v2/issues";
 
 export function SelfTestGate({ children }: { children: ReactNode }) {
-  // "checking" on the server and on the first client render alike, so the
-  // prerendered page and the hydrated one agree.
-  const [state, setState] = useState<SelfTestState>({ status: "checking" });
+  // Hosted rendering starts at "checking". Offline startup has already
+  // settled before mounting. Never mount the tool even briefly on refusal.
+  const [state, setState] = useState<SelfTestState>(selfTestState);
 
   useEffect(() => {
     const off = onSelfTestState(setState);
@@ -75,9 +75,9 @@ export function SelfTestGate({ children }: { children: ReactNode }) {
           Keymaker will not run in this browser
         </h1>
         <p>
-          Before it accepts anything, Keymaker checks this browser&rsquo;s encryption against published test values.
-          One of those checks gave a different answer. A backup made here might not open anywhere else, so Keymaker
-          will not encrypt or decrypt in this browser.
+          Keymaker checks this browser&rsquo;s encryption against published test values. It couldn&rsquo;t confirm
+          that every required check passed. A backup made here might not open elsewhere, so Keymaker has stopped
+          encryption and decryption for this session.
         </p>
         <div>
           <p className="font-medium">
@@ -94,8 +94,7 @@ export function SelfTestGate({ children }: { children: ReactNode }) {
           </ul>
         </div>
         <p>
-          Nothing was encrypted or decrypted with the failed function. Backups you already have are not affected by
-          this result.
+          This check used public test data. It didn&rsquo;t change your existing backups.
         </p>
         <p>
           Try another browser or device, or update this one. If it happens again, please{" "}

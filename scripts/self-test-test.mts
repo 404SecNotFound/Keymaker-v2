@@ -127,13 +127,41 @@ for (const [key, primitive] of CORRUPTIONS) {
   check(!r.ok && r.failures.some((f) => /refused to decrypt/.test(f.reason)), "an opener that refuses the published ciphertext fails");
 }
 
+// A broken opener can still read every authentic vector. Model it accepting
+// just one kind of edit while rejecting the other two as usual.
+for (const [key, primitive] of [["aesGcmOpen", "aes-256-gcm"], ["chachaOpen", "chacha20-poly1305"]] as const) {
+  for (const edit of ["tag", "ciphertext", "associated data", "unexpected error"]) {
+    const broken: SelfTestPrimitives = {
+      ...APP_PRIMITIVES,
+      [key]: async (k: Uint8Array, nonce: Uint8Array, aad: Uint8Array, sealed: Uint8Array) => {
+        if (edit === "unexpected error") {
+          try { return await APP_PRIMITIVES[key](k, nonce, aad, sealed); }
+          catch { throw new TypeError("test fault"); }
+        }
+        const vector = selfTestVectors().find(v => v.primitive === primitive && v.nonce === Buffer.from(nonce).toString("hex"))!;
+        const hex = Buffer.from(sealed).toString("hex");
+        const altered = edit === "tag" ? hex.slice(-32) !== vector.tag :
+          edit === "ciphertext" ? hex.slice(0, -32) !== vector.ciphertext : Buffer.from(aad).toString("hex") !== vector.aad;
+        if (altered) return new Uint8Array();
+        return APP_PRIMITIVES[key](k, nonce, aad, sealed);
+      },
+    };
+    const r = await runSelfTests(broken);
+    check(!r.ok && same(failedChecks(r), idsOf(primitive)) && r.failures.every(f => f.reason.includes(edit)),
+      `${key} fails by vector for ${edit}`, failedChecks(r).join(","));
+  }
+}
+
 console.log("A component that cannot be loaded is not a verdict:");
 {
   const missing = {
     ...APP_PRIMITIVES,
     chachaSeal: async () => { throw dependencyUnavailable("the ChaCha20-Poly1305 cipher", new Error("chunk")); },
   } as SelfTestPrimitives;
-  const r = await runSelfTests(missing);
+  const bundled = await runSelfTests(missing);
+  check(!bundled.ok && same(failedChecks(bundled), idsOf("chacha20-poly1305")),
+    "an unavailable bundled cipher fails all its checks");
+  const r = await runSelfTests(missing, onDisk, "hosted-page");
   check(r.ok && JSON.stringify(r.unavailable) === JSON.stringify(["chacha20-poly1305"]),
     "an unloadable ChaCha20 leaves the run passing, with chacha20-poly1305 listed as unavailable", JSON.stringify(r));
 }
@@ -161,6 +189,13 @@ console.log("A run that checks nothing does not pass:");
   const superseded = { ...onDisk, vectors: onDisk.vectors.map((v: object) => ({ ...v, erratum: "x" })) };
   const r = await runSelfTests(APP_PRIMITIVES, superseded);
   check(!r.ok && r.ran.length === 0, "vectors under an erratum are skipped, and skipping all of them fails");
+}
+
+for (const id of [undefined, "", onDisk.vectors[1].id]) {
+  const vectors = [...onDisk.vectors];
+  vectors[0] = { ...vectors[0], id };
+  const r = await runSelfTests(APP_PRIMITIVES, { ...onDisk, vectors });
+  check(!r.ok && failedChecks(r).includes("vector-pack"), "an absent, empty or duplicate vector id cannot pass");
 }
 
 console.log("The session's verdict:");

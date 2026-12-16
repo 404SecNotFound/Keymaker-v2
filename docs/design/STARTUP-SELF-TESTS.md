@@ -2,7 +2,8 @@
 
 Design note for roadmap 10.2. It answers the roadmap's open questions and
 records what was built and measured. No container, KDF or cipher changes. The
-self-test only reads `docs/vectors/primitives.json` and runs it.
+self-test uses the published inputs in `docs/vectors/primitives.json` and
+locally altered copies of the authenticated encryption examples.
 
 ## The problem
 
@@ -29,8 +30,14 @@ because it sets Argon2id's secret and associated data, which `hash-wasm` does
 not take and the format never uses. A vector with an `erratum` field is skipped,
 as the pack's README tells every reader to do.
 
-Every AEAD vector is sealed and then opened, so an engine that writes correctly
-but reads wrongly also fails.
+Each authenticated encryption example must seal to the expected bytes and
+open to the expected plaintext. The test then changes one bit at a time in
+the tag, associated data and ciphertext. Each edit must be rejected. For
+future empty messages it skips the ciphertext edit, and for empty associated
+data it adds a byte. Even an empty successful result fails the check.
+WebCrypto must report `OperationError` and the pinned noble cipher must report
+`invalid tag`. Recheck that error contract on cipher upgrades. A different
+exception fails startup.
 
 All Argon2id vectors are already tiny (8 to 50 KiB, 1 to 4 passes), so no
 "cheap" subset had to be chosen. The whole applicable pack runs.
@@ -42,10 +49,18 @@ self-test picks up any vector appended to the pack with no edit to its code.
 
 ## Fail closed
 
-A self-test that ran nothing is not a pass. Each of the four primitives must
-have passed at least one vector. An empty pack, a file of another family, a
+Each of the four primitives requires coverage. The only deferral is a
+missing hosted chunk, described below. An empty pack, a file of another family, a
 pack missing a primitive, or a vector of a primitive the self-test does not
-know all fail by name.
+know all fail by name. Missing, empty and repeated vector IDs also fail.
+
+A matching worker build must report a boolean pass, a valid duration, the
+complete set of applicable IDs exactly once and no failures or unavailable
+components. An absent or malformed report closes the session with
+`worker-self-test`. An explicit self-test error on the probe also closes the
+session. The page checks each new worker, including replacements after Stop
+or a change of mode. This checks consistency. A substituted program could
+fabricate a report, so independent build verification is still needed.
 
 ## Where it runs
 
@@ -53,7 +68,7 @@ know all fail by name.
 inlines its own copy of `hash-wasm` and `@noble/ciphers` and has its own WASM
 instance, so a pass in one says nothing about the other.
 
-- **The page.** `SelfTestGate` (`src/components/self-test-gate.tsx`) keeps the
+- **The hosted page.** `SelfTestGate` (`src/components/self-test-gate.tsx`) keeps the
   tool `inert` until the page's run has passed, so nothing in it can be
   clicked, focused or typed into. `ready()` in `crypto-client.ts` also waits
   for that run before it probes a worker or falls back to the page's own code,
@@ -73,17 +88,23 @@ instance, so a pass in one says nothing about the other.
   probe answer with no report counts as a failure. The worker also refuses
   every other request while its report is a failure.
 
-The page does not wait for the worker before opening the tool. The probe can
+The hosted page does not wait for the worker before opening the tool. The probe can
 take up to `WORST_CASE_PROBE_MS` (20 s) when the worker never answers, and
 holding the whole page for that would be worse than the problem.
 
+The offline file requires its embedded worker. While either run is pending
+the file shows its startup status. It mounts the workspace only after both
+pass. A failed run renders the named refusal directly, without mounting input
+controls. A replacement worker's failure also retains the named refusal.
+
 ### A component that cannot be loaded
 
-ChaCha20 and Argon2id are loaded lazily in the page. If a chunk cannot be
-fetched at startup (offline before the precache landed, or a deploy mid-visit),
-its vectors cannot run. That is not a wrong answer, and the app is not closed
-for it: an AES-only backup still opens without the ChaCha20 chunk. The report
-lists the primitive under `unavailable`.
+Only the hosted page may defer ChaCha20 or Argon2id when a lazy chunk
+cannot be loaded. Both the worker and the standalone file already include
+these libraries and fail if either is unavailable. On the hosted page,
+a chunk may be missing during a deployment or before the precache finishes.
+The report lists the deferred primitive under `unavailable`. An AES-only
+backup can still open without the ChaCha20 chunk.
 
 The chunk may load later, and it must not then be used unchecked. So
 `loadNoble()` and `loadHashWasm()` pass every loaded module through a check the
@@ -96,18 +117,20 @@ error, the rejection is kept, and the app closes with the check named.
 
 `src/lib/self-test.ts` imports `docs/vectors/primitives.json` directly. The
 bundler embeds that file at build time, in the page and in the worker. There
-is no second copy to drift. Three tests hold this.
+is no second copy to drift. The following tests check this.
 
 - `scripts/self-test-test.mts` compares what the bundled module runs with the
   file read from disk.
 - `scripts/worker-protocol-test.mjs` checks the worker bundle ran exactly the
   published applicable ids.
-- `tests/browser/self-test.spec.ts` reads the ids the built page ran from
-  `data-self-test-ran` on the root element and compares them with the file.
+- `tests/browser/self-test.spec.ts` and `offline/flow.mjs` read the IDs from
+  the page and worker and compare them with the pack on disk. The offline
+  evidence includes the page and worker timings for each normal run.
 
 ## Time cost
 
-Measured on the production build in Chromium, page run only, three runs each.
+Historical measurements before the altered-input checks, on the production
+build in Chromium, page run only, three runs each.
 The time includes loading the ChaCha20 and Argon2id chunks, and it overlaps
 the tool's own first render, which runs at the same time. CPU throttling is
 Chromium's DevTools emulation on a cloud container.
@@ -124,8 +147,9 @@ In node the same run, with nothing else on the thread, takes about 20 ms.
 mobile preset uses 4x. No real low-end phone was measured, and the time the
 same page took to become usable before this change was not measured.
 
-The worker's run was not timed separately. It runs the same code off the main
-thread and delays only the first probe answer.
+These historical measurements exclude the worker. For a current offline run,
+see `offline/evidence/<browser>/results.json`. The page and worker each
+measure their own checks, excluding navigation and rendering.
 
 ## What the person sees on failure
 
@@ -133,14 +157,13 @@ A refusal that looks like a broken site is its own kind of misleading error, so
 the refusal replaces the tool and says four things.
 
 1. **What was checked.** Keymaker checks this browser's encryption against
-   published test values before it accepts anything.
+   published test values.
 2. **Which check failed.** Each failed vector by id, the realm (page or
    background worker) and what disagreed, for example
    `aes256gcm-nist-cavp (page): AES-256-GCM encrypted to different bytes`.
 3. **What it means.** A backup made here might not open anywhere else, so
-   Keymaker will not encrypt or decrypt in this browser. Nothing was encrypted
-   or decrypted with the failed function, and backups the person already has
-   are not affected by this result.
+   Keymaker stops encryption and decryption for the session. The checks use
+   public data and leave existing backups unchanged.
 4. **What to do.** Try another browser or device, or update this one, and
    report the failed check if it happens again.
 
@@ -148,7 +171,7 @@ The same names are written to the console. Every operation that still reaches
 `crypto-client.ts` after a failure is refused with the typed error
 `self-test-failed`, which names the check.
 
-While the page's run is in progress the tool is shown but `inert`, and marked
+While the hosted page runs its checks the tool is `inert` and marked
 `aria-busy`.
 
 ## Controls
@@ -158,10 +181,16 @@ Each check is shown to fail when its target is removed.
 | Control | Fails |
 |---|---|
 | Each primitive (HKDF, HMAC, AES-GCM seal and open, ChaCha20 seal and open, Argon2id) returns one wrong bit | `test:self-test`, naming only that primitive's vectors |
+| A cipher accepts a changed tag, ciphertext or associated data, or throws an unrelated error | `test:self-test`, both ciphers |
+| A matching worker sends a malformed or incomplete report | `test:worker-build`, including a later operation after refusal |
+| A worker repeats an ID in place of another | `self-test.spec.ts` and `test:offline` |
+| An offline check is held in the page or worker | `offline/startup.mjs` checks for a premature mount or job |
+| Offline AES-GCM returns wrong bytes or accepts a changed tag | `offline/startup.mjs` checks the named refusal in both places |
+| A replacement worker omits every vector | `offline/flow.mjs` checks refusal before a decrypt job or download |
 | The coverage rule removed | `test:self-test` (empty pack, other family, missing Argon2id, all superseded) |
 | The load-time check not registered, or either loader skipping it | `test:self-test` |
 | Any one comparison removed (seal, open, `prk`, Argon2id) | `test:self-test` |
-| "Could not be loaded" treated as a failure | `test:self-test` |
+| A hosted chunk cannot be deferred, or a bundled cipher is deferred | `test:self-test` |
 | The worker's refusal of work removed, or the report left out of the ping | `test:worker-protocol` |
 | AES-GCM corrupted in the page realm | `self-test.spec.ts`, refusal names `aes256gcm-nist-cavp (page)` |
 | AES-GCM corrupted in the worker realm | `self-test.spec.ts`, refusal names `aes256gcm-nist-cavp (background worker)` |
@@ -171,7 +200,8 @@ Each check is shown to fail when its target is removed.
 | `ready()` not waiting for the page's run | `test:worker-build`, AES-GCM corrupted in the page |
 
 The browser controls corrupt the primitive from outside the build, with an init
-script in the page and a prefix on the served worker script. The shipping code
+script in the page and a prefix on the served worker or in-memory worker
+Blob. The offline file and its script policy stay unchanged. The shipping code
 has no switch that turns the self-test off.
 
 ## Why there is no Python reference for this

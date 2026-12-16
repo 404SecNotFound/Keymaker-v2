@@ -94,6 +94,14 @@ test.describe("axe", () => {
       },
     ],
     [
+      "SeedQR import with the Compact warning",
+      async (page) => {
+        await visible(page.getByRole("button", { name: "Seed phrase", exact: true })).click();
+        await page.getByRole("button", { name: "Import SeedQR" }).click();
+        await page.getByRole("radio", { name: "Compact" }).check();
+      },
+    ],
+    [
       "decrypt",
       async (page) => {
         await visible(page.getByRole("tab", { name: "Decrypt" })).click();

@@ -20,6 +20,7 @@
  * The control bites: with the erase removed, the key file below stays non-zero.
  */
 import esbuild from "esbuild";
+import ids from "../tests/primitive-vectors.cjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { mkdtempSync } from "node:fs";
@@ -89,7 +90,7 @@ class FakeWorker {
     }
     queueMicrotask(() => {
       let res;
-      if (req.op === "ping") res = { id: req.id, op: "ping", ok: true, selfTest: { ok: true, ran: [], ms: 0 } };
+      if (req.op === "ping") res = { id: req.id, op: "ping", ok: true, selfTest: { ok: true, ran: ids, ms: 0 } };
       else if (req.op === "encrypt") {
         res = {
           id: req.id, op: "encrypt", ok: true,

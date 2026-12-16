@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * BIP-0039 English wordlist + validation + Standard SeedQR encoding.
+ * BIP-0039 English wordlist + validation + SeedQR import and export.
  *
  * Validation enforces all four BIP-0039 invariants:
  *   1. word count ∈ {12, 15, 18, 21, 24}
@@ -83,64 +83,36 @@ export async function validateBip39(input: string): Promise<Bip39ValidationResul
     return { valid: false, reason: "wrong-word-count", seedShaped: false };
   }
 
-  const indices: number[] = [];
-  let unknownCount = 0;
-  for (const w of words) {
-    const idx = WORD_INDEX.get(w);
-    if (idx === undefined) {
-      unknownCount++;
-      continue;
-    }
-    indices.push(idx);
-  }
-  if (unknownCount > 0) {
-    return { valid: false, reason: "unknown-word", seedShaped: unknownCount <= 1 };
-  }
-
-  // Pack the 11-bit-per-word indices into a contiguous bit array.
-  // Total bit count = 11 * wordCount = entropyBits + checksumBits, where
-  // entropyBits = (wordCount * 32) / 3 and checksumBits = entropyBits / 32.
-  const totalBits = words.length * 11;
-  const checksumBits = totalBits / 33; // 4, 5, 6, 7, or 8
-  const entropyBits = totalBits - checksumBits;
-  const entropyBytes = entropyBits / 8;
-
-  // Build a Uint8Array of (entropy || checksum) packed MSB-first.
-  const packed = new Uint8Array(Math.ceil(totalBits / 8));
-  let bitPos = 0;
-  for (const idx of indices) {
-    for (let b = 10; b >= 0; b--) {
-      if ((idx >> b) & 1) {
-        packed[bitPos >> 3]! |= 0x80 >> (bitPos & 7);
+  // Write each index straight into the owned buffer. Keep no second
+  // list of indices or copy of the entropy for the digest.
+  const checksumBits = words.length / 3;
+  const entropyBytes = checksumBits * 4;
+  const packed = new Uint8Array(entropyBytes + 1);
+  let digest: Uint8Array | undefined;
+  try {
+    let unknown = 0;
+    let bit = 0;
+    for (const word of words) {
+      const index = WORD_INDEX.get(word);
+      if (index === undefined) {
+        unknown++;
+        continue;
       }
-      bitPos++;
+      for (let b = 10; b >= 0; b--, bit++) {
+        if ((index >> b) & 1) packed[bit >> 3]! |= 0x80 >> (bit & 7);
+      }
     }
+    if (unknown) return { valid: false, reason: "unknown-word", seedShaped: unknown === 1 };
+
+    digest = new Uint8Array(await crypto.subtle.digest("SHA-256", packed.subarray(0, entropyBytes)));
+    if ((packed[entropyBytes]! ^ digest[0]!) >> (8 - checksumBits)) {
+      return { valid: false, reason: "checksum-mismatch", seedShaped: true };
+    }
+    return { valid: true, words, entropyBits: entropyBytes * 8 };
+  } finally {
+    packed.fill(0);
+    digest?.fill(0);
   }
-
-  // Split: first entropyBytes are the entropy; remaining bits are checksum.
-  const entropy = packed.slice(0, entropyBytes);
-  // The packed checksum bits live in the high bits of the byte right after
-  // entropy (and possibly spill into the next, but for valid BIP-39 sizes
-  // the checksum always fits in the first <=8 bits past entropyBytes).
-  const checksumByte = packed[entropyBytes] ?? 0;
-  const givenChecksum = checksumByte >> (8 - checksumBits);
-
-  // Compute SHA-256(entropy) and compare its leading checksumBits.
-  const digest = new Uint8Array(
-    await crypto.subtle.digest(
-      "SHA-256",
-      // Force a fresh ArrayBuffer copy — some TS DOM lib targets are picky
-      // about SharedArrayBuffer-vs-ArrayBuffer here.
-      entropy.slice().buffer as ArrayBuffer
-    )
-  );
-  const expectedChecksum = digest[0]! >> (8 - checksumBits);
-
-  if (givenChecksum !== expectedChecksum) {
-    return { valid: false, reason: "checksum-mismatch", seedShaped: true };
-  }
-
-  return { valid: true, words, entropyBits };
 }
 
 /**
@@ -281,4 +253,65 @@ export function toStandardSeedQR(words: readonly string[]): string {
     out += idx.toString(10).padStart(4, "0");
   }
   return out;
+}
+
+export type SeedQrFormat = "standard" | "compact";
+export type SeedQrResult = { words: string[] } | { error: string };
+
+/**
+ * The scanner owns and clears bytes after this returns. No normalization:
+ * leading zeroes are significant, and a malformed Standard code must never
+ * fall through to raw entropy. Only the explicit Compact route calls this
+ * with a single byte-mode segment.
+ */
+export async function readSeedQR(bytes: Uint8Array<ArrayBuffer>, format: SeedQrFormat): Promise<SeedQrResult> {
+  const words: string[] = [];
+  if (format === "standard") {
+    if (!VALID_WORD_COUNTS.has(bytes.length / 4) || bytes.some(b => b < 48 || b > 57)) {
+      return { error: "Choose one Standard SeedQR with 48, 60, 72, 84 or 96 digits." };
+    }
+    for (let i = 0; i < bytes.length; i += 4) {
+      let index = 0;
+      for (let j = 0; j < 4; j++) index = index * 10 + bytes[i + j]! - 48;
+      const word = BIP39_WORDLIST[index];
+      if (!word) return { error: "A word number is outside the English BIP-39 list. Check the code." };
+      words.push(word);
+    }
+  } else {
+    if (bytes.length !== 16 && bytes.length !== 32) {
+      return { error: "Choose a 12- or 24-word Compact SeedQR." };
+    }
+    // Every bit pattern of this length maps to words. Reject ambiguous
+    // printable text, even if a QR writer used byte mode for it.
+    let text = "";
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      // Arbitrary binary data need not be UTF-8.
+    }
+    if (text && !/[\x00-\x08\x0e-\x1f]/.test(text)) {
+      return { error: "This code looks like text. Use Standard or enter the words manually." };
+    }
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    try {
+      // Compact omits the checksum. Append its high bits from SHA-256
+      // while reading the 11-bit indices, never by transcoding QR text.
+      const count = (bytes.length * 3) / 4;
+      let bit = 0;
+      for (let i = 0; i < count; i++) {
+        let index = 0;
+        for (let b = 0; b < 11; b++, bit++) {
+          const value = bytes[bit >> 3] ?? digest[0]!;
+          index = (index << 1) | ((value >> (7 - (bit & 7))) & 1);
+        }
+        words.push(BIP39_WORDLIST[index]!);
+      }
+    } finally {
+      digest.fill(0);
+    }
+  }
+  const result = await validateBip39(words.join(" "));
+  return result.valid
+    ? { words: result.words }
+    : { error: "The SeedQR checksum does not match. Check the original and scan again." };
 }

@@ -28,20 +28,12 @@ import { cameraProgress, describeCameraProgress } from "@/lib/camera-progress";
  *  use; a few reads a second is responsive and leaves the page usable. */
 const FRAME_INTERVAL_MS = 250;
 
-export function CameraScanDialog({
-  open,
-  onOpenChange,
-  onDone,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  /** Everything read, once there is enough or the person stops early. */
-  onDone: (codes: string[]) => void;
-}) {
+/** Share camera lifetime and frame pacing, never the two readers' results. */
+export function useQrCamera(
+  open: boolean,
+  onFrame: (video: HTMLVideoElement, signal: AbortSignal) => Promise<void>
+) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const codesRef = useRef<string[]>([]);
-  const [codes, setCodes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
 
@@ -50,17 +42,11 @@ export function CameraScanDialog({
     let stream: MediaStream | null = null;
     let timer: number | undefined;
     let busy = false;
-    let cancelled = false;
-    codesRef.current = [];
-    setCodes([]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    let video: HTMLVideoElement | null = null;
     setError(null);
     setStarting(true);
-
-    const finish = (all: string[]) => {
-      cancelled = true;
-      onDone(all);
-      onOpenChange(false);
-    };
 
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -74,6 +60,7 @@ export function CameraScanDialog({
           audio: false,
         });
       } catch (e) {
+        if (signal.aborted) return;
         const name = (e as { name?: string }).name;
         setError(
           name === "NotAllowedError"
@@ -83,28 +70,34 @@ export function CameraScanDialog({
         setStarting(false);
         return;
       }
-      if (cancelled) {
+      if (signal.aborted) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
-      const video = videoRef.current;
-      if (!video) return;
+      video = videoRef.current;
+      if (!video) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
       video.srcObject = stream;
-      await video.play().catch(() => undefined);
+      try {
+        await video.play();
+      } catch {
+        stream.getTracks().forEach(t => t.stop());
+        if (!signal.aborted) {
+          setStarting(false);
+          setError("The camera preview could not start. Try choosing an image.");
+        }
+        return;
+      }
+      if (signal.aborted) return;
       setStarting(false);
-      canvasRef.current ??= document.createElement("canvas");
 
       timer = window.setInterval(async () => {
-        if (busy || cancelled) return;
+        if (!video || busy || signal.aborted) return;
         busy = true;
         try {
-          const read = await decodeAllQrInFrame(video, canvasRef.current as HTMLCanvasElement);
-          const fresh = read.filter((c) => !codesRef.current.includes(c));
-          if (fresh.length > 0 && !cancelled) {
-            codesRef.current = [...codesRef.current, ...fresh];
-            setCodes(codesRef.current);
-            if (cameraProgress(codesRef.current).complete) finish(codesRef.current);
-          }
+          await onFrame(video, signal);
         } catch {
           // A frame that fails to read is the next frame's problem.
         } finally {
@@ -114,11 +107,47 @@ export function CameraScanDialog({
     })();
 
     return () => {
-      cancelled = true;
+      controller.abort();
       if (timer !== undefined) window.clearInterval(timer);
       stream?.getTracks().forEach((t) => t.stop());
-      const video = videoRef.current;
       if (video) video.srcObject = null;
+    };
+    // An open camera stays bound to the reader that started it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  return { videoRef, error, starting };
+}
+
+export function CameraScanDialog({
+  open,
+  onOpenChange,
+  onDone,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Everything read, once there is enough or the person stops early. */
+  onDone: (codes: string[]) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const codesRef = useRef<string[]>([]);
+  const [codes, setCodes] = useState<string[]>([]);
+  const { videoRef, error, starting } = useQrCamera(open, async (video, signal) => {
+    canvasRef.current ??= document.createElement("canvas");
+    const read = await decodeAllQrInFrame(video, canvasRef.current);
+    if (signal.aborted) return;
+    const fresh = read.filter(c => !codesRef.current.includes(c));
+    if (!fresh.length) return;
+    codesRef.current = [...codesRef.current, ...fresh];
+    setCodes(codesRef.current);
+    if (cameraProgress(codesRef.current).complete) {
+      onDone(codesRef.current);
+      onOpenChange(false);
+    }
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    return () => {
       // What was read is key material, and the scratch canvas still holds the
       // last frame of a strip. Both used to live on until the next open reset
       // them; a dialog closed early, or closed by the wipe, left them in place.
@@ -131,9 +160,6 @@ export function CameraScanDialog({
         canvas.height = 0;
       }
     };
-    // onDone and onOpenChange are the parent's; the camera must not restart
-    // because a parent re-rendered with a new closure.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const progress = cameraProgress(codes);

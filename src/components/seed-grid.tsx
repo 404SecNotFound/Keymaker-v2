@@ -749,6 +749,7 @@ const listOf = (items: readonly string[]) =>
     : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 
 export interface SeedGridProps {
+  warningId: string;
   /** One entry per cell. The length is the phrase length, always one of SEED_WORD_COUNTS. */
   words: string[];
   onChange: (words: string[]) => void;
@@ -759,6 +760,7 @@ export interface SeedGridProps {
   bip39: Bip39Module | null;
   /** The checksum verdict, with the phrase it was computed for. Computed by the parent, which owns the button it gates. */
   checksum: SeedChecksum;
+  compactSeed: boolean;
   /** The parent's reading of the gate; "unconfirmed" and "confirmed" show the confirmation. */
   seal: SeedSealState;
   /** Ticked or unticked: confirm, for the phrase as it stands, that a mismatched checksum is right as written. */
@@ -768,12 +770,14 @@ export interface SeedGridProps {
 }
 
 export function SeedGrid({
+  warningId,
   words,
   onChange,
   revealed,
   onRevealedChange,
   bip39,
   checksum,
+  compactSeed,
   seal,
   onConfirmChange,
   overflow,
@@ -906,6 +910,9 @@ export function SeedGrid({
     }
     if (entered < count) return { text: `${entered} of ${count} words entered.`, tone: "muted" };
     if (!checksum || checksum.phrase !== phrase) return { text: "Checking the checksum…", tone: "muted" };
+    if (checksum.valid && compactSeed) {
+      return { text: `Checksum generated from Compact SeedQR. Compare all ${count} words with your original.`, tone: "muted" };
+    }
     return checksum.valid
       ? { text: `Checksum matches — a valid ${count}-word phrase.`, tone: "success" }
       : {
@@ -1139,7 +1146,7 @@ export function SeedGrid({
       <div
         role="group"
         aria-labelledby={labelId}
-        aria-describedby={statusId}
+        aria-describedby={`${warningId} ${statusId}`}
         data-testid="seed-grid"
         className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:grid-cols-4"
       >

@@ -1768,59 +1768,45 @@ Open questions, none of them settled:
 
 ### 10.2 Startup self-tests with the published vectors
 
-**Why.** The primitives are checked against published vectors in CI
-(`docs/vectors/primitives.json`) and the corpus is checked on every build, but
-nothing checks them in the user's own browser. A browser that mis-executes the
-WASM, a build whose bundler mangled a constant, or an old engine would
-otherwise encrypt with the wrong function and say nothing until the backup does
-not open. This is the failure the whole project exists to prevent, so a small
-check that runs before any input is wired and refuses to operate on failure
-fits the trust moat. It ranks second because it protects every user, hosted or
-offline, and the vectors already exist.
+**Implemented in the page and worker.** See the
+[design and controls](design/STARTUP-SELF-TESTS.md). Both use the applicable
+checks in [the published pack](vectors/primitives.json). They compare known
+answers and require AES-GCM and ChaCha20-Poly1305 to reject changes to the
+ciphertext, tag and associated data. A worker must report every expected ID
+exactly once before receiving work. An invalid report or failed check closes
+the session and names the failure.
 
-Open questions: which vectors are cheap enough to run at start (Argon2id at
-tiny parameters, AES-GCM, ChaCha20-Poly1305, HKDF, BIP-39 checksum) and what
-the time cost is on a low-end phone; whether it runs in the worker, the page or
-both; what the page shows on failure, since a refusal that looks like a broken
-site is its own kind of misleading error; and how a vector in the page is kept
-identical to the one in `docs/vectors` so the two cannot drift. The control
-needs a negative test that corrupts a primitive and sees the app refuse.
+The [offline prototype](../offline/README.md) waits for both runs before
+mounting the workspace. Its tests hold startup in each place, inject faults,
+and verify recovery separately using the exact saved file. Physical phone
+timing remains unmeasured. Adding BIP-39 or PBKDF2 vectors would require a
+separate change to the published pack.
 
 ### 10.3 Scanning a SeedQR to enter a seed phrase
 
-**Why.** The app exports a Standard SeedQR (`toStandardSeedQR` in
-`src/lib/bip39.ts`) and scans container, paper-part and share QR codes, but it
-cannot read a seed back from a SeedQR, so the SeedSigner-style round trip is one
-way. Entering twelve or twenty-four words by hand is where mistakes happen.
-Ranked third because it removes the most error-prone step for people who
-already use SeedQR.
+**Implemented.** [Formats, limits and tests](design/SEEDQR-IMPORT.md).
+Choose **Encrypt → Seed phrase → Import SeedQR** to scan one symbol with
+the camera or choose an image. Standard checks the English word indices
+and BIP-39 checksum for 12, 15, 18, 21 or 24 words. Compact is an explicit
+choice for 16 or 32 binary bytes. It has no identifying header or checksum.
+The app asks for confirmation before filling the blurred grid.
 
-Open questions: Standard SeedQR is a digit string and fits the existing text
-route, while Compact SeedQR is raw entropy bytes in a binary QR, and whether
-`jsqr` returns those bytes intact has to be tested against real codes. Where
-the decoded words land, and that a scanned seed is held and erased like a typed
-one, need the same ownership rules as 9.4. Which wordlist and word counts to
-accept, and how to refuse a code that is neither, are open. `qr-decode.ts` only
-turns an image into a string; the new branch belongs in the text routing
-(`handleTextSecretChange`), and must not change how a `keym2:`, `KMPART2:` or
-`KMSHARE2:` string is routed.
+Test coverage includes synthetic images, simulated camera frames, refusal,
+wipe, lock and a round trip from an exported PNG to a saved backup, separate
+verification and a clean restore. Real phone cameras and printed codes on
+physical devices remain untested.
 
 ### 10.4 A notice for an internet-connected device
 
-**Why.** The standing disclaimer says the app cannot protect a compromised
-device, and the sealed status reports whether the browser is online, but nothing
-tells someone about to enter a seed phrase on a connected machine that an
-offline copy exists and why it is better. A short notice with the offline
-control's link would say so at the moment it matters. Ranked fourth because it
-is small and consistent with the control now in the header, but it only helps
-people who read it.
+**Partly implemented.** The seed grid and SeedQR import dialog show a red
+warning before entry. It recommends a clean, verified system image and an
+air-gapped computer. Both builds always show it because the browser cannot
+verify the machine's isolation or integrity.
 
-Open questions: shown to everyone on the hosted site or only when the page
-detects it is online (`navigator.onLine` reports the browser's own view, not
-whether the network is reachable; `sealed-status.tsx` notices it and claims
-nothing from it); how not to become a banner that is dismissed without being
-read, which the disclaimer was designed against; and how it reads on the
-single-file build, where it should say something different.
+**Remaining work.** Give hosted users a direct way to open the existing
+offline preparation and verification instructions before entering a seed.
+Keep the standalone guidance self-contained. Opening instructions should
+never initiate a network request or imply that a device is safe.
 
 ### 10.5 Entering a seed without the physical keyboard
 
@@ -1983,7 +1969,7 @@ v4        Padded payload               ─ done ─  spec · reference · parity
 Phase 9   Assurance work               ─ done ─  inheritance plan · claims narrowed · verify-only in the worker · buffer owners · one derivation
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
-Phase 10  Offline and seed entry       ──────    10.1 local hardening · three desktop engines passed · CI and signing pending
+Phase 10  Offline and seed entry       ──────    10.1 unsigned prototype · 10.2 startup checks · 10.3 SeedQR import · 10.4 partial
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · release gate met by v2.4.0
 ```
 
