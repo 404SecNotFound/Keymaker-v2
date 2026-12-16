@@ -35,7 +35,7 @@ async function load(name) {
   return import(pathToFileURL(out).href);
 }
 const { seedSealState, seedSealBlocked } = await load("seed-seal-gate");
-const { validateBip39, readSeedQR, toStandardSeedQR } = await load("bip39");
+const { validateBip39, readSeedQR, toStandardSeedQR, seedPickerOptions, bip39Completions } = await load("bip39");
 
 let failed = 0;
 const ok = (cond, msg) => {
@@ -145,6 +145,29 @@ for (const fault of [false, true]) {
   ok(threw === fault && packed?.every(b => b === 0), "packed entropy cleared, digest failure " + fault);
   if (!fault) ok(answer?.every(b => b === 0), "digest bytes cleared");
 }
+
+// Traverse every enabled path as a user would. No inferred word or
+// unreachable completion, even for short entries such as "act".
+const reached = new Set();
+function visit(prefix) {
+  const { choices, matches, letters } = seedPickerOptions(prefix);
+  const words = prefix ? bip39Completions(prefix, 2048) : null;
+  if (prefix.length > 4 || !matches || choices.length > 3 ||
+      (words && matches !== words.length) || (!letters.size && !choices.length)) {
+    throw Error("Invalid picker branch");
+  }
+  for (const word of choices) {
+    if (!words?.includes(word)) throw Error("Invalid picker choice");
+    reached.add(word);
+  }
+  for (const letter of letters) visit(prefix + letter);
+}
+visit("");
+ok(reached.size === 2048, "all 2048 words selectable in at most four letters");
+ok(seedPickerOptions("act").choices.includes("act") && seedPickerOptions("act").letters.has("i"),
+  "a short exact match and its longer alternatives coexist");
+ok(!seedPickerOptions("zzzz").choices.length && !seedPickerOptions("zzzz").letters.size,
+  "an absent prefix offers no choices or keys");
 
 if (failed) {
   console.error(`\n${failed} failed`);

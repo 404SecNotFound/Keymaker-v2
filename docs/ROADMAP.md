@@ -1798,29 +1798,32 @@ physical devices remain untested.
 
 ### 10.4 A notice for an internet-connected device
 
-**Partly implemented.** The seed grid and SeedQR import dialog show a red
+**Implemented.** The seed grid and SeedQR import dialog show a red
 warning before entry. It recommends a clean, verified system image and an
 air-gapped computer. Both builds always show it because the browser cannot
 verify the machine's isolation or integrity.
 
-**Remaining work.** Give hosted users a direct way to open the existing
-offline preparation and verification instructions before entering a seed.
-Keep the standalone guidance self-contained. Opening instructions should
-never initiate a network request or imply that a device is safe.
+The hosted warning opens **How to prepare offline** with the same release,
+verification and local serving links as the header. **How to check this file**
+in the standalone warning shows the local checksum instructions and the
+unsigned prototype's limits without any links. Opening either dialog makes
+no network request. The scanner keeps the warning visible and leaves
+preparation to the grid, away from a live camera.
 
 ### 10.5 Entering a seed without the physical keyboard
 
-**Why.** An on-screen word picker for the seed grid would let a seed be entered
-by tapping, which suits a touch device and avoids a hardware keylogger on a
-shared machine. It is ranked fifth because the benefit is narrower than it
-sounds: it does nothing against a compromised operating system or browser, and
-the word buttons are visible to anyone looking at the screen.
+**Implemented.** **Pick words** uses a fixed alphabetical layout with
+only valid next letters enabled. Up to four taps narrow the English BIP-39
+list. Choosing a full word is always explicit, including for a single match.
+The picker skips occupied cells and asks before replacing a word. It
+shares the grid's write path, checksum gate and lock. Closing or hiding
+the picker drops partial letters and pending replacements.
 
-Open questions: a picker of the 2048 words, or only the words the typed prefix
-still allows (four letters identify any BIP-39 word); whether it fits a 320 px
-screen; what it does for screen-reader users; and whether the order of keys
-should be shuffled, which helps against shoulder surfing and hurts against
-usability.
+The [browser checks](../tests/browser/seed-entry.spec.ts) cover keyboard
+focus, 320 px touch entry, editing, idle lock, wipe and recovery from a
+saved backup. The seed seal test traverses all 2,048 words. Real phones
+and manual screen reader feedback remain separate checks. Screen capture,
+spoken feedback and a compromised browser or OS can still expose words.
 
 ### 10.6 An OpenTimestamps proof for each release digest
 
@@ -1969,7 +1972,7 @@ v4        Padded payload               ─ done ─  spec · reference · parity
 Phase 9   Assurance work               ─ done ─  inheritance plan · claims narrowed · verify-only in the worker · buffer owners · one derivation
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
-Phase 10  Offline and seed entry       ──────    10.1 unsigned prototype · 10.2 startup checks · 10.3 SeedQR import · 10.4 partial
+Phase 10  Offline and seed entry       ──────    10.1 unsigned prototype · 10.2 startup checks · 10.3 SeedQR import · 10.4 offline guidance · 10.5 word picker
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · release gate met by v2.4.0
 ```
 

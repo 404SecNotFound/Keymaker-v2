@@ -49,6 +49,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SeedDeviceWarning } from "./seed-device-warning";
 import { SeedQrImport } from "./seed-qr-import";
+import { SeedWordPicker } from "./seed-word-picker";
 import { SeedGrid } from "@/components/seed-grid";
 import { InheritancePlan } from "@/components/inheritance-plan";
 import { SelfExtractExport } from "@/components/self-extract-export";
@@ -325,8 +326,11 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           />
         ) : mode === 'encrypt' && seedMode ? (
           <div className="space-y-3">
-            <SeedDeviceWarning id={seedWarningId} />
-            <SeedQrImport warningId={seedWarningId} />
+            <SeedDeviceWarning id={seedWarningId} preparation />
+            <div className="grid grid-cols-2 gap-2">
+              <SeedWordPicker warningId={seedWarningId} />
+              <SeedQrImport warningId={seedWarningId} />
+            </div>
             <SeedGrid
               warningId={seedWarningId}
               words={seedWords}

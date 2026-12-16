@@ -1,21 +1,15 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { button, grid, start, verifySeedBackup } from "./seed-flow";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QRCodeSVG } from "qrcode.react";
-import { appReady, decryptText, STRONG_PASSWORD, useTextMode, visible } from "./helpers";
+import { decryptText, STRONG_PASSWORD, useTextMode, visible } from "./helpers";
 import { WORDLIST, phraseFromEntropy } from "./seed-synthetic";
 import { compactBytes, compactSymbols } from "./compact-symbols";
 
 // Synthetic inputs only, including the camera. Run the same spec on either
 // production build. The standalone file must work with HTTP(S) blocked.
-const offline = process.env.KEYMAKER_SEEDQR_OFFLINE === "1";
-const target = offline ? pathToFileURL("offline/dist/keymaker.html").href : "http://127.0.0.1:4321/";
-const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
-const button = (page: Page, name: string) => visible(page.getByRole("button", { name, exact: true }));
-const grid = (page: Page) => page.getByTestId("seed-grid").getByRole("combobox", { includeHidden: true });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Import SeedQR" });
 const open = async (page: Page) => {
   await button(page, "Import SeedQR").click();
@@ -23,17 +17,6 @@ const open = async (page: Page) => {
 };
 const standard = (words: string[]) => words.map(w => WORDLIST.indexOf(w).toString().padStart(4, "0")).join("");
 const wordsFor = (size: number) => phraseFromEntropy(Buffer.alloc(size, 0x7f));
-
-async function start(page: Page, guided = false) {
-  if (offline) {
-    await page.context().route(/^https?:/i, route => route.abort());
-    if (page.context().browser()?.browserType().name() !== "webkit") await page.context().setOffline(true);
-  }
-  await page.goto(target);
-  await appReady(page);
-  const toggle = page.getByTestId("guide-toggle");
-  if ((await toggle.getAttribute("aria-checked")) !== String(guided)) await toggle.click();
-}
 
 async function enter(page: Page, guided = false) {
   await start(page, guided);
@@ -289,8 +272,6 @@ test("a simulated camera stops on confirmation and a denied camera allows image 
 test("exported PNG imports, seals, verifies the saved .keym and restores in a clean session", async ({ page, browser }, info) => {
   const words = wordsFor(16);
   const expected = Buffer.from(words.join(" "));
-  const saved = info.outputPath("synthetic.keym");
-  const restored = info.outputPath("synthetic.txt");
   // First take the app's own gated PNG back out of a recovered sample.
   await start(page);
   await useTextMode(page);
@@ -315,48 +296,7 @@ test("exported PNG imports, seals, verifies the saved .keym and restores in a cl
     await upload(seal, source);
     await button(seal, "Use 12 words").click();
     await checkGrid(seal, words);
-    await visible(seal.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
-    await button(seal, "Encrypt Text").click();
-    const sealed = visible(seal.locator("#output-text"));
-    await expect(sealed).toHaveValue(/^keym2:/);
-    const armor = await sealed.inputValue();
-    await expect(grid(seal).first()).toHaveValue("");
-    const savedDownload = seal.waitForEvent("download");
-    await button(seal, "Download .keym").click();
-    await (await savedDownload).saveAs(saved);
-    const bytes = await readFile(saved);
-    expect(bytes.equals(Buffer.from(armor.slice(6), "base64url"))).toBe(true);
-    await seal.getByRole("tab", { name: "Decrypt", exact: true }).click();
-    await seal.locator("#decrypt-file").setInputFiles(saved);
-    await visible(seal.getByPlaceholder("Enter decryption password")).fill(STRONG_PASSWORD);
-    await seal.getByRole("switch", { name: /Verify only/ }).check();
-    let downloads = 0;
-    seal.on("download", () => downloads++);
-    await button(seal, "Verify File").click();
-    await expect(seal.getByTestId("verify-result")).toContainText("The backup opens with this password");
-    await expect(seal.locator("#output-text")).toHaveCount(0);
-    expect(downloads).toBe(0);
-
-    const clean = await browser.newPage({ reducedMotion: "reduce" });
-    try {
-      await start(clean);
-      await clean.getByRole("tab", { name: "Decrypt", exact: true }).click();
-      expect(sha(await readFile(saved))).toBe(sha(bytes));
-      await clean.locator("#decrypt-file").setInputFiles(saved);
-      await expect(clean.getByRole("switch", { name: /Verify only/ })).not.toBeChecked();
-      await visible(clean.getByPlaceholder("Enter decryption password")).fill(STRONG_PASSWORD);
-      const download = clean.waitForEvent("download");
-      await button(clean, "Decrypt File").click();
-      await (await download).saveAs(restored);
-      const plaintext = await readFile(restored);
-      expect(sha(plaintext)).toBe(sha(expected));
-      expect(plaintext.equals(expected)).toBe(true);
-      console.log(JSON.stringify({ engine: browser.browserType().name(), version: browser.version(), offline,
-        saved: sha(bytes), verifyDownloads: downloads, bytes: plaintext.length,
-        original: sha(expected), restored: sha(plaintext) }));
-    } finally {
-      await clean.close();
-    }
+    await verifySeedBackup(seal, browser, info, expected);
   } finally {
     await seal.close();
   }

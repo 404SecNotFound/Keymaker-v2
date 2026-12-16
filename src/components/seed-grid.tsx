@@ -1192,7 +1192,7 @@ export function SeedGrid({
                 data-1p-ignore
                 data-lpignore="true"
                 className={cn(
-                  "h-10 w-full min-w-0 rounded-xl border bg-inset pl-8 pr-2.5 font-mono text-[0.8125rem] text-foreground transition-[filter,border-color] duration-150 focus-visible:outline-hidden focus-visible:ring-0",
+                  "h-10 w-full min-w-0 rounded-xl border bg-inset pl-8 pr-2.5 font-mono text-[0.8125rem] text-foreground transition-[border-color] duration-150 focus-visible:outline-hidden focus-visible:ring-0",
                   state === "flagged"
                     ? "border-destructive focus-visible:border-destructive"
                     : "border-border focus-visible:border-border-strong",
