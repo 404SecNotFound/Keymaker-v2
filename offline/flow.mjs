@@ -1,5 +1,8 @@
-// Real browser downloads only. No server, test keys, app hooks or simulated crypto.
+// Real browser downloads and local crypto. Faults are injected only in
+// separate startup controls, never in the backup or recovery sessions.
 import { engines, webkit } from "./engines.mjs";
+import { checkStartup } from "./startup.mjs";
+import published from "../tests/primitive-vectors.cjs";
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -50,7 +53,7 @@ function observe() {
       stats.workers.push(new URL(url).protocol);
       this.addEventListener("message", ({data:r}) => {
         if (r.op === "chunk") return;
-        stats.answers.push({op:r.op, ok:r.ok, build:r.build, vectors:r.selfTest?.ran?.length,
+        stats.answers.push({op:r.op, ok:r.ok, build:r.build, selfTest:r.selfTest,
           ...(r.op==="verify" ? {fields:Object.keys(r).sort(), bytes:r.bytes, digest:r.digest} : {})});
       });
     }
@@ -93,18 +96,31 @@ async function exercise(engine) {
     // Playwright WebKit offline mode also blocks file navigation and File reads.
     // It runs with HTTP(S) blocked by routing and the same CSP throughout.
     await p.evaluate(async()=>{await document.fonts.ready;await document.querySelector(".kc-board img").decode()});
+    await p.waitForFunction(() => document.documentElement.dataset.selfTestRan);
     const info = await p.evaluate(()=>({protocol:location.protocol, scripts:document.scripts.length,
       csp:document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').length,
-      pageTests:document.documentElement.dataset.selfTestRan?.split(" ").length,
+      pageTests:document.documentElement.dataset.selfTestRan.split(" "),
       image:document.querySelector(".kc-board img").naturalWidth,
       origin:document.querySelector(".kc-board img").src.split(":")[0]}));
-    assert.deepEqual(info,{protocol:"file:",scripts:1,csp:1,pageTests:9,image:1536,origin:"data"});
+    assert.deepEqual(info,{protocol:"file:",scripts:1,csp:1,pageTests:published,image:1536,origin:"data"});
     return p;
   };
   const finish = async p => {
     const obs=await p.evaluate(()=>window.observed);
     assert.ok(obs.workers.length && obs.workers.every(s=>s==="blob:"));
-    assert.ok(obs.answers.some(r=>r.op==="ping" && r.ok && r.vectors===9 && r.build===readFileSync(".crypto-worker-build-id","utf8").trim()));
+    const pings = obs.answers.filter(r => r.op === "ping");
+    assert.ok(pings.length > 0);
+    for (const ping of pings) {
+      assert.equal(ping.ok, true);
+      assert.equal(ping.build, readFileSync(".crypto-worker-build-id","utf8").trim());
+      assert.equal(ping.selfTest.ok, true);
+      assert.equal(ping.selfTest.unavailable, undefined);
+      assert.deepEqual(ping.selfTest.ran, published);
+    }
+    obs.page = await p.evaluate(() => ({
+      ran:document.documentElement.dataset.selfTestRan.split(" "),
+      ms:Number(document.documentElement.dataset.selfTestMs),
+    }));
     assert.deepEqual(obs.violations,[]);
     data.sessions.push(obs);
     await p.context().close();
@@ -112,6 +128,9 @@ async function exercise(engine) {
   };
   let p;
   try {
+    console.log(name, "startup controls");
+    data.startup = await checkStartup(start);
+    assert.deepEqual(data.downloads, []);
     console.log(name, "encrypt");
     p = await start();
     await select(p,"encrypt",original);
@@ -183,6 +202,37 @@ async function exercise(engine) {
       assert.equal(data.downloads.length,2);
       await finish(p);
     }
+    // Switching from Encrypt to Decrypt discards the first, proven worker.
+    // The replacement must prove itself before it receives even this sample.
+    p=await start("reduce");
+    await p.evaluate(() => {
+      window.replacementRequests = [];
+      window.Worker = class extends Worker {
+        constructor(url, options) {
+          super(url, options);
+          this.addEventListener("message", ({data}) => {
+            if (data.op === "ping") data.selfTest.ran = [];
+          });
+        }
+        postMessage(request, ...rest) {
+          window.replacementRequests.push(request.op);
+          return super.postMessage(request, ...rest);
+        }
+      };
+    });
+    await p.getByRole("tab",{name:"Decrypt",exact:true}).click();
+    await select(p,"decrypt",saved);
+    await button(p,"Next").click();
+    await unlock(p).fill(password);
+    await button(p,"Next").click();
+    await button(p,"Decrypt File").click();
+    await p.locator('[data-failed-realm="worker"][data-failed-check="worker-self-test"]').waitFor();
+    assert.deepEqual(await p.evaluate(() => window.replacementRequests), ["ping"]);
+    assert.equal(await p.locator("input,textarea,[data-testid=self-test-gate]").count(),0);
+    assert.equal(data.downloads.length,2);
+    data.startup.push("replacement worker");
+    await p.context().close();
+
     p=await start("reduce",()=>{window.Worker=undefined});
     await p.getByRole("alert").filter({hasText:"worker is unavailable"}).waitFor();
     assert.equal(await p.locator("input").count(),0);

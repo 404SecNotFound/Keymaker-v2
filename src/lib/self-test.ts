@@ -22,7 +22,8 @@
  * Each primitive is reached the way the container code reaches it: AES-256-GCM
  * and HKDF through `crypto.subtle`, ChaCha20-Poly1305 through `loadNoble()`,
  * Argon2id through `runArgon2id()`. Every vector is sealed and then opened, so
- * an engine that writes correctly but reads wrongly is caught too.
+ * an engine that writes correctly but reads wrongly is caught too. Each
+ * authenticated cipher must also refuse changes to the message, tag and AAD.
  *
  * ## Fail closed
  *
@@ -31,6 +32,7 @@
  * fails by name rather than vouching for a browser it never looked at.
  */
 import pack from "../../docs/vectors/primitives.json";
+import { portable } from "./portable-assets";
 import {
   KeymakerError,
   loadNoble,
@@ -148,6 +150,13 @@ function toHex(b: Uint8Array): string {
   return s;
 }
 
+/** Make an altered copy of public test data, leaving the next trial intact. */
+function flipBit(bytes: Uint8Array, index = 0): Uint8Array {
+  const copy = bytes.slice();
+  copy[index]! ^= 1;
+  return copy;
+}
+
 function num(v: unknown): number {
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) throw new Error("the vector holds a parameter that is not a whole number");
   return v;
@@ -182,16 +191,41 @@ async function runOne(v: Vector, p: SelfTestPrimitives): Promise<string | null> 
       const key = fromHex(v.key);
       const nonce = fromHex(v.nonce);
       const aad = fromHex(v.aad);
+      const ciphertextLength = fromHex(v.ciphertext).length;
+      if (fromHex(v.tag).length !== 16) return `${name} vector has an invalid tag length`;
       const expected = String(v.ciphertext) + String(v.tag);
       const sealed = await (aes ? p.aesGcmSeal : p.chachaSeal)(key, nonce, aad, fromHex(v.plaintext));
       if (toHex(sealed) !== expected) return `${name} encrypted to different bytes`;
+      const open = aes ? p.aesGcmOpen : p.chachaOpen;
+      const authentic = fromHex(expected);
       let opened: Uint8Array;
       try {
-        opened = await (aes ? p.aesGcmOpen : p.chachaOpen)(key, nonce, aad, fromHex(expected));
+        opened = await open(key, nonce, aad, authentic);
       } catch {
         return `${name} refused to decrypt the published ciphertext`;
       }
       if (toHex(opened) !== v.plaintext) return `${name} decrypted to different bytes`;
+
+      // Change one bit at a time after a successful open. Never accept a
+      // resolved open on any of these inputs, even if it returns zero bytes.
+      const edits: [string, Uint8Array, Uint8Array][] = [
+        ["tag", aad, flipBit(authentic, authentic.length - 1)],
+        ["associated data", aad.length ? flipBit(aad) : new Uint8Array([1]), authentic],
+      ];
+      if (ciphertextLength) edits.push(["ciphertext", aad, flipBit(authentic)]);
+      for (const [field, metadata, message] of edits) {
+        try {
+          await open(key, nonce, metadata, message);
+        } catch (e) {
+          // An unrelated crash must not count as an authentication
+          // failure. WebCrypto and the pinned noble implementation use
+          // different errors, including in the worker's separate realm.
+          const error = e as { name?: unknown; message?: unknown } | null;
+          if (aes ? error?.name === "OperationError" : error?.message === "invalid tag") continue;
+          return `${name} raised an unexpected error checking altered ${field}`;
+        }
+        return `${name} accepted altered ${field}`;
+      }
       return null;
     }
     case "argon2id": {
@@ -217,7 +251,8 @@ async function runOne(v: Vector, p: SelfTestPrimitives): Promise<string | null> 
  */
 export async function runSelfTests(
   primitives: SelfTestPrimitives = APP_PRIMITIVES,
-  source: unknown = pack
+  source: unknown = pack,
+  mode: "bundled" | "hosted-page" = "bundled"
 ): Promise<SelfTestReport> {
   const started = typeof performance !== "undefined" ? performance.now() : Date.now();
   const ran: string[] = [];
@@ -228,6 +263,10 @@ export async function runSelfTests(
     if (!failures.some((g) => g.check === f.check && g.reason === f.reason)) failures.push(f);
   };
   for (const v of selfTestVectors(source)) {
+    if (typeof v.id !== "string" || !v.id.trim() || ran.includes(v.id)) {
+      fail({ check: "vector-pack", primitive: "pack", reason: "a published check has a missing or repeated identifier" });
+      continue;
+    }
     ran.push(v.id);
     let reason: string | null;
     try {
@@ -239,7 +278,13 @@ export async function runSelfTests(
         continue;
       }
       if (e instanceof KeymakerError && e.code === "dependency-unavailable") {
-        unavailable.add(v.primitive);
+        // Only the hosted page can retry a lazy chunk. The worker and
+        // standalone file carry their own dependencies and must run them.
+        if (mode === "hosted-page" && (v.primitive === "chacha20-poly1305" || v.primitive === "argon2id")) {
+          unavailable.add(v.primitive);
+        } else {
+          fail({ check: v.id, primitive: v.primitive, reason: "the required component could not be loaded" });
+        }
         continue;
       }
       const detail = e instanceof Error && e.message ? `: ${e.message}` : "";
@@ -307,7 +352,7 @@ export async function checkLoadedDependency(which: LoadedDependency, mod: unknow
   }
   const report = await runSelfTests(primitives, packFor(primitive));
   // Only this primitive's coverage counts here; the others were not asked.
-  const failures = report.ok ? [] : report.failures.filter((f) => f.primitive === primitive || f.check === primitive);
+  const failures = report.ok ? [] : report.failures.filter((f) => f.primitive === primitive || f.check === "vector-pack");
   if (failures.length === 0) return;
   const realm = currentRealm();
   recordSelfTest(realm, { ok: false, ran: report.ran, ms: report.ms, failures });
@@ -319,6 +364,38 @@ setLoadedDependencyCheck(checkLoadedDependency);
 /** One line naming a failed check, for the refusal and for a bug report. */
 export function describeSelfTestFailure(f: SelfTestFailure, realm: SelfTestRealm): string {
   return `${f.check} (${realm === "worker" ? "background worker" : "page"}): ${f.reason}`;
+}
+
+/**
+ * A structured-clone message has no TypeScript guarantees. Preserve useful
+ * failure details, but only accept a pass for the complete published set.
+ * The worker inlines both dependencies, so nothing can be deferred there.
+ */
+export function workerSelfTestFailures(value: unknown): SelfTestFailure[] {
+  const invalid = (reason: string) => [{ check: "worker-self-test", primitive: "worker", reason }];
+  if (!value || typeof value !== "object") return invalid("the background worker did not report a self-test");
+  const report = value as Partial<SelfTestReport>;
+  if (report.ok === false && Array.isArray(report.failures) && report.failures.length) {
+    for (const f of report.failures) {
+      if (!f || typeof f.check !== "string" || !f.check || typeof f.primitive !== "string" || !f.primitive ||
+          typeof f.reason !== "string" || !f.reason) return invalid("the background worker sent an invalid failure report");
+    }
+    return report.failures;
+  }
+  if (report.ok !== true || "failures" in report || !Array.isArray(report.ran) ||
+      typeof report.ms !== "number" || !Number.isSafeInteger(report.ms) || report.ms < 0 ||
+      (report.unavailable !== undefined && (!Array.isArray(report.unavailable) || report.unavailable.length))) {
+    return invalid("the background worker did not confirm a complete self-test");
+  }
+  const expected = selfTestVectors();
+  const remaining = new Set(expected.map(v => v.id));
+  if (!remaining.size || remaining.size !== expected.length || report.ran.length !== expected.length) {
+    return invalid("the background worker reported a different number of checks");
+  }
+  for (const id of report.ran) {
+    if (!remaining.delete(id)) return invalid("the background worker reported an unknown or repeated check");
+  }
+  return [];
 }
 
 // ---- The session's verdict ----------------------------------------------
@@ -374,7 +451,7 @@ let pageRun: Promise<SelfTestReport> | null = null;
 /** The page's run, once per visit. */
 export function runPageSelfTests(): Promise<SelfTestReport> {
   if (!pageRun) {
-    pageRun = runSelfTests().then((report) => {
+    pageRun = runSelfTests(APP_PRIMITIVES, pack, portable ? "bundled" : "hosted-page").then((report) => {
       recordSelfTest("page", report);
       return report;
     });

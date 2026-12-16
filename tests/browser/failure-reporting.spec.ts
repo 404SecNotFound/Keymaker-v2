@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import ids from "../primitive-vectors.cjs";
 import { visible, useTextMode, selectCrypto, encryptText, STRONG_PASSWORD } from "./helpers";
 
 /**
@@ -112,7 +113,7 @@ test("a worker that dies mid-operation is named, and the password is not blamed"
         contentType: "application/javascript",
         body:
           'self.onmessage = (e) => { const r = e.data;' +
-          ` if (r.op === "ping") { self.postMessage({ id: r.id, ok: true, op: "ping", build: ${JSON.stringify(WORKER_BUILD)}, selfTest: { ok: true, ran: [], ms: 0 } }); return; }` +
+          ` if (r.op === "ping") { self.postMessage({ id: r.id, ok: true, op: "ping", build: ${JSON.stringify(WORKER_BUILD)}, selfTest: { ok: true, ran: ${JSON.stringify(ids)}, ms: 0 } }); return; }` +
           ' throw new Error("simulated worker crash"); };',
       })
     );

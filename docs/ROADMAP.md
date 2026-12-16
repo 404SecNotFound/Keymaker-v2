@@ -1768,23 +1768,19 @@ Open questions, none of them settled:
 
 ### 10.2 Startup self-tests with the published vectors
 
-**Why.** The primitives are checked against published vectors in CI
-(`docs/vectors/primitives.json`) and the corpus is checked on every build, but
-nothing checks them in the user's own browser. A browser that mis-executes the
-WASM, a build whose bundler mangled a constant, or an old engine would
-otherwise encrypt with the wrong function and say nothing until the backup does
-not open. This is the failure the whole project exists to prevent, so a small
-check that runs before any input is wired and refuses to operate on failure
-fits the trust moat. It ranks second because it protects every user, hosted or
-offline, and the vectors already exist.
+**Implemented in the page and worker.** See the
+[design and controls](design/STARTUP-SELF-TESTS.md). Both use the applicable
+checks in [the published pack](vectors/primitives.json). They compare known
+answers and require AES-GCM and ChaCha20-Poly1305 to reject changes to the
+ciphertext, tag and associated data. A worker must report every expected ID
+exactly once before receiving work. An invalid report or failed check closes
+the session and names the failure.
 
-Open questions: which vectors are cheap enough to run at start (Argon2id at
-tiny parameters, AES-GCM, ChaCha20-Poly1305, HKDF, BIP-39 checksum) and what
-the time cost is on a low-end phone; whether it runs in the worker, the page or
-both; what the page shows on failure, since a refusal that looks like a broken
-site is its own kind of misleading error; and how a vector in the page is kept
-identical to the one in `docs/vectors` so the two cannot drift. The control
-needs a negative test that corrupts a primitive and sees the app refuse.
+The [offline prototype](../offline/README.md) waits for both runs before
+mounting the workspace. Its tests hold startup in each place, inject faults,
+and verify recovery separately using the exact saved file. Physical phone
+timing remains unmeasured. Adding BIP-39 or PBKDF2 vectors would require a
+separate change to the published pack.
 
 ### 10.3 Scanning a SeedQR to enter a seed phrase
 

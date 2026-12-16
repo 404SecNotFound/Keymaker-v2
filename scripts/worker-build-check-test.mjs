@@ -17,6 +17,7 @@
  * the probe with a chosen id and answers a request with a chosen `op`.
  */
 import { build } from "esbuild";
+import ids from "../tests/primitive-vectors.cjs";
 import { webcrypto } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,7 +56,7 @@ await build({
  * no field, as before the check); `answerOp` maps a request op to the op its
  * answer carries.
  */
-function installWorker({ pingBuild, answerOp = {}, selfTest = { ok: true, ran: [], ms: 0 } }) {
+function installWorker({ pingBuild, answerOp = {}, selfTest = { ok: true, ran: ids, ms: 0 }, pingError }) {
   const seen = [];
   globalThis.Worker = class {
     constructor() {
@@ -75,6 +76,10 @@ function installWorker({ pingBuild, answerOp = {}, selfTest = { ok: true, ran: [
           if (!this.terminated) for (const fn of this.listeners.message) fn({ data });
         }, 1);
       if (req.op === "ping") {
+        if (pingError) {
+          reply({ id: req.id, ok: false, code: pingError, message: "probe failed" });
+          return;
+        }
         // A worker of this build always reports its startup self-test
         // (roadmap 10.2); `selfTest` overrides the passing report, and null
         // leaves the field out.
@@ -161,6 +166,37 @@ try {
       refused = e;
     }
     check(refused?.code === "self-test-failed", "a worker of this build whose probe carries no self-test is refused", String(refused));
+  }
+  // No plausible-looking success flag may substitute for a complete run.
+  const pass = { ok: true, ran: ids, ms: 1 };
+  for (const [label, selfTest] of [
+    ["no vectors", { ...pass, ran: [] }],
+    ["missing vector", { ...pass, ran: ids.slice(1) }],
+    ["duplicate replacing a vector", { ...pass, ran: [ids[1], ...ids.slice(1)] }],
+    ["unknown vector", { ...pass, ran: ["unknown", ...ids.slice(1)] }],
+    ["sparse list", { ...pass, ran: Array(ids.length) }],
+    ["non-boolean pass", { ...pass, ok: "true" }],
+    ["unavailable bundled primitive", { ...pass, unavailable: ["argon2id"] }],
+    ["contradictory verdict", { ...pass, failures: [{ check: "x", primitive: "x", reason: "x" }] }],
+    ["invalid duration", { ...pass, ms: -1 }],
+    ["empty failure", { ...pass, ok: false, failures: [] }],
+    ["malformed failure", { ...pass, ok: false, failures: [null] }],
+  ]) {
+    const seen = installWorker({ pingBuild: PAGE_BUILD, selfTest });
+    const client = await freshClient();
+    const refused = await client.workerWillBeUsed().catch(e => e);
+    const again = await client.verifyViaWorker(new ArrayBuffer(8), "dummy", null).catch(e => e);
+    check(refused?.code === "self-test-failed" && /worker-self-test/.test(refused.message) &&
+      again?.code === "self-test-failed" && !client.workerProvenNow() && seen.join() === "ping",
+      `a report with ${label} closes the session before a job or fallback`, seen.join());
+  }
+  {
+    const seen = installWorker({ pingBuild: PAGE_BUILD, pingError: "self-test-failed" });
+    const client = await freshClient();
+    const error = await client.workerWillBeUsed().catch(e => e);
+    const again = await client.workerWillBeUsed().catch(e => e);
+    check(error?.code === "self-test-failed" && again?.code === error.code && seen.join() === "ping",
+      "an explicit self-test error on the probe never enables the page fallback");
   }
   {
     installWorker({ pingBuild: undefined });

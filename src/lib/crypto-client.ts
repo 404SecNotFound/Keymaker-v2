@@ -44,7 +44,8 @@ import {
   runPageSelfTests,
   selfTestFailed,
   selfTestState,
-  type SelfTestReport,
+  workerSelfTestFailures,
+  type SelfTestFailure,
 } from "./self-test";
 
 export interface DecryptOutcome {
@@ -462,9 +463,16 @@ function ready(): Promise<boolean> {
       }
       resolve(false);
     }, PROBE_TIMEOUT_MS);
+    function refuseStartup(failures: SelfTestFailure[]) {
+      recordSelfTest("worker", { ok: false, ran: [], ms: 0, failures });
+      workerUnavailable = true;
+      terminate();
+      reportUnavailable();
+      reject(selfTestRefusal());
+    }
     pending.set(id, {
       expect: "ping",
-      resolve: ((answer: { build?: unknown; selfTest?: SelfTestReport }) => {
+      resolve: ((answer: { ok?: unknown; build?: unknown; selfTest?: unknown }) => {
         clearTimeout(timer);
         // A late answer clears the slate: the earlier timeout was the slow link
         // it was assumed to be, and should not count against a later hiccup.
@@ -484,20 +492,8 @@ function ready(): Promise<boolean> {
         // build always sends one, so an answer without it is treated as a
         // failure rather than as a pass nobody ran. Not a fallback case: the
         // engine that failed may be the one the page would fall back to.
-        const report: SelfTestReport = answer?.selfTest ?? {
-          ok: false,
-          ran: [],
-          ms: 0,
-          failures: [{ check: "worker-self-test", primitive: "worker", reason: "the background worker did not report a self-test" }],
-        };
-        if (!report.ok) {
-          recordSelfTest("worker", report);
-          workerUnavailable = true;
-          terminate();
-          reportUnavailable();
-          reject(selfTestRefusal());
-          return;
-        }
+        const failures = workerSelfTestFailures(answer?.ok === true ? answer.selfTest : undefined);
+        if (failures.length) return refuseStartup(failures);
         // Only the worker that is still current. An answer that arrives after
         // its worker was thrown away must not vouch for the next one.
         if (worker === w) workerProven = true;
@@ -505,6 +501,11 @@ function ready(): Promise<boolean> {
       }) as unknown as (v: never) => void,
       reject: (reason) => {
         clearTimeout(timer);
+        // A worker can also reject the probe itself. Never translate an
+        // explicit cryptographic failure into permission to run in-thread.
+        if (reason instanceof KeymakerError && reason.code === "self-test-failed") {
+          return refuseStartup([{ check: "worker-self-test", primitive: "worker", reason: "the background worker failed its self-test" }]);
+        }
         // Stop, pressed while the probe was still out, used to land here as
         // "the worker is unavailable": the operation awaiting this promise
         // woke with `false`, took the no-worker branch and ran the whole
