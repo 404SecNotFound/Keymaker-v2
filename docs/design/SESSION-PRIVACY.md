@@ -42,17 +42,19 @@ the source revision before building. Use public samples only.
 
 ```sh
 export KEYMAKER_BASE_PATH=/Keymaker-v2 NEXT_TELEMETRY_DISABLED=1
+export KEYMAKER_BUILD_ID="$(git rev-parse HEAD)"
 npm run build
 npm run build:offline
-npm run test:browser -- session-privacy.spec.ts --project=chromium --project=firefox --project=webkit
-KEYMAKER_SEEDQR_OFFLINE=1 npm run test:browser -- session-privacy.spec.ts --project=chromium --project=firefox --project=webkit
+npm run test:browser -- session-privacy.spec.ts seed-entry.spec.ts seedqr-import.spec.ts --project=chromium --project=firefox --project=webkit
+npm run test:offline-ui
 ```
 
 [These checks](../../tests/browser/session-privacy.spec.ts) use a virtual
 page clock, simulated visibility changes, an in-memory clipboard and
-synthetic input. They leave the system clock and clipboard alone. Also
-run the seed entry and SeedQR suites in both modes. They independently
-verify a saved download and recover the same bytes in a new session.
+synthetic input. They leave the system clock and clipboard alone. Both
+commands include seed entry and SeedQR. Each verifies a saved download
+and recovers the same bytes in a new session. The standalone check also
+compares the plaintext with the Python reader.
 
 ## Device review
 

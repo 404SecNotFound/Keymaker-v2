@@ -64,12 +64,13 @@ source language and every word yourself.
 
 ## Local checks
 
-With installed dependencies and Playwright browsers, run the following from
-the repository root. Set `KEYMAKER_BUILD_ID` to a full source revision as in
-the [offline instructions](../../offline/README.md).
+Install the [offline dependencies](../../offline/README.md), including
+the Python reader dependencies and all three Playwright browsers. Run
+the following from the repository root.
 
 ```sh
 export NEXT_TELEMETRY_DISABLED=1 KEYMAKER_BASE_PATH=/Keymaker-v2
+export KEYMAKER_BUILD_ID="$(git rev-parse HEAD)"
 npm run typecheck
 npm run test:seed-seal-gate
 npm run test:seed-paste-guard
@@ -77,7 +78,7 @@ npm run test:camera-progress
 npm run build
 npm run build:offline
 npm run test:browser -- seedqr-import.spec.ts --project=chromium --project=firefox --project=webkit
-KEYMAKER_SEEDQR_OFFLINE=1 npm run test:browser -- seedqr-import.spec.ts --project=chromium --project=firefox --project=webkit
+npm run test:offline-ui
 ```
 
 The [browser tests](../../tests/browser/seedqr-import.spec.ts) draw synthetic
@@ -87,8 +88,9 @@ case takes the app's own Standard PNG, imports it in a new context, encrypts,
 downloads the binary backup and compares it with the displayed container.
 Verification reselects that download and produces no plaintext. A separate
 clean context reopens the file with verification off and compares the restored
-bytes and SHA-256 with the original. Offline tests block HTTP(S) for every
-context. WebKit keeps file access enabled.
+bytes and SHA-256 with the original. The offline run compares the same
+download with the Python reader. It blocks HTTP(S) in every context.
+WebKit keeps file access enabled.
 
 A phone-size viewport does not exercise the system camera, image picker or
 device backgrounding. Physical device checks remain separate.

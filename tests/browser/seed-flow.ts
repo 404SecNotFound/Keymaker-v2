@@ -1,6 +1,6 @@
 import { expect, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { appReady, STRONG_PASSWORD, visible } from "./helpers";
 
@@ -17,13 +17,42 @@ export async function start(page: Page, guided = false) {
   }
   await page.goto(target);
   await appReady(page);
+  if (offline) expect(page.url()).toBe(target);
   const toggle = page.getByTestId("guide-toggle");
   if ((await toggle.getAttribute("aria-checked")) !== String(guided)) await toggle.click();
 }
 
+// React clears the native input after selection. Read the browser's File at
+// change time so we can compare both selections to the actual download.
+async function selectBackup(page: Page, path: string, saved: string) {
+  const picker = page.locator("#decrypt-file");
+  const selection = await picker.evaluateHandle((input: HTMLInputElement) => ({
+    bytes: new Promise<ArrayBuffer>((resolve, reject) => {
+      input.addEventListener("change", () => {
+        const file = input.files?.[0];
+        if (file) resolve(file.arrayBuffer());
+        else reject(new Error("Missing backup selection"));
+      }, { capture: true, once: true });
+    }),
+  }));
+  try {
+    await picker.setInputFiles(path);
+    const digest = await selection.evaluate(async ({ bytes }) => {
+      const hash = await crypto.subtle.digest("SHA-256", await bytes);
+      return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
+    });
+    expect(digest).toBe(saved);
+    return digest;
+  } finally {
+    await selection.dispose();
+  }
+}
+
 // Use the actual download for both operations. Only the clean context may
 // write plaintext, and its bytes must agree with the synthetic input.
-export async function verifySeedBackup(seal: Page, browser: Browser, info: TestInfo, expected: Buffer) {
+export async function verifySeedBackup(
+  seal: Page, browser: Browser, info: TestInfo, method: "picker" | "qr", expected: Buffer,
+) {
   const saved = info.outputPath("synthetic.keym");
   const restored = info.outputPath("synthetic.txt");
   await visible(seal.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
@@ -38,7 +67,7 @@ export async function verifySeedBackup(seal: Page, browser: Browser, info: TestI
   const bytes = await readFile(saved);
   expect(bytes.equals(Buffer.from(armor.slice(6), "base64url"))).toBe(true);
   await seal.getByRole("tab", { name: "Decrypt", exact: true }).click();
-  await seal.locator("#decrypt-file").setInputFiles(saved);
+  const selectedForVerify = await selectBackup(seal, saved, sha(bytes));
   await visible(seal.getByPlaceholder("Enter decryption password")).fill(STRONG_PASSWORD);
   await seal.getByRole("switch", { name: /Verify only/ }).check();
   let downloads = 0;
@@ -52,8 +81,7 @@ export async function verifySeedBackup(seal: Page, browser: Browser, info: TestI
   try {
     await start(clean);
     await clean.getByRole("tab", { name: "Decrypt", exact: true }).click();
-    expect(sha(await readFile(saved))).toBe(sha(bytes));
-    await clean.locator("#decrypt-file").setInputFiles(saved);
+    const selectedForRestore = await selectBackup(clean, saved, sha(bytes));
     await expect(clean.getByRole("switch", { name: /Verify only/ })).not.toBeChecked();
     await visible(clean.getByPlaceholder("Enter decryption password")).fill(STRONG_PASSWORD);
     const download = clean.waitForEvent("download");
@@ -62,9 +90,15 @@ export async function verifySeedBackup(seal: Page, browser: Browser, info: TestI
     const plaintext = await readFile(restored);
     expect(sha(plaintext)).toBe(sha(expected));
     expect(plaintext.equals(expected)).toBe(true);
-    console.log(JSON.stringify({ engine: browser.browserType().name(), version: browser.version(), offline,
-      saved: sha(bytes), verifyDownloads: downloads, bytes: plaintext.length,
-      original: sha(expected), restored: sha(plaintext) }));
+    expect(downloads).toBe(0);
+    const result = { engine: browser.browserType().name(), version: browser.version(), offline, method,
+      saved: sha(bytes), selectedForVerify, selectedForRestore, verifyDownloads: downloads,
+      bytes: plaintext.length, original: sha(expected), restored: sha(plaintext) };
+    if (offline) {
+      const app = sha(await readFile(new URL(target)));
+      await writeFile(info.outputPath("recovery.json"), JSON.stringify({ ...result, app }));
+    }
+    console.log(JSON.stringify(result));
   } finally {
     await clean.close();
   }

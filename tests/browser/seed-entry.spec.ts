@@ -246,6 +246,6 @@ test.describe("narrow touch entry", () => {
     await expect(page.locator("body")).not.toHaveAttribute("data-focused-input", "yes");
     await expect(page.getByTestId("seed-grid-status")).toContainText("Checksum matches");
     await expect(page.getByTestId("seed-grid").locator("input.blur-xs")).toHaveCount(12);
-    await verifySeedBackup(page, browser, info, Buffer.from(words.join(" ")));
+    await verifySeedBackup(page, browser, info, "picker", Buffer.from(words.join(" ")));
   });
 });

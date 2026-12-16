@@ -1850,6 +1850,12 @@ when the only input is a selected secret file. The
 inputs. Physical app-switcher previews, first frames on return and manual
 screen reader feedback remain separate checks.
 
+The [offline candidate workflow](../.github/workflows/offline.yml) also
+runs these checks alongside word entry and SeedQR on the agreed HTML.
+For each entry method in each browser, the [offline UI checks](../offline/README.md#standalone-seed-and-privacy-checks)
+verify the saved file, restore it in a new session and compare every
+plaintext byte with the Python reference reader.
+
 ### Seed checksum confirmation before sealing, shipped
 
 A BIP-39 phrase carries its own checksum, so a phrase that fails it was almost

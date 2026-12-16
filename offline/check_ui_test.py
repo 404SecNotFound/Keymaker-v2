@@ -1,0 +1,97 @@
+"""Negative controls for the offline UI run. No browser or user files."""
+from itertools import product
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import check_ui as ui
+
+
+class CoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.report = {"suites": [], "errors": []}
+        for name, count in ui.MINIMUM.items():
+            specs = []
+            for index, engine in product(range(count), ui.ENGINES):
+                test = dict(projectName=engine, expectedStatus="passed", status="expected",
+                            results=[{"status": "passed"}])
+                specs.append(dict(title=str(index), line=1, tests=[test]))
+            self.report["suites"].append(dict(file=name, specs=[], suites=[dict(specs=specs)]))
+        self.cases = self.report["suites"][0]["suites"][0]["specs"]
+
+    def test_split_or_grouped(self):
+        split = ui.coverage(self.report)
+        self.cases[0]["tests"].extend(self.cases.pop(1)["tests"])
+        self.assertEqual(ui.coverage(self.report), split)
+
+    def test_missing_suite(self):
+        self.report["suites"].pop()
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            ui.coverage(self.report)
+
+    def test_duplicate_engine_hides_missing_engine(self):
+        self.cases[1]["tests"] = self.cases[0]["tests"]
+        with self.assertRaisesRegex(ValueError, "browser coverage"):
+            ui.coverage(self.report)
+
+    def test_no_skip_retry_or_expected_failure(self):
+        test = self.cases[0]["tests"][0]
+        for statuses in (["skipped"], ["failed", "passed"], ["failed"]):
+            test.update(expectedStatus=statuses[-1], results=[dict(status=s) for s in statuses])
+            with self.subTest(statuses=statuses), self.assertRaisesRegex(ValueError, "first-attempt"):
+                ui.coverage(self.report)
+
+
+class RecoveryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.backups = [ui.keym2.encrypt(ui.SAMPLE, ui.PASSWORD) for _ in range(6)]
+
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for i, (engine, method) in enumerate(product(ui.ENGINES, ("picker", "qr"))):
+            folder = self.root / str(i)
+            folder.mkdir()
+            saved = ui.digest(self.backups[i])
+            case = dict(engine=engine, method=method, version="1", offline=True, app="test",
+                        saved=saved, selectedForVerify=saved, selectedForRestore=saved,
+                        verifyDownloads=0, bytes=len(ui.SAMPLE), original=ui.digest(ui.SAMPLE),
+                        restored=ui.digest(ui.SAMPLE))
+            (folder / "recovery.json").write_text(json.dumps(case))
+            (folder / "synthetic.keym").write_bytes(self.backups[i])
+            (folder / "synthetic.txt").write_bytes(ui.SAMPLE)
+
+    def test_all_six(self):
+        self.assertEqual(len(ui.recover(self.root, "test")), 6)
+
+    def test_missing_pair(self):
+        (self.root / "5/recovery.json").rename(self.root / "ignored.json")
+        with self.assertRaisesRegex(ValueError, "Missing recovery"):
+            ui.recover(self.root, "test")
+
+    def test_bad_evidence(self):
+        path = self.root / "0/recovery.json"
+        case = json.loads(path.read_text())
+        for field, value in dict(app="other", offline=False, method="qr", version="2",
+                                 selectedForVerify="wrong", selectedForRestore="wrong",
+                                 verifyDownloads=1, restored="wrong").items():
+            path.write_text(json.dumps({**case, field: value}))
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                ui.recover(self.root, "test")
+
+    def test_substituted_download(self):
+        (self.root / "0/synthetic.keym").write_bytes(self.backups[1])
+        with self.assertRaisesRegex(ValueError, "mismatched backup"):
+            ui.recover(self.root, "test")
+
+    def test_wrong_plaintext_with_matching_length(self):
+        (self.root / "0/synthetic.txt").write_bytes(b"x" * len(ui.SAMPLE))
+        with self.assertRaisesRegex(ValueError, "Plaintext mismatch"):
+            ui.recover(self.root, "test")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

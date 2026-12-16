@@ -743,6 +743,7 @@ npm run test:release-timestamp    # refuse pending or mismatched release proofs 
 npm run test:release-recipe       # VERIFYING.md's release rebuild recipe sets what release.yml sets
 npm run test:readme-local-recipe  # the README local-serving recipe puts index.html where its URL points
 npm run test:offline              # after build:offline, test file recovery and refusal in three browsers
+npm run test:offline-ui           # check standalone seed entry, privacy and Python recovery (see offline/README.md)
 npm run test:offline-release      # after build:offline, rehearse offline packaging and signature checks
 npm run test:release-gate         # deploy and release wait for every suite before signing
 npm run test:reproduced-manifest  # the sign job refuses a manifest no other runner reproduced
