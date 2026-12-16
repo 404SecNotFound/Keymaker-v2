@@ -102,6 +102,16 @@ test.describe("axe", () => {
       },
     ],
     [
+      "on-screen picker with word choices",
+      async (page) => {
+        await visible(page.getByRole("button", { name: "Seed phrase", exact: true })).click();
+        await page.getByRole("button", { name: "Pick words", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Word picker" });
+        for (const letter of "LEG") await dialog.getByRole("button", { name: letter, exact: true }).click();
+        await expect(dialog.getByRole("button", { name: "legal", exact: true })).toBeVisible();
+      },
+    ],
+    [
       "SeedQR import with the Compact warning",
       async (page) => {
         await visible(page.getByRole("button", { name: "Seed phrase", exact: true })).click();

@@ -11,13 +11,14 @@ import { useEncryptorContext } from "./context";
 import { SeedDeviceWarning } from "./seed-device-warning";
 
 export function SeedQrImport({ warningId }: { warningId: string }) {
-  const { seedImportToken, setSeedImportToken, operationToken, bip39, isLoading } = useEncryptorContext();
+  const { seedDialog, setSeedDialog, operationToken, bip39, isLoading } = useEncryptorContext();
+  const seedImportToken = seedDialog?.kind === "qr" ? seedDialog.token : null;
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open={seedImportToken !== null}
-      onOpenChange={open => setSeedImportToken(open ? operationToken() : null)}>
+      onOpenChange={open => setSeedDialog(open ? { kind: "qr", token: operationToken() } : null)}>
       <DialogTrigger asChild>
-        <Button ref={opener} type="button" variant="outline" className="w-full bg-inset"
+        <Button ref={opener} type="button" variant="outline" className="h-11 w-full bg-inset px-1 text-[0.8125rem] sm:text-sm"
           aria-describedby={warningId} disabled={isLoading || !bip39}>
           <ScanLine aria-hidden="true" /> Import SeedQR
         </Button>
@@ -30,7 +31,7 @@ export function SeedQrImport({ warningId }: { warningId: string }) {
 // Unmount on every close, including a lock. Never keep a file, QR payload
 // or a second copy of the words in form state. Only the count is rendered.
 function SeedReader({ token, returnFocus }: { token: number; returnFocus: () => void }) {
-  const { bip39, cameraAvailable, isCurrentOperation, setSeedImportToken, replacingSeed, handleTextSecretChange } = useEncryptorContext();
+  const { bip39, cameraAvailable, isCurrentOperation, setSeedDialog, replacingSeed, handleTextSecretChange } = useEncryptorContext();
   const [format, setFormat] = useState<SeedQrFormat>("standard");
   const [camera, setCamera] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,7 +41,7 @@ function SeedReader({ token, returnFocus }: { token: number; returnFocus: () => 
   const pending = useRef<string[] | null>(null);
   const job = useRef<AbortController | null>(null);
   const confirm = useRef<HTMLButtonElement>(null);
-  const close = () => setSeedImportToken(null);
+  const close = () => setSeedDialog(null);
   const compact = format === "compact";
 
   useLayoutEffect(() => () => {

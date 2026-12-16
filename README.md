@@ -247,6 +247,17 @@ the checksum, and a phrase that fails it is sealed only after you tick a box
 confirming that you checked every word against the original. The confirmation is
 for that exact phrase: any edit asks for it again.
 
+Before entering a phrase, open **How to prepare offline** in the red warning.
+The standalone prototype shows **How to check this file** instead. Use only
+synthetic samples in the unsigned prototype.
+
+For touch entry, choose **Encrypt → Seed phrase**, set the length and tap
+**Pick words**. Tap up to four letters, then select the full English word.
+The picker skips filled cells. Use the arrows to revisit one and confirm
+before replacing it. **Back to grid** discards the unfinished letters and
+keeps selected words. The picker cannot protect a compromised device.
+Keep your screen and any spoken feedback private.
+
 In **Encrypt → Seed phrase → Import SeedQR**, scan one code with the camera
 or choose an image. Standard accepts all five English BIP-39 lengths and
 checks the encoded checksum before offering to fill the grid. Choose Compact

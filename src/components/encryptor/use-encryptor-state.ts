@@ -221,8 +221,10 @@ export function useEncryptorState() {
    */
   const [seedMode, setSeedMode] = useState(false);
   const [compactSeed, setCompactSeed] = useState(false);
-  // An open import can hold a pending phrase even with an empty grid.
-  const [seedImportToken, setSeedImportToken] = useState<number | null>(null);
+  // Either dialog may hold private data before the grid has a single word.
+  // Keep only the kind and operation here. Closing unmounts the editor.
+  const [seedDialog, setSeedDialog] = useState<{ kind: "qr" | "picker"; token: number } | null>(null);
+  const seedImportToken = seedDialog?.kind === "qr" ? seedDialog.token : null;
   const [seedOverflow, setSeedOverflow] = useState<string | null>(null);
   const [seedWords, setSeedWords] = useState<string[]>(() => emptySeedWords(12));
   /**
@@ -1505,7 +1507,7 @@ export function useEncryptorState() {
     }
     // An open scanner holds every strip it has read so far.
     setCameraOpen(false);
-    setSeedImportToken(null);
+    setSeedDialog(null);
 
     cancelCalibration();
     // Credentials and key material.
@@ -1650,7 +1652,7 @@ export function useEncryptorState() {
    * plaintext secret, a decrypted result — so it only runs when that exists.
    */
   const hasSecretsToLock =
-    seedImportToken !== null ||
+    seedDialog !== null ||
     password.length > 0 ||
     textSecret.length > 0 ||
     // Mirrored into `textSecret` on every change, so this clause is never the
@@ -1826,7 +1828,7 @@ export function useEncryptorState() {
     setWorkspacePage("workbench");
     if (newMode === mode) return;
     setMode(newMode as Mode);
-    setSeedImportToken(null);
+    setSeedDialog(null);
     // The Tools tab has no shared state with encrypt/decrypt — resetting
     // would only wipe an in-progress form when the user peeks at Tools.
     if (newMode === "tools") return;
@@ -1938,7 +1940,7 @@ export function useEncryptorState() {
       setSeedOverflow(null);
       setSeedMode(seed);
       setCompactSeed(false);
-      setSeedImportToken(null);
+      setSeedDialog(null);
       // Entering or leaving the grid asks for a checksum confirmation again.
       setSeedConfirmedPhrase(null);
       if (seed && seedWordsRead) {
@@ -4635,7 +4637,7 @@ export function useEncryptorState() {
         run: () => {
           // Same exit rule as the sidebar: Audio owns secret state.
           if (mode === "audio") handleModeChange("encrypt");
-          setSeedImportToken(null);
+          setSeedDialog(null);
           setWorkspacePage("docs");
         },
       });
@@ -4652,7 +4654,7 @@ export function useEncryptorState() {
     if (next === "workspace" || next === "recovery" || next === "docs") {
       // Audio owns local secret state. Leaving its view must unmount it.
       if (mode === "audio") handleModeChange("encrypt");
-      setSeedImportToken(null);
+      setSeedDialog(null);
       setWorkspacePage(next);
     } else {
       handleModeChange(next);
@@ -4785,7 +4787,7 @@ export function useEncryptorState() {
     compactNavigation,
     inputType, setInputType,
     seedMode, setSeedMode,
-    seedImportToken, setSeedImportToken, compactSeed, replacingSeed: seedWords.some(Boolean) || preSeedText !== null,
+    seedDialog, setSeedDialog, compactSeed, replacingSeed: seedWords.some(Boolean) || preSeedText !== null,
     seedWords, setSeedWords,
     seedChecksum, seedSeal, confirmSeedPhrase, seedOverflow, setSeedOverflow,
     bip39, setBip39,

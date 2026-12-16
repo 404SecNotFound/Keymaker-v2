@@ -157,6 +157,21 @@ export function bip39Completions(prefix: string, limit = 8): string[] {
   return out;
 }
 
+/** The picker uses this same lazy English list. Keep all choices reachable:
+ * a short word such as "act" may also prefix several longer words. */
+export function seedPickerOptions(prefix: string) {
+  const words = prefix ? bip39Completions(prefix, BIP39_WORDLIST.length) : BIP39_WORDLIST;
+  const letters = new Set<string>();
+  if (prefix.length < 4) {
+    for (const word of words) {
+      const letter = word[prefix.length];
+      if (letter) letters.add(letter);
+    }
+  }
+  const choices = words.length <= 3 ? words : isBip39Word(prefix) ? [prefix] : [];
+  return { choices, matches: words.length, letters };
+}
+
 /**
  * Optimal string alignment distance: Levenshtein plus a swap of two adjacent
  * letters counted as one edit. "abosrb" for "absorb" is the commonest way a
