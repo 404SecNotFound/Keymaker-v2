@@ -749,6 +749,7 @@ const listOf = (items: readonly string[]) =>
     : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 
 export interface SeedGridProps {
+  warningId: string;
   /** One entry per cell. The length is the phrase length, always one of SEED_WORD_COUNTS. */
   words: string[];
   onChange: (words: string[]) => void;
@@ -769,6 +770,7 @@ export interface SeedGridProps {
 }
 
 export function SeedGrid({
+  warningId,
   words,
   onChange,
   revealed,
@@ -1144,7 +1146,7 @@ export function SeedGrid({
       <div
         role="group"
         aria-labelledby={labelId}
-        aria-describedby={statusId}
+        aria-describedby={`${warningId} ${statusId}`}
         data-testid="seed-grid"
         className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:grid-cols-4"
       >

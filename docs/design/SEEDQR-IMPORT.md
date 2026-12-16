@@ -2,6 +2,12 @@
 
 ## Using the reader
 
+Before typing or scanning, read the red warning above the word grid and
+in the import dialog. Use an air-gapped computer booted from a clean,
+verified system image (a “golden image”). Disconnect Ethernet and disable
+wireless connections. Keymaker cannot verify that the machine is isolated
+or that the image is trustworthy.
+
 In **Encrypt → Seed phrase**, choose **Import SeedQR** and show one symbol
 to the camera or choose an image. Standard is the default. The dialog
 shows a count and asks before changing the grid, even if the grid is empty.

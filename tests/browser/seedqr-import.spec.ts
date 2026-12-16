@@ -86,6 +86,40 @@ async function checkGrid(page: Page, words: string[], compact = false) {
   await expect(page.getByTestId("seed-grid").locator("input.blur-xs")).toHaveCount(words.length);
 }
 
+test("the red warning precedes seed entry and remains in the import dialog", async ({ page }) => {
+  await start(page);
+  const warning = page.getByTestId("seed-device-warning");
+  await expect(warning).toHaveCount(0);
+  await button(page, "Seed phrase").click();
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText("golden image");
+  await expect(warning).toContainText("Wi-Fi and Bluetooth");
+  const advice = /Warning.*air-gapped computer.*golden image/;
+  await expect(button(page, "Import SeedQR")).toHaveAccessibleDescription(advice);
+  await expect(page.getByTestId("seed-grid")).toHaveAccessibleDescription(advice);
+  const bottom = await warning.evaluate(el => el.getBoundingClientRect().bottom);
+  expect(await button(page, "Import SeedQR").evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom);
+  expect(await grid(page).first().evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom);
+  const red = await warning.evaluate(el => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--color-destructive)";
+    document.body.appendChild(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(warning).toHaveCSS("color", red);
+  await open(page);
+  await expect(dialog(page)).toHaveAccessibleDescription(advice);
+  await expect(dialog(page).getByTestId("seed-device-warning")).toHaveCSS("color", red);
+  await page.getByRole("radio", { name: "Compact" }).check();
+  await expect(dialog(page).getByTestId("seed-device-warning")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Import SeedQR")).toBeFocused();
+  await useTextMode(page);
+  await expect(warning).toHaveCount(0);
+});
+
 test("all five Standard lengths, deliberate replacement, hidden by default and wiped", async ({ page }) => {
   await enter(page);
   for (const length of [16, 20, 24, 28, 32]) {

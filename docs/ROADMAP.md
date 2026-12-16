@@ -1784,7 +1784,7 @@ separate change to the published pack.
 
 ### 10.3 Scanning a SeedQR to enter a seed phrase
 
-**Implemented locally.** [Formats, limits and tests](design/SEEDQR-IMPORT.md).
+**Implemented.** [Formats, limits and tests](design/SEEDQR-IMPORT.md).
 Choose **Encrypt → Seed phrase → Import SeedQR** to scan one symbol with
 the camera or choose an image. Standard checks the English word indices
 and BIP-39 checksum for 12, 15, 18, 21 or 24 words. Compact is an explicit
@@ -1798,20 +1798,15 @@ physical devices remain untested.
 
 ### 10.4 A notice for an internet-connected device
 
-**Why.** The standing disclaimer says the app cannot protect a compromised
-device, and the sealed status reports whether the browser is online, but nothing
-tells someone about to enter a seed phrase on a connected machine that an
-offline copy exists and why it is better. A short notice with the offline
-control's link would say so at the moment it matters. Ranked fourth because it
-is small and consistent with the control now in the header, but it only helps
-people who read it.
+**Partly implemented.** The seed grid and SeedQR import dialog show a red
+warning before entry. It recommends a clean, verified system image and an
+air-gapped computer. Both builds always show it because the browser cannot
+verify the machine's isolation or integrity.
 
-Open questions: shown to everyone on the hosted site or only when the page
-detects it is online (`navigator.onLine` reports the browser's own view, not
-whether the network is reachable; `sealed-status.tsx` notices it and claims
-nothing from it); how not to become a banner that is dismissed without being
-read, which the disclaimer was designed against; and how it reads on the
-single-file build, where it should say something different.
+**Remaining work.** Give hosted users a direct way to open the existing
+offline preparation and verification instructions before entering a seed.
+Keep the standalone guidance self-contained. Opening instructions should
+never initiate a network request or imply that a device is safe.
 
 ### 10.5 Entering a seed without the physical keyboard
 
@@ -1974,7 +1969,7 @@ v4        Padded payload               ─ done ─  spec · reference · parity
 Phase 9   Assurance work               ─ done ─  inheritance plan · claims narrowed · verify-only in the worker · buffer owners · one derivation
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
-Phase 10  Offline and seed entry       ──────    10.1 local hardening · three desktop engines passed · CI and signing pending
+Phase 10  Offline and seed entry       ──────    10.1 unsigned prototype · 10.2 startup checks · 10.3 SeedQR import · 10.4 partial
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · release gate met by v2.4.0
 ```
 

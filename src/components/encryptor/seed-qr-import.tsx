@@ -8,15 +8,17 @@ import { useQrCamera } from "@/components/camera-scan";
 import { readSingleQr, QrDecodeError } from "@/lib/qr-decode";
 import type { SeedQrFormat, SeedQrResult } from "@/lib/bip39";
 import { useEncryptorContext } from "./context";
+import { SeedDeviceWarning } from "./seed-device-warning";
 
-export function SeedQrImport() {
+export function SeedQrImport({ warningId }: { warningId: string }) {
   const { seedImportToken, setSeedImportToken, operationToken, bip39, isLoading } = useEncryptorContext();
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open={seedImportToken !== null}
       onOpenChange={open => setSeedImportToken(open ? operationToken() : null)}>
       <DialogTrigger asChild>
-        <Button ref={opener} type="button" variant="outline" className="w-full bg-inset" disabled={isLoading || !bip39}>
+        <Button ref={opener} type="button" variant="outline" className="w-full bg-inset"
+          aria-describedby={warningId} disabled={isLoading || !bip39}>
           <ScanLine aria-hidden="true" /> Import SeedQR
         </Button>
       </DialogTrigger>
@@ -101,7 +103,7 @@ function SeedReader({ token, returnFocus }: { token: number; returnFocus: () => 
   };
 
   return (
-    <DialogContent className="max-w-md gap-4 text-sm" onCloseAutoFocus={event => {
+    <DialogContent className="max-w-md gap-2.5 p-4 text-sm sm:gap-4 sm:p-6" onCloseAutoFocus={event => {
       // WebKit need not focus a clicked button. Never return to a word
       // cell (which would reveal it) or take focus from the command menu.
       if (document.querySelector('[role="dialog"][data-state="open"]')) return;
@@ -110,8 +112,9 @@ function SeedReader({ token, returnFocus }: { token: number; returnFocus: () => 
     }}>
       <DialogHeader>
         <DialogTitle>Import SeedQR</DialogTitle>
-        <DialogDescription>
-          A SeedQR contains your unencrypted seed. Use a private screen. Anyone with the image can read the words.
+        <DialogDescription className="space-y-3">
+          <span className="block">Keep your screen private. Anyone with this QR image can read your seed.</span>
+          <SeedDeviceWarning />
         </DialogDescription>
       </DialogHeader>
       {count ? (
