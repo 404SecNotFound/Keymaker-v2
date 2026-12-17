@@ -182,6 +182,20 @@ test.describe("with a save dialog", () => {
     await expect(encryptButton(page)).toBeEnabled();
   });
 
+  test("pagehide during final close clears inputs and preserves the saved file's one-time shares", async ({ page }, testInfo) => {
+    await readyToEncrypt(page, writePlaintext(testInfo));
+    await visible(page.getByRole("switch", { name: "Recovery shares" })).click();
+    await page.evaluate(() => {
+      (window as unknown as { __picker: PickerRecord }).__picker.mode = "pagehide-on-close";
+    });
+    await encryptButton(page).click();
+    await expect(page.locator("body")).toHaveAttribute("data-cleared-on-close", "true", { timeout: 90_000 });
+    await expect(page.getByText(/Save these .* shares now/)).toBeVisible();
+    expect((await picker(page)).settled).toBe("closed");
+    expect((await chosenFile(page)).size).toBeGreaterThan(PLAIN_BYTES);
+    await expect(page.getByTestId("seal-receipt").first()).toBeAttached();
+  });
+
   test("shares appear only once the file is committed", async ({ page }, testInfo) => {
     const plain = writePlaintext(testInfo);
     await readyToEncrypt(page, plain);

@@ -85,7 +85,7 @@ export function bridgeContainer(testInfo: TestInfo, plainPath: string): string {
 
 export interface PickerRecord {
   calls: { suggestedName: string | undefined; activation: boolean | null; opsBefore: string[] }[];
-  mode: "ok" | "cancel" | "close-rejects";
+  mode: "ok" | "cancel" | "close-rejects" | "pagehide-on-close";
   writeDelayMs: number;
   writes: number;
   lastName: string | null;
@@ -148,6 +148,11 @@ export async function instrument(page: Page, opts: { removeDialog?: boolean } = 
               return ws.write(bytes);
             },
             close: async () => {
+              if (record.mode === "pagehide-on-close") {
+                window.dispatchEvent(new Event("pagehide"));
+                const password = document.querySelector<HTMLInputElement>('input[placeholder*="strong password"]');
+                document.body.dataset.clearedOnClose = String(password?.value === "");
+              }
               if (record.mode === "close-rejects") {
                 await ws.abort();
                 record.settled = "aborted";

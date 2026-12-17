@@ -125,8 +125,9 @@ test("all five Standard lengths, deliberate replacement, hidden by default and w
   await expect(visible(page.getByPlaceholder("Enter text to encrypt"))).toHaveValue("");
 });
 
-test("Compact needs explicit selection and preserves every binary bit", async ({ page }) => {
+test("Compact needs explicit selection and preserves every binary bit", async ({ page, browser }, info) => {
   await enter(page);
+  const confirm = page.getByTestId("seed-checksum-confirm").getByRole("checkbox");
   for (const length of [16, 32] as const) {
     const image = await png(page, compactSymbols[length]);
     const words = phraseFromEntropy(compactBytes(length));
@@ -138,7 +139,77 @@ test("Compact needs explicit selection and preserves every binary bit", async ({
     await expect(dialog(page)).toContainText("no checksum to verify");
     await button(page, length === 16 ? "Use 12 words" : "Replace with 24 words").click();
     await checkGrid(page, words, true);
+    await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+    await expect(confirm).toHaveAccessibleName(/I compared all .* words/);
+    await expect(confirm).not.toBeChecked();
+    await expect(button(page, "Encrypt Text")).toBeDisabled();
+    await confirm.press("Space");
+    await expect(button(page, "Encrypt Text")).toBeEnabled();
   }
+  const expected = Buffer.from(phraseFromEntropy(compactBytes(32)).join(" "));
+  await verifySeedBackup(page, browser, info, "compact", expected);
+});
+
+test("Compact comparison is bound to this import, even after edit, undo and editor changes", async ({ page }) => {
+  await enter(page);
+  const image = await png(page, compactSymbols[16]);
+  const words = phraseFromEntropy(compactBytes(16));
+  const confirm = page.getByTestId("seed-checksum-confirm").getByRole("checkbox");
+  const encrypt = button(page, "Encrypt Text");
+  for (const action of ["Use 12 words", "Replace with 12 words"]) {
+    if (action.startsWith("Replace")) await open(page);
+    await page.getByRole("radio", { name: "Compact" }).check();
+    await upload(page, image);
+    await button(page, action).click();
+    await checkGrid(page, words, true);
+    await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+    await expect(confirm).not.toBeChecked();
+    await expect(encrypt).toBeDisabled();
+    await confirm.check();
+    await expect(encrypt).toBeEnabled();
+  }
+  await grid(page).first().fill("");
+  await grid(page).first().fill(words[0]!);
+  await grid(page).first().blur();
+  await expect(confirm).not.toBeChecked();
+  await expect(encrypt).toBeDisabled();
+  await confirm.check();
+  await useTextMode(page);
+  await expect(visible(page.getByPlaceholder("Enter text to encrypt"))).toHaveAccessibleDescription(/Return to Seed phrase/);
+  await expect(encrypt).toHaveAccessibleDescription(/Return to Seed phrase/);
+  await expect(encrypt).toBeDisabled();
+  await visible(page.getByPlaceholder("Enter a strong password")).press("Enter");
+  await expect(page.locator("#output-text")).toHaveCount(0);
+  await button(page, "Seed phrase").click();
+  await expect(confirm).not.toBeChecked();
+  await expect(encrypt).toBeDisabled();
+  await confirm.check();
+  await open(page);
+  await upload(page, await png(page, standard(words)));
+  await button(page, "Replace with 12 words").click();
+  await checkGrid(page, words);
+  await expect(confirm).toHaveCount(0);
+  await expect(encrypt).toBeEnabled();
+});
+
+test("guided Compact comparison works by keyboard at 320px and resets on wipe", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await enter(page, true);
+  await page.getByRole("radio", { name: "Compact" }).check();
+  await upload(page, await png(page, compactSymbols[16]));
+  await button(page, "Use 12 words").press("Enter");
+  const next = page.getByTestId("guide-nav").getByRole("button", { name: "Next" });
+  const confirm = page.getByTestId("seed-checksum-confirm").getByRole("checkbox");
+  await expect(confirm).toBeVisible();
+  await expect(next).toBeDisabled();
+  await confirm.press("Space");
+  await expect(next).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  await visible(page.getByRole("button", { name: /Wipe now/i })).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  await expect(grid(page).first()).toHaveValue("");
 });
 
 test("bad checksums, malformed codes and non-seed images leave the current entry alone", async ({ page }) => {

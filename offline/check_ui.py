@@ -15,9 +15,13 @@ import keym2
 ENGINES = ("chromium", "firefox", "webkit")
 WITH_EXTRA = (*ENGINES, "firefox-extra")
 # Minimum number of cases per browser. New cases run automatically.
-MINIMUM = {"seed-entry.spec.ts": 8, "seedqr-import.spec.ts": 11, "session-privacy.spec.ts": 14}
-# Fixed public sample from 16 bytes of 0x7f. Never accept user inputs here.
+MINIMUM = {"seed-entry.spec.ts": 8, "seedqr-import.spec.ts": 13, "session-privacy.spec.ts": 19}
+# Fixed synthetic samples only. Picker and Standard use 16 bytes of 0x7f.
 SAMPLE = b"legal winner thank year wave sausage worth useful legal winner thank yellow"
+# The 32-byte binary test symbol in tests/browser/compact-symbols.ts.
+COMPACT = (b"abstract ivory industry jar praise service talk skirt during october lounge achieve "
+           b"worth grocery verify infant maximum segment stereo media drama math amazing betray")
+SAMPLES = {"picker": SAMPLE, "qr": SAMPLE, "compact": COMPACT}
 PASSWORD = "correct-horse-battery-staple-9271!X"
 
 
@@ -67,7 +71,7 @@ def require_rejection(data, password):
 
 
 def recover(folder, app, projects=ENGINES):
-    pending = set(product(projects, ("picker", "qr")))
+    pending = set(product(projects, SAMPLES))
     results = []
     versions = {}
     seen = set()
@@ -92,8 +96,9 @@ def recover(folder, app, projects=ENGINES):
         if case["verifyDownloads"] != 0:
             raise ValueError(f"Verify-only downloaded a file in {project}/{method}")
         opened = keym2.decrypt(saved, PASSWORD)
-        if not (restored == opened == SAMPLE and case["bytes"] == len(SAMPLE)
-                and case["original"] == case["restored"] == digest(SAMPLE)):
+        expected = SAMPLES[method]
+        if not (restored == opened == expected and case["bytes"] == len(expected)
+                and case["original"] == case["restored"] == digest(expected)):
             raise ValueError(f"Plaintext mismatch for {project}/{method}")
         require_rejection(saved, "synthetic-incorrect-credential")
         require_rejection(saved[:-1] + bytes([saved[-1] ^ 1]), PASSWORD)

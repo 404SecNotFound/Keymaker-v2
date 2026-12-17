@@ -764,7 +764,7 @@ export interface SeedGridProps {
   compactSeed: boolean;
   /** The parent's reading of the gate; "unconfirmed" and "confirmed" show the confirmation. */
   seal: SeedSealState;
-  /** Ticked or unticked: confirm, for the phrase as it stands, that a mismatched checksum is right as written. */
+  /** Confirmation belongs only to the current words and import. */
   onConfirmChange: (confirmed: boolean) => void;
   overflow: string | null;
   onOverflow: (message: string) => void;
@@ -1295,13 +1295,7 @@ export function SeedGrid({
         <span key={refusal?.seq ?? 0}>{status.text}</span>
       </p>
 
-      {/*
-        The confirmation a mismatched checksum asks for. Only while the
-        mismatch is the verdict on screen, and only for the phrase it was
-        ticked on: any edit clears it. The wording does not say "wallet", for
-        the reason the status line does not: the page should not announce what
-        it holds.
-      */}
+      {/* A generated checksum and a mismatch need different explanations. */}
       {(seal === "unconfirmed" || seal === "confirmed") && (
         <label
           data-testid="seed-checksum-confirm"
@@ -1314,10 +1308,9 @@ export function SeedGrid({
             onChange={(e) => onConfirmChange(e.target.checked)}
             aria-describedby={statusId}
           />
-          <span>
-            I have checked every word against the original, and this phrase is right as written. Seal it
-            although the checksum does not match.
-          </span>
+          <span>{compactSeed && checksum?.valid
+            ? `I compared all ${count} words with my original, in order. They match.`
+            : "I have checked every word against the original, and this phrase is right as written. Seal it although the checksum does not match."}</span>
         </label>
       )}
     </div>

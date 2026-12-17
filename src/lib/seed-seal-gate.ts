@@ -15,6 +15,8 @@
  * - the checksum must have been computed for the phrase as it stands now. It
  *   is async (SHA-256), and the button stays held while it runs, so there is no
  *   moment in which a phrase that has not been checked can be sealed;
+ * - Compact SeedQR supplies entropy alone. Its generated checksum cannot
+ *   catch a scan of the wrong symbol, so the words need confirmation too;
  * - a checksum that does not match holds the button until the person confirms,
  *   for this exact phrase, that it is right as written. A phrase from a wallet
  *   that never followed the standard stays theirs to seal, but sealing it is
@@ -33,11 +35,11 @@ export type SeedSealState =
   | "incomplete"
   /** Every word is listed; the checksum for this phrase is not known yet. */
   | "checking"
-  /** The checksum matches. */
+  /** The checksum matches and no comparison is required. */
   | "valid"
-  /** The checksum does not match, and nobody has confirmed this phrase. */
+  /** A mismatch or a Compact import still needs comparison. */
   | "unconfirmed"
-  /** The checksum does not match, and this exact phrase was confirmed as written. */
+  /** The person compared this exact phrase with the original. */
   | "confirmed";
 
 /**
@@ -49,10 +51,11 @@ export function seedSealState(
   phrase: string | null,
   checksum: SeedChecksum,
   confirmedPhrase: string | null,
+  compact = false,
 ): SeedSealState {
   if (phrase === null || phrase === "") return "incomplete";
   if (checksum === null || checksum.phrase !== phrase) return "checking";
-  if (checksum.valid) return "valid";
+  if (checksum.valid && !compact) return "valid";
   return confirmedPhrase === phrase ? "confirmed" : "unconfirmed";
 }
 
