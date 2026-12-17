@@ -318,6 +318,22 @@
   display: none;
 }
 
+/* The hosted update stays in the document flow, clear of dialogs and
+   bottom actions even with a narrow viewport or a large text setting. */
+#sw-update-banner {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  font-size: .875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+#sw-update-banner:disabled { background: var(--color-inset); color: var(--color-foreground); cursor: default; }
+#sw-update-banner:focus-visible { outline: 2px solid var(--color-primary-foreground); outline-offset: -4px; }
+@media print { #sw-update-banner { display: none; } }
+
 /* Linear workspace: flat surfaces, compact chrome, one responsive form. */
 .km-topbar { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--color-border); background: var(--color-background); }
 .km-brand { display: flex; align-items: center; gap: 10px; font-size: 0.9375rem; font-weight: 500; }

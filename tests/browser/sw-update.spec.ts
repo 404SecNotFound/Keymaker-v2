@@ -90,6 +90,25 @@ async function probe<T>(page: Page, fn: () => Promise<T> | T): Promise<T | null>
 
 const cacheNames = (page: Page) => probe(page, () => caches.keys());
 
+// Ask the actual controller, even when two worker caches coexist.
+const controllerCache = (page: Page) =>
+  probe(page, () => new Promise<string | null>((resolve) => {
+    const worker = navigator.serviceWorker.controller;
+    if (!worker) return resolve(null);
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => { channel.port1.close(); resolve(null); }, 1500);
+    channel.port1.onmessage = event => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(event.data.cacheName);
+    };
+    worker.postMessage({ type: "WHICH_CACHE" }, [channel.port2]);
+  }));
+
+const skipUnsupportedWorker = (browserName: string) =>
+  test.skip(browserName === "webkit" && process.platform !== "darwin",
+    "Live update checks use the macOS WebKit service worker");
+
 /**
  * Registration state, read in one round trip.
  *
@@ -110,8 +129,8 @@ const swState = (page: Page) =>
 
 /**
  * The update script does not reload a tab that carries this mark (the
- * two-tab test below). A backup on screen that has not been saved anywhere
- * is the second thing that sets it, and saving it is what clears it.
+ * multi-tab test below). An unsaved backup keeps the mark after an
+ * encryption has cleared the original text and password.
  */
 test("a backup that has not been saved marks the tab as holding work", async ({ page }) => {
   const holding = () => page.evaluate(() => document.documentElement.hasAttribute("data-keymaker-holding"));
@@ -136,7 +155,7 @@ test.describe("service worker updates wait for the user", () => {
     browser,
     browserName,
   }) => {
-    test.skip(browserName === "webkit", "service workers are not testable in WebKit here");
+    skipUnsupportedWorker(browserName);
 
     const { dir, server } = await startOwnOrigin();
     const context = await browser.newContext();
@@ -148,6 +167,7 @@ test.describe("service worker updates wait for the user", () => {
 
       const oldCache = readFileSync(join(dir, "sw.js"), "utf8").match(CACHE_VERSION_RE)![1]!;
       await expect.poll(() => cacheNames(page)).toEqual([oldCache]);
+      await expect.poll(() => controllerCache(page)).toBe(oldCache);
 
       // Nothing pending, so nothing should be asking the user to reload.
       await expect(page.locator("#sw-update-banner")).toHaveCount(0);
@@ -187,10 +207,31 @@ test.describe("service worker updates wait for the user", () => {
       expect(await banner.evaluate((el) => el.getAttribute("role"))).toBeNull();
       expect(await banner.evaluate((el) => el.parentElement?.getAttribute("role"))).toBe("alert");
 
-      // Accepting is what promotes the worker; the page then reloads onto it.
-      await banner.click();
+      // Start work *after* the offer appears. It must become unavailable
+      // until the work clears, without promoting the worker on its own.
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.locator("#encrypt-file").setInputFiles({
+        name: "public.txt", mimeType: "text/plain", buffer: Buffer.from("public input"),
+      });
+      await expect(banner).toBeDisabled();
+      await expect(banner).toContainText("Finish or clear");
+      expect(await banner.evaluate(el => el.getBoundingClientRect().bottom <=
+        document.querySelector("main")!.getBoundingClientRect().top)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await visible(page.getByRole("button", { name: /Wipe now/i })).click();
+      await expect(banner).toBeEnabled();
+      await expect(banner).toContainText("Reload now");
+      await expect.poll(() => swState(page)).toMatchObject({ waiting: "installed" });
+      await expect.poll(() => controllerCache(page)).toBe(oldCache);
+      await Promise.all([page.waitForEvent("load"), banner.click()]);
+      await expect.poll(() => controllerCache(page)).toBe(NEW_CACHE);
+      // WebKit can leave the document that reloaded during activation
+      // reporting "activating". Check the active registration in a fresh
+      // client as well as the direct reply from the reloaded page's worker.
+      const observer = browserName === "webkit" ? await context.newPage() : page;
+      if (observer !== page) await observer.goto(page.url());
       await expect
-        .poll(() => swState(page), { message: "the accepted update takes over" })
+        .poll(() => swState(observer), { message: "the accepted update takes over" })
         .toMatchObject({ waiting: null, active: "activated", controlled: true });
 
       // Only now is the superseded version's cache evicted.
@@ -203,8 +244,53 @@ test.describe("service worker updates wait for the user", () => {
     }
   });
 
-  test("accepting an update in one tab reloads the others (R07)", async ({ browser, browserName }) => {
-    test.skip(browserName === "webkit", "service workers are not testable in WebKit here");
+  test("work started between acceptance and activation survives in the accepting tab", async ({ browser, browserName }) => {
+    skipUnsupportedWorker(browserName);
+    const { dir, server } = await startOwnOrigin();
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await page.goto(ORIGIN + appPath("/"));
+      await expect.poll(() => swState(page)).toMatchObject({ controlled: true, active: "activated" });
+      await expect(page.getByTestId("self-test-gate")).toHaveAttribute("data-self-test", "passed");
+      deployNextVersion(dir);
+      await page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg?.update();
+      });
+      const offer = page.locator("#sw-update-banner");
+      await expect(offer).toBeEnabled();
+
+      // A second click listener delivers a file selection in the same turn
+      // as SKIP_WAITING, before the new controller can report back.
+      await offer.evaluate(el => {
+        el.addEventListener("click", () => {
+          const input = document.querySelector<HTMLInputElement>("#encrypt-file")!;
+          const files = new DataTransfer();
+          files.items.add(new File(["public input"], "during-update.txt", { type: "text/plain" }));
+          input.files = files.files;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }, { once: true });
+      });
+      await offer.click();
+      await expect.poll(() => controllerCache(page)).toBe(NEW_CACHE);
+      await expect(offer).toContainText("Update ready.");
+      await expect(offer).toBeDisabled();
+      await expect(visible(page.getByText("during-update.txt"))).toBeVisible();
+      await visible(page.getByRole("button", { name: /Wipe now/i })).click();
+      await expect(offer).toBeEnabled();
+      await Promise.all([page.waitForEvent("load"), offer.press("Enter")]);
+      await expect.poll(() => controllerCache(page)).toBe(NEW_CACHE);
+      await expect(offer).toHaveCount(0);
+    } finally {
+      await context.close();
+      server.kill();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("accepting an update reloads an idle tab but preserves a seed draft (R07)", async ({ browser, browserName }) => {
+    skipUnsupportedWorker(browserName);
 
     // Promoting the waiting worker calls clients.claim() and evicts the old
     // cache for every client at once, so a second tab's controller changes even
@@ -226,17 +312,30 @@ test.describe("service worker updates wait for the user", () => {
 
     const tabA = await context.newPage();
     const tabB = await context.newPage();
+    const draft = await context.newPage();
     try {
       await tabA.addInitScript(countLoads);
       await tabB.addInitScript(countLoads);
+      await draft.addInitScript(countLoads);
+      await draft.addInitScript(() => localStorage.setItem("keymaker.guided", "off"));
       await tabA.goto(`${ORIGIN}${appPath("/")}`);
-      await tabB.goto(`${ORIGIN}${appPath("/")}`);
       await expect.poll(() => swState(tabA)).toMatchObject({ controlled: true, active: "activated" });
+      await tabB.goto(`${ORIGIN}${appPath("/")}`);
       await expect.poll(() => swState(tabB)).toMatchObject({ controlled: true, active: "activated" });
       await expect.poll(() => loads(tabA)).toBe(1);
       await expect.poll(() => loads(tabB)).toBe(1);
 
-      // A release lands and installs while both tabs are open.
+      // Start the third tab under the existing worker. A partial word is
+      // the only input. The test counter records page loads without saving it.
+      await draft.goto(ORIGIN + appPath("/"));
+      await expect.poll(() => swState(draft)).toMatchObject({ controlled: true, active: "activated" });
+      await visible(draft.getByRole("button", { name: "Seed phrase", exact: true })).click();
+      const word = draft.locator("#seed-word-1");
+      await word.fill("ca");
+      await expect(word).toHaveValue("ca");
+      await expect.poll(() => loads(draft)).toBe(1);
+
+      // A release lands and installs while all three tabs are open.
       deployNextVersion(dir);
       await tabA.evaluate(async () => {
         const reg = await navigator.serviceWorker.getRegistration();
@@ -264,6 +363,27 @@ test.describe("service worker updates wait for the user", () => {
 
       // And it is genuinely on the new version: only the new cache remains.
       await expect.poll(() => cacheNames(tabB)).toEqual([NEW_CACHE]);
+
+      // Wait for a positive signal that the third tab handled the same
+      // controller change. Merely checking the word now could race a reload.
+      const held = draft.locator("#sw-update-banner");
+      await expect.poll(() => probe(draft, () =>
+        sessionStorage.getItem("swLoads") !== "1" ||
+        document.getElementById("sw-update-banner")?.textContent?.includes("updated in another tab")
+      )).toBe(true);
+      expect(await loads(draft), "another tab's update reloaded the draft").toBe(1);
+      await expect(held).toContainText("updated in another tab");
+      await expect(held).toBeDisabled();
+      await expect.poll(() => controllerCache(draft)).toBe(NEW_CACHE);
+      await expect(word).toHaveValue("ca");
+      await word.fill("cat");
+      await expect(word).toHaveValue("cat");
+      await visible(draft.getByRole("button", { name: /Wipe now/i })).click();
+      await expect(word).toHaveValue("");
+      await expect(held).toBeEnabled();
+      await held.press("Enter");
+      await expect.poll(() => loads(draft)).toBe(2);
+      await expect.poll(() => cacheNames(draft)).toEqual([NEW_CACHE]);
     } finally {
       await context.close();
       server.kill();
@@ -272,12 +392,11 @@ test.describe("service worker updates wait for the user", () => {
   });
 
   /**
-   * Review of 10 November, 2.2. R07 above reloads every other tab, which is
-   * right for a tab with nothing in it. A tab showing one-time recovery
+   * Review of 10 November, 2.2. R07 reloads idle tabs. A tab showing one-time recovery
    * shares lost them to a click made somewhere else.
    */
   test("a tab showing one-time shares is not reloaded by an update accepted elsewhere", async ({ browser, browserName }) => {
-    test.skip(browserName === "webkit", "service workers are not testable in WebKit here");
+    skipUnsupportedWorker(browserName);
     test.setTimeout(180_000);
 
     const { dir, server } = await startOwnOrigin();
@@ -300,8 +419,8 @@ test.describe("service worker updates wait for the user", () => {
       await tabA.addInitScript(countLoads);
       await tabB.addInitScript(countLoads);
       await tabA.goto(`${ORIGIN}${appPath("/")}`);
-      await tabB.goto(`${ORIGIN}${appPath("/")}`);
       await expect.poll(() => swState(tabA)).toMatchObject({ controlled: true, active: "activated" });
+      await tabB.goto(`${ORIGIN}${appPath("/")}`);
       await expect.poll(() => swState(tabB)).toMatchObject({ controlled: true, active: "activated" });
 
       // Tab B seals a note with a share set and is left showing the shares.
@@ -335,9 +454,16 @@ test.describe("service worker updates wait for the user", () => {
       expect(await loads(tabB), "an update accepted in another tab reloaded the tab showing shares").toBe(1);
       await expect(shares, "the one-time shares were destroyed by another tab's update").toBeVisible();
 
-      // Once the shares are saved, the banner reloads onto the new version.
+      // Dismissing shares does not save the only copy of the backup.
+      const reload = tabB.locator("#sw-update-banner");
+      await expect(reload).toBeDisabled();
       await tabB.getByRole("dialog").getByRole("button", { name: "I have saved these shares" }).click();
-      await tabB.locator("#sw-update-banner").click();
+      await expect(reload).toBeDisabled();
+      const saved = tabB.waitForEvent("download");
+      await visible(tabB.getByRole("button", { name: /Download \.keym/ })).click();
+      expect(await (await saved).failure()).toBeNull();
+      await expect(reload).toBeEnabled();
+      await reload.click();
       await expect.poll(() => loads(tabB), { message: "the held tab reloads when asked" }).toBe(2);
       await expect.poll(() => cacheNames(tabB)).toEqual([NEW_CACHE]);
     } finally {
