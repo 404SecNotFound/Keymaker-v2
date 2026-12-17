@@ -6,12 +6,16 @@
 | --- | --- |
 | Switch away from Encrypt or Decrypt until the browser marks the page hidden | Revealed passwords, text, seed words and recovered text return to their masked state. The decrypted QR dialog hides both its preview and the canvas used for PNG export. Revealing the code again takes a separate action. |
 | Return after a short absence | The draft and selected input remain. The word picker closes and drops any unfinished choice. A focused seed cell keeps its place. Resume editing to see the word and its suggestions again. |
-| Leave the form idle for five minutes | The lock clears passwords, drafts, file selections and decrypted output. The last 30 seconds offer **Keep open**, including inside the word picker, SeedQR reader, seed preparation guide and recovered QR dialog. A running derivation can finish. |
+| Hide or freeze the page during a camera scan | Both readers stop the camera. The recovery scanner discards partial strips. Starting the camera again takes a separate action. |
+| Leave the form idle for five minutes | The lock clears passwords, drafts, file selections and decrypted output. An open scanner starts the timer even on an empty form. The last 30 seconds offer **Keep open** in the form and its dialogs. The timer lets an active derivation finish. |
+| Navigate away or return from the back-forward cache | On page exit Keymaker clears the working form and stops active worker operations. It ignores late results from work running on the main thread. A restored page repeats the lock check before resuming. |
 | Copy something with Keymaker | After 60 seconds Keymaker attempts to overwrite the current entry. This can erase something copied later. A refused write leaves a retry notice. **Clear now** attempts the write immediately. |
 | Hide Audio or leave its tab | Audio discards its secret input, password and recovered output. A selected secret file alone also starts the five-minute idle timer. |
 
-The idle lock preserves the only unsaved encrypted text backup and freshly
-issued recovery shares. **Issued shares can remain readable.** Secure them
+The lock preserves an unsaved encrypted text backup and freshly issued
+recovery shares while the document survives. If a streamed file is already
+in its final close, Keymaker lets that close finish so the receipt and
+one-time shares can appear. **Issued shares can remain readable.** Secure them
 and dismiss them explicitly. Use **Wipe now** to discard the working form
 once you have secured the backup. Files saved to disk, screenshots, synced
 copies, clipboard history and the original QR image remain outside this
@@ -25,6 +29,9 @@ person with access to the session may still read it. A second visible
 window can take focus without hiding the page. The OS can take a preview
 before sending [a visibility event](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event).
 A clean return does not establish that the preview was private.
+Browsers can discard a page without delivering a
+[`pagehide` event](https://developer.mozilla.org/en-US/docs/Web/API/Window/pagehide_event).
+Save the backup and secure the shares before leaving the page.
 
 Both timers use the earlier of the wall and monotonic deadlines. This lets
 the monotonic clock cover a backward system clock correction while the
@@ -45,12 +52,12 @@ export KEYMAKER_BASE_PATH=/Keymaker-v2 NEXT_TELEMETRY_DISABLED=1
 export KEYMAKER_BUILD_ID="$(git rev-parse HEAD)"
 npm run build
 npm run build:offline
-npm run test:browser -- session-privacy.spec.ts seed-entry.spec.ts seedqr-import.spec.ts --project=chromium --project=firefox --project=webkit
+npm run test:browser -- session-privacy.spec.ts seed-entry.spec.ts seedqr-import.spec.ts worker.spec.ts stream-save.spec.ts --project=chromium --project=firefox --project=webkit
 npm run test:offline-ui
 ```
 
 [These checks](../../tests/browser/session-privacy.spec.ts) use a virtual
-page clock, simulated visibility changes, an in-memory clipboard and
+page clock, simulated camera streams and page transitions, an in-memory clipboard and
 synthetic input. They leave the system clock and clipboard alone. Both
 commands include seed entry and SeedQR. Each verifies a saved download
 and recovers the same bytes in a new session. The standalone check also
@@ -73,5 +80,9 @@ observation. Do not record personal identifiers or secret values.
    draft. Check the announcement and keyboard focus in each dialog.
 4. Reopen an actual saved sample for verification. Use a clean session to
    recover it separately and compare the plaintext digest.
+5. Hide the page during a recovery scan. Check the camera indicator, return
+   and confirm that the scan stays closed. Restart it and check that it has
+   no previous strips. Navigate away during encryption and check the form on
+   Back for a retained draft or a late result.
 
 A desktop browser at phone width cannot establish any of these device results.

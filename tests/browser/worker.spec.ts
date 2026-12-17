@@ -167,6 +167,48 @@ test("encryption still works when the worker script cannot load", async ({ page 
   expect(container.startsWith("keym2:")).toBe(true);
 });
 
+test("pagehide disowns a main-thread derivation even when WebCrypto completes late", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "Worker", { configurable: true, value: class {
+      constructor() { throw new Error("Worker construction blocked by the test"); }
+    } });
+  });
+  await page.goto("/");
+  await useTextMode(page);
+  await selectCrypto(page, "pbkdf2", "aes");
+  const input = visible(page.getByPlaceholder("Enter text to encrypt"));
+  const password = visible(page.getByPlaceholder("Enter a strong password"));
+  await input.fill("synthetic navigation sample");
+  await password.fill(STRONG_PASSWORD);
+  // Hold a real result at the WebCrypto boundary until the next draft exists.
+  await page.evaluate(() => {
+    const derive = crypto.subtle.deriveBits.bind(crypto.subtle);
+    crypto.subtle.deriveBits = async (...args) => {
+      const bits = await derive(...args);
+      if (typeof args[0] === "object" && args[0].name === "PBKDF2") {
+        crypto.subtle.deriveBits = derive;
+        document.body.dataset.derivation = "held";
+        await new Promise(resolve => window.addEventListener("release-result", resolve, { once: true }));
+        document.body.dataset.derivation = "released";
+      }
+      return bits;
+    };
+  });
+  await visible(page.getByRole("button", { name: "Encrypt Text", exact: true })).click();
+  await expect(page.locator("body")).toHaveAttribute("data-derivation", "held");
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+  await expect(input).toHaveValue("");
+  await expect(password).toHaveValue("");
+  await input.fill("second synthetic draft");
+  await password.fill("second dummy passphrase for test");
+  await page.evaluate(() => window.dispatchEvent(new Event("release-result")));
+  await expect(page.locator("body")).toHaveAttribute("data-derivation", "released");
+  await expect(page.getByTestId("cancel-operation")).toHaveCount(0);
+  await expect(page.locator("#output-text")).toHaveCount(0);
+  await expect(input).toHaveValue("second synthetic draft");
+  await expect(password).toHaveValue("second dummy passphrase for test");
+});
+
 /**
  * The way out of a long derivation, and the notice that says one is coming.
  *

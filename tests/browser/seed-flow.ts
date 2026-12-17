@@ -51,7 +51,7 @@ async function selectBackup(page: Page, path: string, saved: string) {
 // Use the actual download for both operations. Only the clean context may
 // write plaintext, and its bytes must agree with the synthetic input.
 export async function verifySeedBackup(
-  seal: Page, browser: Browser, info: TestInfo, method: "picker" | "qr", expected: Buffer,
+  seal: Page, browser: Browser, info: TestInfo, method: "picker" | "qr" | "compact", expected: Buffer,
 ) {
   const saved = info.outputPath("synthetic.keym");
   const restored = info.outputPath("synthetic.txt");

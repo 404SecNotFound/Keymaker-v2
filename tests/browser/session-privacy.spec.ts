@@ -19,6 +19,126 @@ const password = (page: Page) => visible(page.getByPlaceholder("Enter a strong p
 const adjustWallClock = async (page: Page, ms: number) =>
   page.clock.setSystemTime(await page.evaluate(() => Date.now()) + ms);
 
+test("pagehide cancels an active worker and clears the form before suspension", async ({ page }) => {
+  await start(page);
+  await useTextMode(page);
+  const input = visible(page.getByPlaceholder("Enter text to encrypt"));
+  await input.fill("synthetic navigation test");
+  await password(page).fill(STRONG_PASSWORD);
+  // Dispatch at the real worker handoff, before its answer can be delivered.
+  // No artificial delay or assumption about how fast the KDF runs.
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, message, ...rest) {
+      Reflect.apply(send, this, [message, ...rest]);
+      if (message?.op !== "encrypt") return;
+      const stop = this.terminate.bind(this);
+      this.terminate = () => { stop(); document.body.dataset.cancelled = "yes"; };
+      queueMicrotask(() => {
+        window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+        const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+          'input[placeholder*="strong password"], textarea[placeholder*="text to encrypt"]'
+        );
+        document.body.dataset.wiped = String(fields.length >= 2 && Array.from(fields).every(f => !f.value));
+      });
+    } as typeof Worker.prototype.postMessage;
+  });
+  await button(page, "Encrypt Text").click();
+  await expect(page.locator("body")).toHaveAttribute("data-cancelled", "yes");
+  await expect(page.locator("body")).toHaveAttribute("data-wiped", "true");
+  await expect(password(page)).toHaveValue("");
+  await expect(input).toHaveValue("");
+  await expect(page.getByTestId("cancel-operation")).toHaveCount(0);
+  await expect(page.locator("#output-text")).toHaveCount(0);
+  await expect(button(page, "Encrypt Text")).toBeDisabled();
+});
+
+test("a persisted return clears a draft even if pagehide was missed", async ({ page }) => {
+  await start(page);
+  await password(page).fill(STRONG_PASSWORD);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false })));
+  await expect(password(page)).toHaveValue(STRONG_PASSWORD);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(password(page)).toHaveValue("");
+});
+
+async function recoveryCamera(page: Page, delayPermission = false) {
+  await page.addInitScript(delay => {
+    let scans = 0;
+    Object.defineProperty(window, "BarcodeDetector", { configurable: true, value: class {
+      async detect(canvas: HTMLCanvasElement) {
+        // Hold the second frame until after this scanner closes. Neither the
+        // first partial strip nor the delayed result may reach a new scan.
+        if (++scans === 1) return [{ rawValue: "KMSHARE2:synthetic" }];
+        if (scans !== 2) return [];
+        document.body.dataset.frame = "held";
+        await new Promise(resolve => window.addEventListener("release-frame", resolve, { once: true }));
+        document.body.dataset.frame = canvas.width === 0 && canvas.height === 0 ? "cleared" : "retained";
+        return [{ rawValue: "KMSHARE2:late" }];
+      }
+    }});
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      async getUserMedia() {
+        const state = document.body.dataset;
+        state.requests = String(Number(state.requests ?? 0) + 1);
+        if (delay) await new Promise(resolve => window.addEventListener("allow-camera", resolve, { once: true }));
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 120;
+        const stream = canvas.captureStream(5);
+        const id = setInterval(() => canvas.getContext("2d")!.fillRect(0, 0, 120, 120), 50);
+        const track = stream.getVideoTracks()[0]!;
+        const stop = track.stop.bind(track);
+        track.stop = () => { stop(); clearInterval(id); state.stopped = track.readyState; };
+        return stream;
+      },
+    }});
+  }, delayPermission);
+  await start(page);
+  await page.getByRole("tab", { name: "Decrypt", exact: true }).click();
+  await useTextMode(page);
+  await button(page, "Use recovery shares").click();
+  await button(page, "Scan strips with the camera").click();
+  await expect(page.locator("body")).toHaveAttribute("data-requests", "1");
+}
+
+test("hiding stops the recovery camera and discards partial scans until explicit restart", async ({ page }) => {
+  await recoveryCamera(page);
+  await expect(button(page, "Use what was read")).toBeEnabled();
+  await expect(page.locator("body")).toHaveAttribute("data-frame", "held");
+  await visibility(page, true);
+  await expect(page.locator("body")).toHaveAttribute("data-stopped", "ended");
+  await page.evaluate(() => window.dispatchEvent(new Event("release-frame")));
+  await expect(page.locator("body")).toHaveAttribute("data-frame", "cleared");
+  await visibility(page, false);
+  await expect(page.getByTestId("camera-scan")).toHaveCount(0);
+  await expect(page.locator("body")).toHaveAttribute("data-requests", "1");
+  await button(page, "Scan strips with the camera").click();
+  await expect(page.locator("body")).toHaveAttribute("data-requests", "2");
+  await expect(button(page, "Use what was read")).toBeDisabled();
+  await page.evaluate(() => document.dispatchEvent(new Event("freeze")));
+  await expect(page.getByTestId("camera-scan")).toHaveCount(0);
+});
+
+test("camera permission granted after pagehide immediately releases the late stream", async ({ page }) => {
+  await recoveryCamera(page, true);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new Event("allow-camera"));
+  });
+  await expect(page.locator("body")).toHaveAttribute("data-stopped", "ended");
+  await expect(page.getByTestId("camera-scan")).toHaveCount(0);
+});
+
+test("the recovery camera alone arms the idle lock on an empty form", async ({ page }) => {
+  await page.clock.install();
+  await recoveryCamera(page);
+  await page.clock.fastForward("04:40");
+  await expect(page.getByTestId("camera-scan").getByRole("button", { name: "Keep open" })).toBeVisible();
+  await page.clock.fastForward("00:25");
+  await expect(page.locator("body")).toHaveAttribute("data-stopped", "ended");
+  await expect(page.getByTestId("camera-scan")).toHaveCount(0);
+});
+
 test("a short tab switch masks the password and seed words and retains the draft", async ({ page }) => {
   await start(page);
   await button(page, "Seed phrase").click();

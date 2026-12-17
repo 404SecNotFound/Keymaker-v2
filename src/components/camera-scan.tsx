@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
 import { Camera } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SessionDialogContent } from "@/components/encryptor/shared-ui";
 import { Button } from "@/components/ui/button";
 import { decodeAllQrInFrame } from "@/lib/qr-decode";
 import { cameraProgress, describeCameraProgress } from "@/lib/camera-progress";
@@ -31,14 +33,24 @@ const FRAME_INTERVAL_MS = 250;
 /** Share camera lifetime and frame pacing, never the two readers' results. */
 export function useQrCamera(
   open: boolean,
+  onHide: () => void,
   onFrame: (video: HTMLVideoElement, signal: AbortSignal) => Promise<void>
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
 
-  useEffect(() => {
+  // Commit the close and run layout cleanup before the browser can suspend
+  // the page. A new capture always requires another user action.
+  useMaskOnHide(() => {
+    if (open) onHide();
+  });
+  useLayoutEffect(() => {
     if (!open) return;
+    if (document.hidden) {
+      onHide();
+      return;
+    }
     let stream: MediaStream | null = null;
     let timer: number | undefined;
     let busy = false;
@@ -70,8 +82,10 @@ export function useQrCamera(
         setStarting(false);
         return;
       }
-      if (signal.aborted) {
+      // The permission prompt may finish after close, hide or unmount.
+      if (signal.aborted || document.hidden) {
         stream.getTracks().forEach((t) => t.stop());
+        if (!signal.aborted) onHide();
         return;
       }
       video = videoRef.current;
@@ -83,8 +97,8 @@ export function useQrCamera(
       try {
         await video.play();
       } catch {
-        stream.getTracks().forEach(t => t.stop());
         if (!signal.aborted) {
+          stream.getTracks().forEach(t => t.stop());
           setStarting(false);
           setError("The camera preview could not start. Try choosing an image.");
         }
@@ -131,7 +145,7 @@ export function CameraScanDialog({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const codesRef = useRef<string[]>([]);
   const [codes, setCodes] = useState<string[]>([]);
-  const { videoRef, error, starting } = useQrCamera(open, async (video, signal) => {
+  const { videoRef, error, starting } = useQrCamera(open, () => onOpenChange(false), async (video, signal) => {
     canvasRef.current ??= document.createElement("canvas");
     const read = await decodeAllQrInFrame(video, canvasRef.current);
     if (signal.aborted) return;
@@ -145,7 +159,7 @@ export function CameraScanDialog({
     }
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     return () => {
       // What was read is key material, and the scratch canvas still holds the
@@ -154,6 +168,7 @@ export function CameraScanDialog({
       codesRef.current = [];
       setCodes([]);
       const canvas = canvasRef.current;
+      canvasRef.current = null;
       if (canvas) {
         canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
         canvas.width = 0;
@@ -165,7 +180,7 @@ export function CameraScanDialog({
   const progress = cameraProgress(codes);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg" data-testid="camera-scan">
+      <SessionDialogContent className="max-w-lg" data-testid="camera-scan">
         <DialogHeader>
           <DialogTitle>Scan with the camera</DialogTitle>
           <DialogDescription>
@@ -206,7 +221,7 @@ export function CameraScanDialog({
             Use what was read
           </Button>
         </div>
-      </DialogContent>
+      </SessionDialogContent>
     </Dialog>
   );
 }
