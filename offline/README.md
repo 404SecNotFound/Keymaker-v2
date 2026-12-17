@@ -69,7 +69,10 @@ against `KEYMAKER_BUILD_ID` before and after the run. It uses the configured
 browsers without a web server or a hosted build. HTTP(S)
 routes are blocked. Chromium and Firefox also use offline emulation.
 Each seed entry, SeedQR and session privacy test must pass on the first
-attempt in every engine. The camera and clipboard are simulated.
+attempt in every engine. The camera and clipboard are simulated. The session checks request a
+leave warning for an unsaved backup and for one-time shares after a file
+download. They test event cancellation. A physical browser may suppress
+the prompt.
 
 In each browser, the touch picker, an exported and reimported Standard PNG
 and a confirmed Compact SeedQR produce separate synthetic backups.
@@ -269,6 +272,12 @@ must stay in the captured text, without a live script element, marker
 effect, input or worker. The tests also change the title, suppress the
 parser write on the unmodified file, and change the executable. Each
 must prevent the workspace from starting.
+
+The image controls select Docs, Recovery, Workspace and Encrypt in turn.
+They scroll the illustration into view so that lazy loading can start,
+require a successful decode and check its exact data URL against the
+corresponding source file. Every visible image must still be embedded
+and have a positive natural width.
 
 ## Release blockers and scope
 

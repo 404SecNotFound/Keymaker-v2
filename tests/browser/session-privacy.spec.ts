@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { decryptText, encryptText, STRONG_PASSWORD, useTextMode, visible } from "./helpers";
+import { decryptText, encryptText, selectCrypto, STRONG_PASSWORD, useTextMode, visible } from "./helpers";
 import { button, grid, start } from "./seed-flow";
 import { phraseFromEntropy } from "./seed-synthetic";
 
@@ -376,3 +376,45 @@ for (const action of ["Pick words", "Import SeedQR"] as const) {
     await expect(grid(page).first()).toHaveValue("");
   });
 }
+
+// Synthetic cancellation tests the request even if a browser suppresses
+// the prompt. Neither the event nor the guard receives backup data.
+const asksToStay = (page: Page) => page.evaluate(() =>
+  !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+);
+
+test("only the unsaved output requests a leave warning, including from another panel", async ({ page }) => {
+  await start(page);
+  await useTextMode(page);
+  expect(await asksToStay(page)).toBe(false);
+  const original = await encryptText(page, "Public sample for a reload test.", STRONG_PASSWORD);
+  const backup = visible(page.locator("#output-text"));
+  expect(await asksToStay(page)).toBe(true);
+  await visible(page.getByRole("tab", { name: "Decrypt" })).click();
+  expect(await asksToStay(page)).toBe(true);
+  await visible(page.getByRole("tab", { name: "Encrypt" })).click();
+  await expect(backup).toHaveValue(original);
+  const download = page.waitForEvent("download");
+  await visible(page.getByRole("button", { name: /Download \.keym/ })).click();
+  expect(await (await download).failure()).toBeNull();
+  expect(await asksToStay(page)).toBe(false);
+});
+
+test("one-time shares alone still ask before leaving after a file download", async ({ page }) => {
+  await start(page);
+  await selectCrypto(page, "pbkdf2", "aes");
+  await visible(page.getByRole("switch", { name: "Recovery shares" })).click();
+  await page.locator("#encrypt-file").setInputFiles({
+    name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic example"),
+  });
+  await password(page).fill(STRONG_PASSWORD);
+  expect(await asksToStay(page)).toBe(false);
+  const download = page.waitForEvent("download");
+  await button(page, "Encrypt File").click();
+  expect(await (await download).failure()).toBeNull();
+  const shares = page.getByRole("dialog").getByRole("button", { name: "I have saved these shares" });
+  await expect(shares).toBeVisible();
+  expect(await asksToStay(page)).toBe(true);
+  await shares.click();
+  expect(await asksToStay(page)).toBe(false);
+});

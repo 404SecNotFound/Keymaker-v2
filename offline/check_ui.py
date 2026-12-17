@@ -15,7 +15,7 @@ import keym2
 ENGINES = ("chromium", "firefox", "webkit")
 WITH_EXTRA = (*ENGINES, "firefox-extra")
 # Minimum number of cases per browser. New cases run automatically.
-MINIMUM = {"seed-entry.spec.ts": 8, "seedqr-import.spec.ts": 13, "session-privacy.spec.ts": 19}
+MINIMUM = {"seed-entry.spec.ts": 8, "seedqr-import.spec.ts": 13, "session-privacy.spec.ts": 21}
 # Fixed synthetic samples only. Picker and Standard use 16 bytes of 0x7f.
 SAMPLE = b"legal winner thank year wave sausage worth useful legal winner thank yellow"
 # The 32-byte binary test symbol in tests/browser/compact-symbols.ts.

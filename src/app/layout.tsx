@@ -137,89 +137,66 @@ export default function RootLayout({
                 document.documentElement.style.display = 'none';
               }
 
-              // The new worker waits rather than taking over (see public/sw.js).
-              // This side of the handoff spots it waiting, offers the swap, and
-              // performs it only when the user accepts — so a version change can
-              // never land in the middle of an encryption.
+              // A replacement waits for consent. Accepting it in any tab
+              // changes the controller in every tab. Only idle tabs reload.
               if ('serviceWorker' in navigator) {
-                // True when this page loaded already under a controller. A
-                // controllerchange on such a page means its worker was replaced
-                // by a new version — whether this tab accepted the update or
-                // another tab did and promoted the worker for every client at
-                // once. Either way this tab is now running old page code against
-                // a new worker whose cache no longer holds the old chunks, so it
-                // must reload. A page that loaded with NO controller is seeing
-                // its first worker claim it (first install) and must not bounce
-                // a new visitor.
                 var hadController = navigator.serviceWorker.controller !== null;
+                var activating = false;
+                var replacementNotice = '';
                 var reloaded = false;
-                // True once this tab's own banner was pressed.
-                var accepted = false;
+                var updateButton;
+
+                function holdingWork() {
+                  return document.documentElement.hasAttribute('data-keymaker-holding');
+                }
+
+                function showUpdateState() {
+                  var held = holdingWork();
+                  var message = replacementNotice || 'A new version of Keymaker is ready.';
+                  updateButton.disabled = activating || held;
+                  updateButton.textContent = activating ? 'Updating…' : message +
+                    (held ? ' Finish or clear your work to enable reload.' : ' Reload now');
+                }
 
                 function offerUpdate(registration) {
-                  if (document.getElementById('sw-update-banner')) return;
-
-                  var banner = document.createElement('button');
-                  banner.id = 'sw-update-banner';
-                  banner.type = 'button';
-                  banner.style.cssText = 'position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:9999;background:#F5F3F1;color:#14120F;padding:0.75rem 1.25rem;border:1px solid rgba(255,255,255,0.18);border-radius:9999px;font:inherit;font-size:0.875rem;font-weight:500;cursor:pointer;';
-                  banner.textContent = 'A new version of Keymaker is ready — tap to reload';
-                  banner.onclick = function() {
-                    // Nothing swaps until this click. Promoting the waiting
-                    // worker triggers controllerchange, which reloads the page
-                    // onto the new version.
-                    accepted = true;
-                    banner.disabled = true;
-                    banner.textContent = 'Updating…';
-                    if (registration.waiting) {
+                  if (updateButton) return;
+                  updateButton = document.createElement('button');
+                  updateButton.id = 'sw-update-banner';
+                  updateButton.type = 'button';
+                  updateButton.onclick = function() {
+                    // Check again even if the observer has not run yet.
+                    if (holdingWork() || activating) return;
+                    if (!replacementNotice && registration && registration.waiting) {
+                      activating = true;
+                      showUpdateState();
                       registration.waiting.postMessage({ type: 'SKIP_WAITING' });
                     } else {
                       window.location.reload();
                     }
                   };
-                  // The announcement lives on a wrapper, not on the button.
-                  // role="alert" on the button itself replaced its button
-                  // role, and an alert takes no name from its content, so
-                  // assistive technology was handed a nameless control (axe
-                  // button-name, critical). The wrapper announces the text
-                  // when it is inserted. The button inside stays a button.
+                  // Keep the alert role on the wrapper so the button retains
+                  // its accessible name and role. Never cover a save control.
                   var live = document.createElement('div');
                   live.setAttribute('role', 'alert');
-                  live.appendChild(banner);
-                  document.body.appendChild(live);
+                  live.appendChild(updateButton);
+                  document.body.prepend(live);
+                  showUpdateState();
+                  new MutationObserver(showUpdateState).observe(document.documentElement, {
+                    attributeFilter: ['data-keymaker-holding']
+                  });
                 }
 
-                // Reload whenever a controller that was already in place is
-                // replaced — the running version genuinely changed. This fires
-                // in the tab that accepted the update and, because promoting the
-                // worker claims every client at once, in any other open tab too:
-                // those tabs would otherwise keep serving old page code from a
-                // cache the new worker has evicted, which fails offline on the
-                // next lazily imported chunk. The first-install claim of a page
-                // that had no controller is the one case that must not reload,
-                // so it does not bounce a first-time visitor.
                 navigator.serviceWorker.addEventListener('controllerchange', function() {
+                  // Do not bounce a new visitor on the very first install.
                   if (!hadController) { hadController = true; return; }
                   if (reloaded) return;
-                  // Another tab accepted the update, and this one is showing
-                  // something that exists nowhere else: one-time recovery
-                  // shares, a backup not yet saved, or a job that is running.
-                  // The app marks that on the root element. A reload here
-                  // would destroy it with nobody having asked, so this tab
-                  // says what happened and waits to be told. Its page code is
-                  // already loaded and keeps working. What it gives up until
-                  // it reloads is fetching a part it has not loaded yet while
-                  // offline, which is the smaller loss.
-                  if (!accepted && document.documentElement.hasAttribute('data-keymaker-holding')) {
-                    var held = document.getElementById('sw-update-banner');
-                    if (!held) {
-                      offerUpdate({ waiting: null });
-                      held = document.getElementById('sw-update-banner');
-                    }
-                    if (held) {
-                      held.textContent = 'Keymaker was updated in another tab. Save your work, then tap to reload';
-                      held.onclick = function() { window.location.reload(); };
-                    }
+                  // Work can start even in the accepting tab between the click
+                  // and activation. Do not destroy it or auto-reload on clear.
+                  if (holdingWork()) {
+                    replacementNotice = activating ? 'Update ready.' : 'Keymaker was updated in another tab.';
+                    activating = false;
+                    offerUpdate(null);
+                    showUpdateState();
                     return;
                   }
                   reloaded = true;
