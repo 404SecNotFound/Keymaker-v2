@@ -149,6 +149,9 @@ export async function instrument(page: Page, opts: { removeDialog?: boolean } = 
             },
             close: async () => {
               if (record.mode === "pagehide-on-close") {
+                document.body.dataset.warnedOnClose = String(!window.dispatchEvent(
+                  new Event("beforeunload", { cancelable: true })
+                ));
                 window.dispatchEvent(new Event("pagehide"));
                 const password = document.querySelector<HTMLInputElement>('input[placeholder*="strong password"]');
                 document.body.dataset.clearedOnClose = String(password?.value === "");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
+import { useUpdateHold, useLeaveWarning } from "@/hooks/use-update-hold";
 import { flushSync } from "react-dom";
 import { deadlineAfter, remainingMs, type Deadline } from "@/lib/session-deadline";
 import { portable, showBuildDetails } from "@/lib/portable";
@@ -624,6 +625,17 @@ export function useEncryptorState() {
    * and is retried the moment the page is in a position to succeed.
    */
   const [clipboardClearPending, setClipboardClearPending] = useState(false);
+  // A background clear can take time to resolve or reject. Keep the update
+  // guard through the gap between dropping the deadline and arming a retry.
+  const [clipboardWrites, setClipboardWrites] = useState(0);
+  const writeClipboard = useCallback(async (value: string) => {
+    setClipboardWrites(n => n + 1);
+    try {
+      await navigator.clipboard.writeText(value);
+    } finally {
+      setClipboardWrites(n => n - 1);
+    }
+  }, []);
 
   // Auto-lock. idleDeadlineRef is a ref because it is written on every pointer
   // and key event: as state it would re-render the whole tool on mouse-down.
@@ -1099,7 +1111,7 @@ export function useEncryptorState() {
         // A refusal is not the end of it. The write needs document focus,
         // and a background tab does not have it, so the clear is kept armed
         // and retried on return rather than silently abandoned.
-        navigator.clipboard.writeText('').catch(() => setClipboardClearPending(true));
+        writeClipboard('').catch(() => setClipboardClearPending(true));
         return;
       }
       setClipboardSecondsLeft(left);
@@ -1117,7 +1129,7 @@ export function useEncryptorState() {
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onReturn);
     };
-  }, [clipboardDeadline]);
+  }, [clipboardDeadline, writeClipboard]);
 
   /**
    * Retry a refused clipboard clear as soon as the page can plausibly succeed.
@@ -1132,8 +1144,7 @@ export function useEncryptorState() {
     if (!clipboardClearPending) return;
     let cancelled = false;
     const retry = () => {
-      navigator.clipboard
-        .writeText('')
+      writeClipboard('')
         .then(() => {
           if (!cancelled) setClipboardClearPending(false);
         })
@@ -1150,7 +1161,7 @@ export function useEncryptorState() {
       window.removeEventListener("pointerdown", retry);
       window.removeEventListener("keydown", retry);
     };
-  }, [clipboardClearPending]);
+  }, [clipboardClearPending, writeClipboard]);
 
   useEffect(() => {
     if (!window.crypto || !window.crypto.subtle || !window.crypto.getRandomValues) {
@@ -1511,8 +1522,7 @@ export function useEncryptorState() {
     if (clipboardArmedRef.current) {
       clipboardArmedRef.current = false;
       setClipboardDeadline(null);
-      navigator.clipboard
-        .writeText('')
+      writeClipboard('')
         .then(() => setClipboardClearPending(false))
         .catch(() => setClipboardClearPending(true));
     }
@@ -1622,7 +1632,7 @@ export function useEncryptorState() {
     // transcription produces none of those. Wiping on a five-minute idle is
     // therefore aimed precisely at the user who is doing the right thing.
     if (!opts?.sparingIssuedShares) setIssuedShares(null);
-  }, [setPending, cancelCalibration]);
+  }, [setPending, cancelCalibration, writeClipboard]);
 
   /**
    * Clear the secrets *and* return the form to its defaults.
@@ -2029,8 +2039,8 @@ export function useEncryptorState() {
 
   /**
    * A backup is on screen and no export (download, print, save) has been started
-   * from it. The one definition: the cross-tab update guard (`holdsUnsaved`) and
-   * the S-06 input-switch question below both read it. A File-mode backup has
+   * from it. The cross-tab update guard and the S-06 input-switch question
+   * below both read it. A File-mode backup has
    * `onScreen` false (it was written to a file as it was sealed) and a seal that
    * is still running is not in the "created" phase, so neither counts.
    */
@@ -2508,7 +2518,7 @@ export function useEncryptorState() {
     clipboardArmedRef.current = false;
     setClipboardDeadline(null);
     try {
-      await navigator.clipboard.writeText('');
+      await writeClipboard('');
       setClipboardClearPending(false);
     } catch {
       // Writing needs document focus. A click normally brings that with it,
@@ -2516,11 +2526,11 @@ export function useEncryptorState() {
       // notice says so, rather than the button appearing to have worked.
       setClipboardClearPending(true);
     }
-  }, []);
+  }, [writeClipboard]);
 
   const handleCopy = useCallback((textToCopy: string) => {
     if (!textToCopy) return;
-    navigator.clipboard.writeText(textToCopy).then(() => {
+    writeClipboard(textToCopy).then(() => {
       // Says what it can do, not what the user wants to hear.
       //
       // The timer overwrites the *current* clipboard entry, and that is the
@@ -2546,7 +2556,7 @@ export function useEncryptorState() {
     }).catch(() => {
        toast({ title: "Failed to copy", variant: "destructive" });
     });
-  }, [toast]);
+  }, [toast, writeClipboard]);
 
   /**
    * Make a key file and hand it to the person.
@@ -4347,20 +4357,17 @@ export function useEncryptorState() {
     return changes.length > 0 ? changes : null;
   }, [workflow, currentSettings, mode, inputType, file, textSecret]);
   const exportsStarted = useMemo(() => latestExports(workflow), [workflow]);
-  /**
-   * Review of 10 November, 2.2. Whether this tab holds something that exists
-   * nowhere else: recovery shares shown once, a backup on screen that has not
-   * been downloaded, printed or copied, or a job that is running. The update
-   * script in layout.tsx reads the mark and does not reload this tab when a
-   * different tab accepts an update.
-   */
-  const holdsUnsaved = issuedShares !== null || isLoading || unexportedBackup;
-  useEffect(() => {
-    const root = document.documentElement;
-    if (holdsUnsaved) root.setAttribute("data-keymaker-holding", "");
-    else root.removeAttribute("data-keymaker-holding");
-    return () => root.removeAttribute("data-keymaker-holding");
-  }, [holdsUnsaved]);
+  // A controller change can land during entry, long before a job starts.
+  // Reuse the lock's inventory (including issued shares) and also protect
+  // work that can outlast the draft, including the clipboard clear.
+  useUpdateHold(
+    hasSecretsToLock || unexportedBackup || qrScanBusy || calibrating ||
+    clipboardDeadline !== null || clipboardClearPending || clipboardWrites > 0
+  );
+  // S-49. Arm during the operation. A file can enter close() before
+  // React renders saveCommitting, and only later deliver one-time shares.
+  useLeaveWarning(unexportedBackup || issuedShares !== null || isLoading);
+
   /**
    * Section 06d. What has changed since the verify on screen checked its
    * input, or null while the form still holds exactly that. A successful
@@ -4646,11 +4653,10 @@ export function useEncryptorState() {
     });
     items.push({
       id: "verify-build", group: "Reference", label: "Verify this build",
-      hint: portable ? "Local file" : "verify.html", icon: ShieldCheck,
+      hint: portable ? "Local file" : "New tab", icon: ShieldCheck,
       keywords: "manifest reproducible signature",
-      // Same-tab, like the footer link it restates — and `.html` for the
-      // reason the footer comment gives: the export has no /verify index.
-      run: portable ? showBuildDetails : () => window.location.assign(`${BASE_PATH}/verify.html`),
+      // Keep the workspace open even if the browser suppresses leave prompts.
+      run: portable ? showBuildDetails : () => window.open(`${BASE_PATH}/verify.html`, "_blank", "noopener,noreferrer"),
     });
     items.push({
       id: "github", group: "Reference", label: "Open the source on GitHub",

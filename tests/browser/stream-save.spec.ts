@@ -190,6 +190,7 @@ test.describe("with a save dialog", () => {
     });
     await encryptButton(page).click();
     await expect(page.locator("body")).toHaveAttribute("data-cleared-on-close", "true", { timeout: 90_000 });
+    await expect(page.locator("body")).toHaveAttribute("data-warned-on-close", "true", { timeout: 1000 });
     await expect(page.getByText(/Save these .* shares now/)).toBeVisible();
     expect((await picker(page)).settled).toBe("closed");
     expect((await chosenFile(page)).size).toBeGreaterThan(PLAIN_BYTES);
