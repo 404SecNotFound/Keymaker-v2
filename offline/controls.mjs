@@ -144,9 +144,28 @@ async function run(engine) {
     await p.getByRole("dialog").getByText(/Passkeys are unavailable/).waitFor();
     await p.keyboard.press("Escape");
     await p.getByRole("dialog").waitFor({state:"hidden"});
-    for (const view of ["Docs","Recovery","Workspace","Encrypt"]) {
-      await p.getByRole("tab",{name:view,exact:true}).click();
-      await p.locator("img:visible").last().evaluate(img=>img.decode());
+    // The Recovery image is lazy and can start below the viewport. Select
+    // the intended view, bring its art into view, and require a real decode
+    // of the exact embedded asset. Never accept the previous panel's image.
+    for (const [view,selector,art] of [
+      ["Docs", ".km-docs-banner img", "container-blueprint"],
+      ["Recovery", '[role="tabpanel"][data-state="active"] .km-art img', "key-shards"],
+      ["Workspace", ".kc-board img", "circuit"],
+      ["Encrypt", ".kc-board img", "circuit"],
+    ]) {
+      console.log(name,"check embedded art",view);
+      const tab=p.getByRole("tab",{name:view,exact:true});
+      await tab.click();
+      await p.getByRole("tab",{name:view,exact:true,selected:true}).waitFor();
+      const image=p.locator(selector);
+      await image.scrollIntoViewIfNeeded();
+      await p.waitForFunction(sel=>{
+        const img=document.querySelector(sel);
+        return img?.complete && img.naturalWidth>0;
+      },selector);
+      const src=await image.evaluate(async img=>{await img.decode();return img.currentSrc});
+      const expected="data:image/webp;base64,"+readFileSync("public/art-"+art+".webp").toString("base64");
+      assert.equal(sha(src),sha(expected),view+" must render its embedded illustration");
       assert.ok(await p.locator("img:visible").evaluateAll(imgs=>imgs.length>=2&&imgs.every(im=>im.src.startsWith("data:")&&im.naturalWidth)));
     }
     await button(p,"Recovery kit").click();

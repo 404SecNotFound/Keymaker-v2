@@ -210,8 +210,13 @@ test.describe("verify this build", () => {
     // The href has to actually resolve. A bare /verify does not: the export
     // puts a router-payload directory there with no index.html, so the link
     // would 404 while looking perfectly reasonable in the markup.
+    await expect(link).toHaveAccessibleName(/opens in a new tab/);
+    const opened = page.context().waitForEvent("page");
     await link.click();
-    await expect(page.getByRole("heading", { name: "Verify this build", level: 1 })).toBeVisible();
+    const details = await opened;
+    await expect(details.getByRole("heading", { name: "Verify this build", level: 1 })).toBeVisible();
+    expect(await details.evaluate(() => window.opener === null)).toBe(true);
+    await expect(link).toBeAttached();
   });
 
   test("keeps the zero-egress policy the rest of the app has", async ({ page }) => {

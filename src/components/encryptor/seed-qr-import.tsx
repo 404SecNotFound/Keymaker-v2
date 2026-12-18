@@ -54,15 +54,6 @@ function SeedReader({ token, returnFocus }: { token: number; returnFocus: () => 
     if (count) confirm.current?.focus();
   }, [count]);
 
-  useLayoutEffect(() => {
-    if (!camera) return;
-    const hide = () => {
-      if (document.hidden) setCamera(false);
-    };
-    document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
-  }, [camera]);
-
   async function read(source: File | HTMLVideoElement, signal: AbortSignal) {
     if (!bip39 || signal.aborted || pending.current) return;
     const stale = () => signal.aborted || !isCurrentOperation(token);
@@ -95,7 +86,7 @@ function SeedReader({ token, returnFocus }: { token: number; returnFocus: () => 
     }
   }
 
-  const { videoRef, starting, error: cameraError } = useQrCamera(camera, read);
+  const { videoRef, starting, error: cameraError } = useQrCamera(camera, () => setCamera(false), read);
   const useWords = () => {
     const words = pending.current;
     if (!words || !isCurrentOperation(token)) return;

@@ -1722,8 +1722,8 @@ that Firefox 142.0.1 had blocked. The [startup check](../offline/README.md#check
 now keeps the remaining layout as text and checks its digest before
 starting the worker. The read-only workflow compares three rebuilds, then
 tests the agreed bytes in Chromium, WebKit and two Firefox versions.
-The [previous workflow](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49795771528)
-covered three browser builds. The [local archive rehearsal](../offline/README.md#offline-archive-rehearsal)
+The [four-browser check on PR #386](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49907686832/job/153818200079)
+passed. The [local archive rehearsal](../offline/README.md#offline-archive-rehearsal)
 packages a separate offline manifest, signature bundle and HTML. It checks
 the archive digest and the signed contents before writing any recovered
 file. The tests use a disposable key and simulated certificate details.
@@ -1853,6 +1853,15 @@ when the only input is a selected secret file. The
 [browser tests](../tests/browser/session-privacy.spec.ts) use synthetic
 inputs. Physical app-switcher previews, first frames on return and manual
 screen reader feedback remain separate checks.
+
+The hosted app defers updates in a tab holding work, including a draft
+or pending clipboard clear. The [three-tab test](../tests/browser/sw-update.spec.ts)
+checks an idle tab, a partial seed and the worker controlling each page.
+The [navigation tests](../tests/browser/update-hold.spec.ts) cover the
+browser leave warning and opening build details separately. Both builds
+ask before leaving during an operation, with unique shares or with an
+unexported backup. Browser prompts can be suppressed. See the
+[limits and device checks](design/SESSION-PRIVACY.md#updates-and-leaving-the-page).
 
 The [offline candidate workflow](../.github/workflows/offline.yml) also
 runs these checks alongside word entry and SeedQR on the agreed HTML.

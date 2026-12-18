@@ -373,7 +373,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 recognised" is a spellcheck result, not an announcement that
                 this is a wallet seed.
               */}
-              {mode === 'encrypt' && textSecretSeedStatus !== 'none' && (
+              {mode === 'encrypt' && !state.compactSeed && textSecretSeedStatus !== 'none' && (
                 <span
                   id="text-secret-seed-status"
                   role="status"
@@ -393,6 +393,12 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 </span>
               )}
             </div>
+            {mode === "encrypt" && state.compactSeed && (
+              <p id="compact-seed-comparison" role="status" className="text-sm text-warning">
+                Return to Seed phrase to compare these words with your original before encrypting.
+                To start a new text draft, clear this field.
+              </p>
+            )}
             {/* A re-seal in progress: what was carried here, and what was not. */}
             {mode === 'encrypt' && resealNotice && (
               <p
@@ -433,7 +439,9 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                 // a screen reader user has to go looking for.
                 aria-describedby={
                   [
-                    mode === 'encrypt' && textSecretSeedStatus !== 'none'
+                    mode === "encrypt" && state.compactSeed
+                      ? "compact-seed-comparison"
+                      : mode === 'encrypt' && textSecretSeedStatus !== 'none'
                       ? "text-secret-seed-status"
                       : null,
                     textInputRejected ? "text-secret-size-error" : null,
@@ -2058,6 +2066,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
         disabled={!isLoading && isProcessButtonDisabled()}
         aria-disabled={isLoading || undefined}
         aria-describedby={[
+          mode === "encrypt" && inputType === "text" && !seedMode && state.compactSeed ? "compact-seed-comparison" : null,
           mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : null,
           blockedByMissingKeyFile ? "keyfile-missing" : null,
           shareError ? "share-error" : null,

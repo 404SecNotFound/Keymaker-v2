@@ -56,6 +56,14 @@ updates:
         update-types:
           ["version-update:semver-major", "version-update:semver-minor"]
 
+  # Independent installer for the additional offline Firefox build. Keep
+  # the exact pin and review its updates separately from the app's runner.
+  - package-ecosystem: npm
+    directory: /offline/firefox
+    versioning-strategy: increase
+    schedule:
+      interval: weekly
+
   # The reference implementation's Python pins. Absent until 2026-08, which is
   # how `cryptography` sat on 41.0.7 with open advisories while
   # reference/requirements.txt claimed "Dependabot proposes upgrades

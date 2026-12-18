@@ -262,8 +262,9 @@ In **Encrypt → Seed phrase → Import SeedQR**, scan one code with the camera
 or choose an image. Standard accepts all five English BIP-39 lengths and
 checks the encoded checksum before offering to fill the grid. Choose Compact
 only for a known 12- or 24-word binary SeedQR. Compact has no checksum to
-verify and unrelated binary data can produce words. Compare every word with
-your original. The code itself is unencrypted. Keep it private and out of
+verify and unrelated binary data can produce words. Compare every word in
+order with your original, then tick the confirmation box in the grid to
+enable encryption. The code itself is unencrypted. Keep it private and out of
 photo sync. [Formats and limits](docs/design/SEEDQR-IMPORT.md)
 
 On decryption, a recovered seed can be exported as a **Standard SeedQR** for direct

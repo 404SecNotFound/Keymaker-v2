@@ -6,16 +6,58 @@
 | --- | --- |
 | Switch away from Encrypt or Decrypt until the browser marks the page hidden | Revealed passwords, text, seed words and recovered text return to their masked state. The decrypted QR dialog hides both its preview and the canvas used for PNG export. Revealing the code again takes a separate action. |
 | Return after a short absence | The draft and selected input remain. The word picker closes and drops any unfinished choice. A focused seed cell keeps its place. Resume editing to see the word and its suggestions again. |
-| Leave the form idle for five minutes | The lock clears passwords, drafts, file selections and decrypted output. The last 30 seconds offer **Keep open**, including inside the word picker, SeedQR reader, seed preparation guide and recovered QR dialog. A running derivation can finish. |
+| Hide or freeze the page during a camera scan | Both readers stop the camera. The recovery scanner discards partial strips. Starting the camera again takes a separate action. |
+| Leave the form idle for five minutes | The lock clears passwords, drafts, file selections and decrypted output. An open scanner starts the timer even on an empty form. The last 30 seconds offer **Keep open** in the form and its dialogs. The timer lets an active derivation finish. |
+| Navigate away or return from the back-forward cache | On page exit Keymaker clears the working form and stops active worker operations. It ignores late results from work running on the main thread. A restored page repeats the lock check before resuming. |
 | Copy something with Keymaker | After 60 seconds Keymaker attempts to overwrite the current entry. This can erase something copied later. A refused write leaves a retry notice. **Clear now** attempts the write immediately. |
 | Hide Audio or leave its tab | Audio discards its secret input, password and recovered output. A selected secret file alone also starts the five-minute idle timer. |
+| Accept an update in another tab | Idle tabs reload automatically. A tab with work stays open. Finish or discard the work, then choose **Reload now** above the header. |
+| Close, reload or navigate away during an operation or with unsaved output | Keymaker requests the browser's leave warning. A browser can suppress it. |
+| Choose **Verify this build** from the footer or command menu | The hosted verification instructions open in a new tab. The standalone file keeps its local details panel. |
 
-The idle lock preserves the only unsaved encrypted text backup and freshly
-issued recovery shares. **Issued shares can remain readable.** Secure them
+The lock preserves an unsaved encrypted text backup and freshly issued
+recovery shares while the document survives. If a streamed file is already
+in its final close, Keymaker lets that close finish so the receipt and
+one-time shares can appear. **Issued shares can remain readable.** Secure them
 and dismiss them explicitly. Use **Wipe now** to discard the working form
 once you have secured the backup. Files saved to disk, screenshots, synced
 copies, clipboard history and the original QR image remain outside this
 control.
+
+## Updates and leaving the page
+
+The hosted update button waits while the tab has a draft, a selected input,
+one-time shares, an unsaved backup, an active operation or a pending
+clipboard write, countdown or retry. A partially typed seed word counts.
+Audio and Dice can also hold work. Clearing one panel leaves the others
+protected. If the form is clear and an update is still waiting, check the
+other panels and the clipboard notice.
+
+The [update guard](../../src/hooks/use-update-hold.ts) sets a single empty
+attribute on the page. It saves no drafts and sends no values to other
+tabs. The [update handler](../../src/app/layout.tsx) checks again when the
+new worker takes over, including in the tab that accepted the update.
+Once a reload has been deferred, clearing work enables **Reload now**.
+It takes a separate action to reload. Masking, wipe and idle rules still
+apply. The standalone HTML has no service worker.
+
+A deferred tab still runs its original code. The new service worker can
+remove the previous cache, and the server may have replaced those files
+too. Features that need an older file for the first time can fail until
+you reload, even with a connection.
+
+Both builds request a [browser leave warning](https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event)
+during a backup operation, while one-time shares remain open or while
+an encrypted text or seed backup has no recorded export. Dismissing the
+shares does not export the backup. The app records a download, print or
+save when it starts. Check that it finished and keep a tested copy.
+Copying to the clipboard does not count as an export.
+
+The prompt is browser controlled. It can require a gesture and may never
+appear, particularly on mobile. Cancelling leaves the backup in place.
+Manual navigation can still discard drafts or interrupt clipboard clearing.
+The warning requests no storage and the listener is removed when the last
+protected operation or result clears.
 
 ## Limits
 
@@ -25,6 +67,9 @@ person with access to the session may still read it. A second visible
 window can take focus without hiding the page. The OS can take a preview
 before sending [a visibility event](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event).
 A clean return does not establish that the preview was private.
+Browsers can discard a page without delivering a
+[`pagehide` event](https://developer.mozilla.org/en-US/docs/Web/API/Window/pagehide_event).
+Save the backup and secure the shares before leaving the page.
 
 Both timers use the earlier of the wall and monotonic deadlines. This lets
 the monotonic clock cover a backward system clock correction while the
@@ -45,16 +90,26 @@ export KEYMAKER_BASE_PATH=/Keymaker-v2 NEXT_TELEMETRY_DISABLED=1
 export KEYMAKER_BUILD_ID="$(git rev-parse HEAD)"
 npm run build
 npm run build:offline
-npm run test:browser -- session-privacy.spec.ts seed-entry.spec.ts seedqr-import.spec.ts --project=chromium --project=firefox --project=webkit
+npm run test:browser -- session-privacy.spec.ts seed-entry.spec.ts seedqr-import.spec.ts worker.spec.ts stream-save.spec.ts --project=chromium --project=firefox --project=webkit
 npm run test:offline-ui
+npm run test:browser -- sw-update.spec.ts update-hold.spec.ts verify-page.spec.ts --workers=1 --retries=0 --trace=off
 ```
 
 [These checks](../../tests/browser/session-privacy.spec.ts) use a virtual
-page clock, simulated visibility changes, an in-memory clipboard and
+page clock, simulated camera streams and page transitions, an in-memory clipboard and
 synthetic input. They leave the system clock and clipboard alone. Both
-commands include seed entry and SeedQR. Each verifies a saved download
-and recovers the same bytes in a new session. The standalone check also
-compares the plaintext with the Python reader.
+builds check the warning request with an unsaved note and with shares
+after a file download. Each verifies a saved seed backup and recovers the
+same bytes in a new session. The standalone check also compares the
+plaintext with the Python reader.
+
+The last command checks the [reload guard](../../tests/browser/update-hold.spec.ts)
+in all three engines. The [three-tab test](../../tests/browser/sw-update.spec.ts)
+uses a real local service worker in Chromium, Firefox and macOS WebKit.
+It asks the worker controlling the draft which cache it serves and checks
+that the same draft remains editable after the update. A further check
+delivers a file selection between consent and activation in the accepting
+tab. Other WebKit platforms skip the live worker transitions.
 
 ## Device review
 
@@ -73,5 +128,13 @@ observation. Do not record personal identifiers or secret values.
    draft. Check the announcement and keyboard focus in each dialog.
 4. Reopen an actual saved sample for verification. Use a clean session to
    recover it separately and compare the plaintext digest.
+5. Hide the page during a recovery scan. Check the camera indicator, return
+   and confirm that the scan stays closed. Restart it and check that it has
+   no previous strips. Navigate away during encryption and check the form on
+   Back for a retained draft or a late result.
+6. With a synthetic note encrypted but unsaved, use **Verify this build**.
+   Check that the original tab survives. Attempt a reload from the browser.
+   If a warning appears, cancel and compare the backup. Record any missing
+   warning separately from the update button checks.
 
 A desktop browser at phone width cannot establish any of these device results.
