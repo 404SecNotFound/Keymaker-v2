@@ -298,8 +298,8 @@ export function EncryptorTool() {
             */}
             {portable ? (
               <button type="button" className="whitespace-nowrap py-1.5 hover:underline" onClick={showBuildDetails}>Check this file</button>
-            ) : <a href={`${BASE_PATH}/verify.html`} className="whitespace-nowrap py-1.5 hover:underline">
-              Verify this build
+            ) : <a href={`${BASE_PATH}/verify.html`} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap py-1.5 hover:underline">
+              Verify this build<span className="sr-only"> (opens in a new tab)</span>
             </a>}
             {/*
               6.1. Two numbers, stated separately and on purpose.

@@ -74,6 +74,10 @@ ok(seedSealBlocked(seedSealState(MISMATCH, validVerdict, null)) === true,
 // Valid.
 ok(seedSealState(VALID, validVerdict, null) === "valid", "a matching checksum is valid");
 ok(seedSealBlocked("valid") === false, "a matching checksum releases the button");
+ok(seedSealState(VALID, validVerdict, null, true) === "unconfirmed", "Compact needs a comparison even with a generated checksum");
+ok(seedSealBlocked(seedSealState(VALID, validVerdict, SWAPPED, true)), "other words cannot confirm a Compact import");
+ok(seedSealState(VALID, validVerdict, VALID, true) === "confirmed", "the exact Compact phrase can be confirmed");
+ok(seedSealState(VALID, null, VALID, true) === "checking", "Compact still waits for the current checksum");
 
 // Mismatch: held until confirmed.
 for (const [name, phrase] of [["an edited last word", MISMATCH], ["two words swapped", SWAPPED]]) {

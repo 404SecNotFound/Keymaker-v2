@@ -50,7 +50,8 @@ class CoverageTests(unittest.TestCase):
 class RecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.backups = [ui.keym2.encrypt(ui.SAMPLE, ui.PASSWORD) for _ in range(8)]
+        cls.backups = [ui.keym2.encrypt(sample, ui.PASSWORD)
+                       for _, sample in product(ui.WITH_EXTRA, ui.SAMPLES.values())]
 
     def setUp(self):
         temp = TemporaryDirectory()
@@ -59,34 +60,35 @@ class RecoveryTests(unittest.TestCase):
         self.add_projects(ui.ENGINES)
 
     def add_projects(self, projects, offset=0, version="1"):
-        for i, (project, method) in enumerate(product(projects, ("picker", "qr")), offset):
+        for i, (project, method) in enumerate(product(projects, ui.SAMPLES), offset):
+            sample = ui.SAMPLES[method]
             folder = self.root / str(i)
             folder.mkdir()
             saved = ui.digest(self.backups[i])
             engine = "firefox" if project == "firefox-extra" else project
             case = dict(engine=engine, project=project, method=method, version=version, offline=True, app="test",
                         saved=saved, selectedForVerify=saved, selectedForRestore=saved,
-                        verifyDownloads=0, bytes=len(ui.SAMPLE), original=ui.digest(ui.SAMPLE),
-                        restored=ui.digest(ui.SAMPLE))
+                        verifyDownloads=0, bytes=len(sample), original=ui.digest(sample),
+                        restored=ui.digest(sample))
             (folder / "recovery.json").write_text(json.dumps(case))
             (folder / "synthetic.keym").write_bytes(self.backups[i])
-            (folder / "synthetic.txt").write_bytes(ui.SAMPLE)
+            (folder / "synthetic.txt").write_bytes(sample)
 
-    def test_all_six(self):
-        self.assertEqual(len(ui.recover(self.root, "test")), 6)
+    def test_all_methods(self):
+        self.assertEqual(len(ui.recover(self.root, "test")), 9)
 
     def test_both_firefox_builds(self):
-        self.add_projects(["firefox-extra"], 6, "2")
-        self.assertEqual(len(ui.recover(self.root, "test", ui.WITH_EXTRA)), 8)
+        self.add_projects(["firefox-extra"], 9, "2")
+        self.assertEqual(len(ui.recover(self.root, "test", ui.WITH_EXTRA)), 12)
 
     def test_duplicate_firefox_version(self):
-        self.add_projects(["firefox-extra"], 6)
+        self.add_projects(["firefox-extra"], 9)
         with self.assertRaisesRegex(ValueError, "Duplicate Firefox version"):
             ui.recover(self.root, "test", ui.WITH_EXTRA)
 
     def test_wrong_browser_under_extra_label(self):
-        self.add_projects(["firefox-extra"], 6, "2")
-        path = self.root / "6/recovery.json"
+        self.add_projects(["firefox-extra"], 9, "2")
+        path = self.root / "9/recovery.json"
         path.write_text(json.dumps({**json.loads(path.read_text()), "engine": "webkit"}))
         with self.assertRaisesRegex(ValueError, "Wrong browser"):
             ui.recover(self.root, "test", ui.WITH_EXTRA)

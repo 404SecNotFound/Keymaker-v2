@@ -32,13 +32,14 @@ import { visible, useTextMode, selectCrypto, encryptText, STRONG_PASSWORD } from
 const OUT = resolve(__dirname, "../../out");
 const WRONG_PASSWORD = /password or key file may be incorrect/i;
 
-/** The chunk carrying @noble/ciphers, found by the ChaCha20 sigma constant. */
+// Match the quoted module export. Call sites destructure the unquoted
+// identifier. The library can represent the ChaCha constants as text or words.
 function nobleChunk(): string {
   const dir = join(OUT, "_next", "static", "chunks");
   const hits = readdirSync(dir).filter(
-    (f) => f.endsWith(".js") && readFileSync(join(dir, f), "utf8").includes("expand 32-byte k")
+    (f) => f.endsWith(".js") && /["'`]chacha20poly1305["'`]/.test(readFileSync(join(dir, f), "utf8"))
   );
-  expect(hits, "exactly one chunk should carry the ChaCha20 constant; is out/ a build?").toHaveLength(1);
+  expect(hits, "expected one chunk exporting chacha20poly1305").toHaveLength(1);
   return hits[0]!;
 }
 
@@ -76,7 +77,11 @@ test("a cipher that cannot be loaded is named, and the password is not blamed", 
 
     // From here the cipher's chunk is unreachable: the deploy moved under the
     // page, or the network went before the precache had it.
-    await page.route(`**/_next/static/chunks/${chunk}`, (route) => route.abort());
+    let blocked = false;
+    await page.route(`**/_next/static/chunks/${chunk}`, (route) => {
+      blocked = true;
+      return route.abort();
+    });
     await page.goto("/");
     await attemptDecrypt(page, armor, STRONG_PASSWORD);
 
@@ -84,6 +89,7 @@ test("a cipher that cannot be loaded is named, and the password is not blamed", 
       visible(page.getByText(/could not be loaded/i)).first(),
       "the missing cipher was not named"
     ).toBeVisible({ timeout: 30_000 });
+    expect(blocked, "the cipher chunk request must actually be blocked").toBe(true);
     await expect(page.getByText(WRONG_PASSWORD)).toHaveCount(0);
   } finally {
     await context.close();

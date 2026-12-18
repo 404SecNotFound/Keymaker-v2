@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useEncryptorContext } from "@/components/encryptor/context";
+import { useUpdateHold } from "@/hooks/use-update-hold";
 
 const FLOOR_BITS = 128;
 const TARGET_BITS = 256;
@@ -50,6 +51,7 @@ export function DiceEntropyTool() {
   const [targetBits, setTargetBits] = useState<number>(TARGET_BITS);
   const [rollLog, setRollLog] = useState("");
   const [manualRolls, setManualRolls] = useState("");
+  useUpdateHold(rollLog.length > 0 || manualRolls.length > 0);
   // The roll-log validator is opt-in; see the note by its markup.
   const [showValidator, setShowValidator] = useState(false);
 

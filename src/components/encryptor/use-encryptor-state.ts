@@ -1,6 +1,8 @@
 "use client";
 
 import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
+import { useUpdateHold, useLeaveWarning } from "@/hooks/use-update-hold";
+import { flushSync } from "react-dom";
 import { deadlineAfter, remainingMs, type Deadline } from "@/lib/session-deadline";
 import { portable, showBuildDetails } from "@/lib/portable";
 
@@ -252,9 +254,8 @@ export function useEncryptorState() {
    */
   const [seedChecksum, setSeedChecksum] = useState<SeedChecksum>(null);
   /**
-   * The phrase the person confirmed as written although its checksum does not
-   * match, or null. Keyed by the phrase, so any edit asks again. Both hold the
-   * secret and are wiped with the cells.
+   * Words confirmed after a Compact import or a checksum mismatch. Reset on
+   * every edit or import, including replacement with the very same words.
    */
   const [seedConfirmedPhrase, setSeedConfirmedPhrase] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -624,6 +625,17 @@ export function useEncryptorState() {
    * and is retried the moment the page is in a position to succeed.
    */
   const [clipboardClearPending, setClipboardClearPending] = useState(false);
+  // A background clear can take time to resolve or reject. Keep the update
+  // guard through the gap between dropping the deadline and arming a retry.
+  const [clipboardWrites, setClipboardWrites] = useState(0);
+  const writeClipboard = useCallback(async (value: string) => {
+    setClipboardWrites(n => n + 1);
+    try {
+      await navigator.clipboard.writeText(value);
+    } finally {
+      setClipboardWrites(n => n - 1);
+    }
+  }, []);
 
   // Auto-lock. idleDeadlineRef is a ref because it is written on every pointer
   // and key event: as state it would re-render the whole tool on mouse-down.
@@ -1099,7 +1111,7 @@ export function useEncryptorState() {
         // A refusal is not the end of it. The write needs document focus,
         // and a background tab does not have it, so the clear is kept armed
         // and retried on return rather than silently abandoned.
-        navigator.clipboard.writeText('').catch(() => setClipboardClearPending(true));
+        writeClipboard('').catch(() => setClipboardClearPending(true));
         return;
       }
       setClipboardSecondsLeft(left);
@@ -1117,7 +1129,7 @@ export function useEncryptorState() {
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onReturn);
     };
-  }, [clipboardDeadline]);
+  }, [clipboardDeadline, writeClipboard]);
 
   /**
    * Retry a refused clipboard clear as soon as the page can plausibly succeed.
@@ -1132,8 +1144,7 @@ export function useEncryptorState() {
     if (!clipboardClearPending) return;
     let cancelled = false;
     const retry = () => {
-      navigator.clipboard
-        .writeText('')
+      writeClipboard('')
         .then(() => {
           if (!cancelled) setClipboardClearPending(false);
         })
@@ -1150,7 +1161,7 @@ export function useEncryptorState() {
       window.removeEventListener("pointerdown", retry);
       window.removeEventListener("keydown", retry);
     };
-  }, [clipboardClearPending]);
+  }, [clipboardClearPending, writeClipboard]);
 
   useEffect(() => {
     if (!window.crypto || !window.crypto.subtle || !window.crypto.getRandomValues) {
@@ -1222,7 +1233,8 @@ export function useEncryptorState() {
   const handleSeedWordsChange = useCallback((words: string[]) => {
     setSeedOverflow(null);
     setSeedWords(words);
-    setCompactSeed(false);
+    // The comparison requirement follows a Compact draft through edits.
+    if (!words.some(Boolean)) setCompactSeed(false);
     // A confirmation is for the words it was given on. Any edit, even one
     // that puts the same words back, asks for it again.
     setSeedConfirmedPhrase(null);
@@ -1381,10 +1393,14 @@ export function useEncryptorState() {
       return false;
     }
 
+    if (!decrypting && compactSeed && next === "") {
+      handleSeedWordsChange(emptySeedWords(12));
+      return true;
+    }
     setTextInputRejected(null);
     setTextSecret(next);
     return true;
-  }, [mode, seedMode, seedImportToken, handleSeedWordsChange, toast]);
+  }, [mode, seedMode, compactSeed, seedImportToken, handleSeedWordsChange, toast]);
 
   const handlePasswordChange = useCallback((pwd: string) => {
     setPassword(pwd);
@@ -1486,20 +1502,17 @@ export function useEncryptorState() {
     sparingIssuedShares?: boolean;
     keepingBackup?: boolean;
     keepingContainer?: boolean;
+    finishingSave?: boolean;
   }) => {
     setWipeGeneration((g) => g + 1);
-    // Disown any operation still running. A KDF cannot be cancelled from here —
-    // that needs the Worker in Phase 2 — but it can be made harmless: once the
-    // counter moves, the in-flight operation's completion path goes quiet
-    // instead of writing its result, its toast, and a password wipe into a UI
-    // that has moved on.
-    opSeqRef.current++;
-    // Now a real cancel, not just a disowning. Terminating the worker stops the
-    // derivation; before it moved off the main thread there was no way to halt
-    // a synchronous WASM call, so an abandoned operation ran to completion
-    // regardless, burning CPU and battery for a result nobody would receive.
+    // Invalidate even work that cannot be interrupted (in-thread WebCrypto).
+    // During file close the worker has already finished. Keep only that
+    // completion path alive so its receipt and one-time shares can arrive.
+    if (!opts?.finishingSave) {
+      opSeqRef.current++;
+      setIsLoading(false);
+    }
     cancelAllCryptoWork();
-    setIsLoading(false);
 
     // The clipboard is the one holder of a secret outside the page. A copy
     // arms a 60-second overwrite; a wipe inside that minute used to clear
@@ -1509,8 +1522,7 @@ export function useEncryptorState() {
     if (clipboardArmedRef.current) {
       clipboardArmedRef.current = false;
       setClipboardDeadline(null);
-      navigator.clipboard
-        .writeText('')
+      writeClipboard('')
         .then(() => setClipboardClearPending(false))
         .catch(() => setClipboardClearPending(true));
     }
@@ -1620,7 +1632,7 @@ export function useEncryptorState() {
     // transcription produces none of those. Wiping on a five-minute idle is
     // therefore aimed precisely at the user who is doing the right thing.
     if (!opts?.sparingIssuedShares) setIssuedShares(null);
-  }, [setPending, cancelCalibration]);
+  }, [setPending, cancelCalibration, writeClipboard]);
 
   /**
    * Clear the secrets *and* return the form to its defaults.
@@ -1661,6 +1673,10 @@ export function useEncryptorState() {
    * plaintext secret, a decrypted result — so it only runs when that exists.
    */
   const hasSecretsToLock =
+    // The operation can still own its inputs after the visible fields change.
+    isLoading ||
+    // The scanner can hold partial recovery strips before the form has any input.
+    cameraOpen ||
     seedDialog !== null ||
     password.length > 0 ||
     textSecret.length > 0 ||
@@ -1736,14 +1752,14 @@ export function useEncryptorState() {
    * exists but says nothing, so the common case — someone actively using the
    * tool — sees no chrome at all.
    */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!hasSecretsToLock) {
       setLockSecondsLeft(null);
       return;
     }
 
     idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
-    const lockNow = () => {
+    const lockNow = (navigation = false) => {
         // Re-arm before wiping. When issued shares are spared the secrets stay
         // on screen, this effect does not re-run, and the interval keeps
         // sampling, so without this line every following tick was another
@@ -1768,12 +1784,16 @@ export function useEncryptorState() {
         // had not yet copied. A File-mode backup was downloaded when it was
         // made, so the lock still clears what the page knows about it.
         const keptText = !!createdRef.current?.armored;
+        const finishingSave = committingRef.current && streamingKindRef.current === "encrypt";
         clearSensitiveState({
           sparingIssuedShares: true,
-          keepingBackup: sparedShares || keptText,
+          keepingBackup: sparedShares || keptText || finishingSave,
           keepingContainer: keptText,
+          finishingSave,
         });
-        const cleared = `Nothing was touched for ${AUTO_LOCK_MS / 60_000} minutes, so the password and any decrypted output were cleared from the page.`;
+        const cleared = navigation
+          ? "Leaving the page cleared the password, inputs and decrypted output."
+          : `Nothing was touched for ${AUTO_LOCK_MS / 60_000} minutes, so the password and any decrypted output were cleared from the page.`;
         toast({
           title: "Locked — secrets cleared",
           description: sparedShares
@@ -1818,27 +1838,29 @@ export function useEncryptorState() {
     // one: browsers throttle background timers to once a minute and freeze a
     // tab in the back-forward cache outright, so a secret left in a hidden
     // tab outlived the five minutes by as long as the tab stayed hidden.
-    // `pagehide` is the tab going away (navigation, close,
-    // or into the cache), and nothing it leaves behind can be wanted. On
-    // return, check both clocks even if the interval has not resumed.
+    // A short tab switch only masks the draft. On return from suspension
+    // check the old deadline before a busy timer can extend it.
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
-      if (isLoadingRef.current) return;
       if (remainingMs(idleDeadlineRef.current) <= 0) lockNow();
     };
-    const onPageHide = () => {
-      if (isLoadingRef.current) return;
-      lockNow();
+    // Navigation ends the session even during a derivation. Commit the wipe
+    // before suspension and cover a restored page that missed pagehide.
+    const onPageHide = () => flushSync(() => lockNow(true));
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) onPageHide();
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onVisibility);
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
 
     return () => {
       for (const event of events) window.removeEventListener(event, bump);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       clearInterval(id);
     };
   }, [hasSecretsToLock, clearSensitiveState, toast]);
@@ -1851,6 +1873,7 @@ export function useEncryptorState() {
     if (newMode === mode) return;
     setMode(newMode as Mode);
     setSeedDialog(null);
+    setSeedConfirmedPhrase(null);
     // The Tools tab has no shared state with encrypt/decrypt — resetting
     // would only wipe an in-progress form when the user peeks at Tools.
     if (newMode === "tools") return;
@@ -1961,7 +1984,6 @@ export function useEncryptorState() {
       const seed = target === 'seed';
       setSeedOverflow(null);
       setSeedMode(seed);
-      setCompactSeed(false);
       setSeedDialog(null);
       // Entering or leaving the grid asks for a checksum confirmation again.
       setSeedConfirmedPhrase(null);
@@ -2017,8 +2039,8 @@ export function useEncryptorState() {
 
   /**
    * A backup is on screen and no export (download, print, save) has been started
-   * from it. The one definition: the cross-tab update guard (`holdsUnsaved`) and
-   * the S-06 input-switch question below both read it. A File-mode backup has
+   * from it. The cross-tab update guard and the S-06 input-switch question
+   * below both read it. A File-mode backup has
    * `onScreen` false (it was written to a file as it was sealed) and a seal that
    * is still running is not in the "created" phase, so neither counts.
    */
@@ -2496,7 +2518,7 @@ export function useEncryptorState() {
     clipboardArmedRef.current = false;
     setClipboardDeadline(null);
     try {
-      await navigator.clipboard.writeText('');
+      await writeClipboard('');
       setClipboardClearPending(false);
     } catch {
       // Writing needs document focus. A click normally brings that with it,
@@ -2504,11 +2526,11 @@ export function useEncryptorState() {
       // notice says so, rather than the button appearing to have worked.
       setClipboardClearPending(true);
     }
-  }, []);
+  }, [writeClipboard]);
 
   const handleCopy = useCallback((textToCopy: string) => {
     if (!textToCopy) return;
-    navigator.clipboard.writeText(textToCopy).then(() => {
+    writeClipboard(textToCopy).then(() => {
       // Says what it can do, not what the user wants to hear.
       //
       // The timer overwrites the *current* clipboard entry, and that is the
@@ -2534,7 +2556,7 @@ export function useEncryptorState() {
     }).catch(() => {
        toast({ title: "Failed to copy", variant: "destructive" });
     });
-  }, [toast]);
+  }, [toast, writeClipboard]);
 
   /**
    * Make a key file and hand it to the person.
@@ -2653,6 +2675,17 @@ export function useEncryptorState() {
     [useKeyFile, keyFile, shamirEnabled, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled]
   );
 
+  // One gate for guided progress, the button and submission itself. Switching
+  // editors keeps the draft, so it must not bypass a Compact comparison.
+  const seedPhrase =
+    bip39 !== null && seedWords.every((w) => w !== "" && bip39.isBip39Word(w))
+      ? seedWords.join(" ")
+      : null;
+  const seedSeal = seedSealState(seedPhrase, seedChecksum, seedConfirmedPhrase, compactSeed);
+  const seedIncomplete = mode === "encrypt" && inputType === "text" && (seedMode
+    ? seedOverflow !== null || seedSealBlocked(seedSeal) || textSecret !== seedPhrase
+    : compactSeed);
+
   const checkingSavedFile = guided && mode === "decrypt" && verifyOnly &&
     inputType === "file" && created?.inputType === "file" && receipt?.onScreen === false;
   const processData = useCallback(async () => {
@@ -2664,7 +2697,7 @@ export function useEncryptorState() {
     // produces exactly the state corruption the sequence guard below exists to
     // prevent — so refuse at the door as well.
     if (isLoading || gateWaitRef.current) return;
-    if (shareError || (mode === "encrypt" && seedMode && seedOverflow)) return;
+    if (shareError || seedIncomplete) return;
 
     // Claim this operation's sequence number.
     //
@@ -3872,7 +3905,7 @@ export function useEncryptorState() {
     // the render before the user touched any of them, so the share path took
     // the no-credential exit while every control leading to it looked live —
     // a click that did nothing at all, with no error to explain it.
-  }, [peekSourceId, shareError, seedMode, seedOverflow, checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
+  }, [peekSourceId, shareError, seedIncomplete, checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
   // After the commit in which `processData` changed: a press waiting on the
   // worker reads this to learn that what it was acting on has changed.
   useEffect(() => {
@@ -4066,15 +4099,6 @@ export function useEncryptorState() {
    */
   const blockedByMissingKeyFile = mode === "encrypt" && useKeyFile && keyFile === null;
 
-  // Seed Phrase mode seals only a phrase it has finished checking: every
-  // cell holding a word the list knows, and its checksum computed for the
-  // phrase as it stands. A checksum that does not match holds the button
-  // until the person confirms this exact phrase as written. The rule and its
-  // reasons are in `src/lib/seed-seal-gate.ts`.
-  const seedPhrase =
-    bip39 !== null && seedWords.every((w) => w !== "" && bip39.isBip39Word(w))
-      ? seedWords.join(" ")
-      : null;
   // The checksum needs SHA-256, which is async. The answer is stored with the
   // phrase it was computed for and `seedSealState` reads it only for that
   // phrase, so the button is never live on a verdict about other words.
@@ -4105,16 +4129,10 @@ export function useEncryptorState() {
       live = false;
     };
   }, [seedPhrase, bip39]);
-  const seedSeal = seedSealState(seedPhrase, seedChecksum, seedConfirmedPhrase);
   const confirmSeedPhrase = useCallback(
     (confirmed: boolean) => setSeedConfirmedPhrase(confirmed ? seedPhrase : null),
     [seedPhrase]
   );
-  const seedIncomplete =
-    mode === 'encrypt' &&
-    inputType === 'text' &&
-    seedMode &&
-    (seedOverflow !== null || seedSealBlocked(seedSeal));
 
   const isProcessButtonDisabled = () => {
     if (isLoading || !isCryptoAvailable) return true;
@@ -4339,20 +4357,17 @@ export function useEncryptorState() {
     return changes.length > 0 ? changes : null;
   }, [workflow, currentSettings, mode, inputType, file, textSecret]);
   const exportsStarted = useMemo(() => latestExports(workflow), [workflow]);
-  /**
-   * Review of 10 November, 2.2. Whether this tab holds something that exists
-   * nowhere else: recovery shares shown once, a backup on screen that has not
-   * been downloaded, printed or copied, or a job that is running. The update
-   * script in layout.tsx reads the mark and does not reload this tab when a
-   * different tab accepts an update.
-   */
-  const holdsUnsaved = issuedShares !== null || isLoading || unexportedBackup;
-  useEffect(() => {
-    const root = document.documentElement;
-    if (holdsUnsaved) root.setAttribute("data-keymaker-holding", "");
-    else root.removeAttribute("data-keymaker-holding");
-    return () => root.removeAttribute("data-keymaker-holding");
-  }, [holdsUnsaved]);
+  // A controller change can land during entry, long before a job starts.
+  // Reuse the lock's inventory (including issued shares) and also protect
+  // work that can outlast the draft, including the clipboard clear.
+  useUpdateHold(
+    hasSecretsToLock || unexportedBackup || qrScanBusy || calibrating ||
+    clipboardDeadline !== null || clipboardClearPending || clipboardWrites > 0
+  );
+  // S-49. Arm during the operation. A file can enter close() before
+  // React renders saveCommitting, and only later deliver one-time shares.
+  useLeaveWarning(unexportedBackup || issuedShares !== null || isLoading);
+
   /**
    * Section 06d. What has changed since the verify on screen checked its
    * input, or null while the form still holds exactly that. A successful
@@ -4638,11 +4653,10 @@ export function useEncryptorState() {
     });
     items.push({
       id: "verify-build", group: "Reference", label: "Verify this build",
-      hint: portable ? "Local file" : "verify.html", icon: ShieldCheck,
+      hint: portable ? "Local file" : "New tab", icon: ShieldCheck,
       keywords: "manifest reproducible signature",
-      // Same-tab, like the footer link it restates — and `.html` for the
-      // reason the footer comment gives: the export has no /verify index.
-      run: portable ? showBuildDetails : () => window.location.assign(`${BASE_PATH}/verify.html`),
+      // Keep the workspace open even if the browser suppresses leave prompts.
+      run: portable ? showBuildDetails : () => window.open(`${BASE_PATH}/verify.html`, "_blank", "noopener,noreferrer"),
     });
     items.push({
       id: "github", group: "Reference", label: "Open the source on GitHub",

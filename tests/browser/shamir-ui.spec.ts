@@ -478,6 +478,7 @@ test.describe("scanning the printed strips", () => {
     // Two codes a strip now: its share, and the backup.
     expect(printed.strips, "each strip should carry two symbols").toHaveLength(6);
 
+    await page.getByRole("dialog").getByRole("button", { name: "I have saved these shares" }).click();
     // A fresh page: no container, nothing typed, nothing from the owner.
     // Strips 1 and 3, both codes of each, are all there is.
     await page.reload();

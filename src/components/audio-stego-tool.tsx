@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
+import { useUpdateHold } from "@/hooks/use-update-hold";
 import { deadlineAfter, remainingMs } from "@/lib/session-deadline";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -171,6 +172,7 @@ export function AudioStegoTool() {
 
   const hasSecretsOnScreen =
     password.length > 0 || secretText.length > 0 || secretFile !== null || revealedBytes !== null;
+  useUpdateHold(hasSecretsOnScreen || busy);
   useEffect(() => {
     if (!hasSecretsOnScreen) return;
     let deadline = deadlineAfter(AUTO_LOCK_MS);

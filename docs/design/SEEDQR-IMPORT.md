@@ -15,6 +15,14 @@ Cancel or Escape keeps the old entry. A confirmed import replaces it with
 English words in their original order. The grid starts blurred. Review the
 words in private before encrypting.
 
+After a Compact import, compare every word in order with your original.
+Tick the box in the grid only if they all match. Keymaker generates the
+checksum, so even a different code can produce a valid phrase. The guided
+Next button and encryption both wait for this comparison. Editing a word,
+switching editors, replacing the phrase or importing it again resets the
+confirmation, even if the words end up identical. To start over in Text,
+clear the field or use **Wipe now**.
+
 The image carries the seed in the clear. Anyone who can see it can read it.
 A camera preview can be visible to bystanders. Picking a file does not erase
 that file, a camera roll, a synced copy or a screenshot. Use only synthetic
@@ -84,8 +92,9 @@ npm run test:offline-ui
 The [browser tests](../../tests/browser/seedqr-import.spec.ts) draw synthetic
 symbols, including [fixed binary matrices](../../tests/browser/compact-symbols.ts).
 They use a synthetic video stream. No physical camera is needed. The end-to-end
-case takes the app's own Standard PNG, imports it in a new context, encrypts,
-downloads the binary backup and compares it with the displayed container.
+cases use the app's own Standard PNG and a fixed 32-byte Compact symbol.
+Each encrypts, downloads the binary backup and compares it with the
+displayed container.
 Verification reselects that download and produces no plaintext. A separate
 clean context reopens the file with verification off and compares the restored
 bytes and SHA-256 with the original. The offline run compares the same

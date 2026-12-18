@@ -260,7 +260,9 @@ export function GuideNav({ nextRef }: { nextRef: RefObject<HTMLButtonElement | n
       blocked = "Choose the backup file or paste its text first.";
     }
   } else if (guideScreen === "content" && state("content") !== "done") {
-    blocked = inputType === "file" ? "Choose a file to continue." : "Enter something to protect first.";
+    blocked = inputType === "file" ? "Choose a file to continue."
+      : context.compactSeed ? "Compare and confirm the words in Seed phrase to continue."
+      : "Enter something to protect first.";
   } else if (guideScreen === "access" && context.shareError) {
     blocked = context.shareError;
   } else if (guideScreen === "access" && state("access") !== "done") {
