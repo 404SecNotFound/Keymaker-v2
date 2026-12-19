@@ -132,11 +132,23 @@ test("camera permission granted after pagehide immediately releases the late str
 test("the recovery camera alone arms the idle lock on an empty form", async ({ page }) => {
   await page.clock.install();
   await recoveryCamera(page);
-  await page.clock.fastForward("04:40");
+  // A permission request is recorded before video.play() settles. Advance
+  // time only once a real canvas frame is pending in the synthetic reader.
+  const body = page.locator("body");
+  await expect(body).toHaveAttribute("data-frame", "held");
+  // Let the app's one-second interval sample the wall deadline normally.
+  // Fast-forwarding live canvas and scanner intervals can rewind the test
+  // clock after the warning tick, leaving the next tick minutes away.
+  const startTime = await page.evaluate(() => Date.now());
+  await page.clock.setSystemTime(startTime + 280_000);
   await expect(page.getByTestId("camera-scan").getByRole("button", { name: "Keep open" })).toBeVisible();
-  await page.clock.fastForward("00:25");
-  await expect(page.locator("body")).toHaveAttribute("data-stopped", "ended");
+  await expect(body).not.toHaveAttribute("data-stopped", "ended");
+  await page.clock.setSystemTime(startTime + 305_000);
+  expect(await page.evaluate(() => Date.now())).toBeGreaterThanOrEqual(startTime + 300_000);
+  await expect(body).toHaveAttribute("data-stopped", "ended");
   await expect(page.getByTestId("camera-scan")).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("release-frame")));
+  await expect(body).toHaveAttribute("data-frame", "cleared");
 });
 
 test("a short tab switch masks the password and seed words and retains the draft", async ({ page }) => {

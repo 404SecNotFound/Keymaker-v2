@@ -16,7 +16,24 @@ export async function start(page: Page, guided = false) {
     if (page.context().browser()?.browserType().name() !== "webkit") await page.context().setOffline(true);
   }
   await page.goto(target);
-  await appReady(page);
+  try {
+    await appReady(page);
+  } catch (error) {
+    // The offline runner deletes the temporary Playwright report on exit.
+    // Emit only fixed labels, never DOM text, inputs, URLs or screenshots.
+    if (offline) {
+      const stage = await page.evaluate(() => {
+        if (document.querySelector('[data-testid="self-test-refusal"]')) return "self-test refusal";
+        if (document.querySelector('[data-testid="self-test-gate"]')) return "gate mounted";
+        if (document.querySelector('#root > section[role="alert"]')) return "worker unavailable";
+        if (document.querySelector('#root > p[role="alert"]')) return "offline startup refused";
+        if (document.querySelector('#root > p[role="status"]')) return "startup pending";
+        return "no startup indicator";
+      }).catch(() => "page unavailable");
+      console.error("Offline startup stage:", stage);
+    }
+    throw error;
+  }
   if (offline) expect(page.url()).toBe(target);
   const toggle = page.getByTestId("guide-toggle");
   if ((await toggle.getAttribute("aria-checked")) !== String(guided)) await toggle.click();
