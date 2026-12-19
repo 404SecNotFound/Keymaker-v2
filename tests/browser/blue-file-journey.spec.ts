@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Browser, type TestInfo } from "@playwright/test";
 import { copyFile, mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { STRONG_PASSWORD } from "./helpers";
+import { appReady, STRONG_PASSWORD } from "./helpers";
 import { chosenFile, exportChosenFile, hasDialog, instrument, picker, type PickerRecord, workerOps, writePlaintext } from "./stream-helpers";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -10,8 +10,15 @@ const next = (page: Page) => page.getByRole("button", { name: "Next", exact: tru
 const scene = (page: Page) => page.getByTestId("file-journey-scene");
 const fixture = "Public file used to exercise the saved-copy reader.";
 
-async function createBackup(page: Page, destination: string) {
+// The exported HTML already has a tray and a native file input. A synthetic
+// drop or setInputFiles can fire before React has attached its handlers.
+async function openJourney(page: Page) {
   await page.goto("/");
+  await appReady(page);
+}
+
+async function createBackup(page: Page, destination: string) {
+  await openJourney(page);
   await expect(scene(page)).toHaveAttribute("data-scene", "tray");
   const transfer = await page.evaluateHandle(contents => {
     const data = new DataTransfer();
@@ -211,7 +218,7 @@ test("a standalone retry clears the previous verdict before review", async ({ pa
 
 test("a cancelled save and a failed commit cannot advance the guide or create a receipt", async ({ page }, info) => {
   await instrument(page);
-  await page.goto("/");
+  await openJourney(page);
   test.skip(!(await hasDialog(page)), "requires a browser with a save dialog");
   await expect(scene(page)).toHaveAttribute("data-scene", "tray");
   await page.locator("#encrypt-file").setInputFiles(writePlaintext(info));
@@ -297,7 +304,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
 
     test("the live circuit stays in view through the write, check and receipt", async ({ page }, info) => {
       if (viewport.width === 320) await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto("/");
+      await openJourney(page);
       await expect(scene(page)).toHaveAttribute("data-scene", "tray");
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -358,7 +365,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
 test("a phone with reduced motion can open the illustrated trace without starting a job", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await openJourney(page);
   await expect(scene(page)).toBeVisible();
   await page.getByText("How encryption works", { exact: true }).click();
   await page.getByRole("button", { name: "3. Encrypt payload" }).click();
@@ -463,7 +470,7 @@ test("a spare repeats only ciphertext, checks independently and restores in a cl
 
 test("a streamed backup checks a file-manager spare through the final byte", async ({ page }, info) => {
   await instrument(page);
-  await page.goto("/");
+  await openJourney(page);
   test.skip(!(await hasDialog(page)), "requires a browser with a save dialog");
   await expect(scene(page)).toHaveAttribute("data-scene", "tray");
   await page.locator("#encrypt-file").setInputFiles(writePlaintext(info));
@@ -507,7 +514,7 @@ test("a streamed backup checks a file-manager spare through the final byte", asy
 
 test("a multi-chunk spare can be cancelled without a late download", async ({ page }, info) => {
   const saved = info.outputPath("large.keym");
-  await page.goto("/");
+  await openJourney(page);
   await page.locator("#encrypt-file").setInputFiles({
     name: "multi.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024 * 1024 + 17, 42),
   });

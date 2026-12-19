@@ -37,8 +37,8 @@ export const CIPHER_LABEL: Record<Cipher, string | RegExp> = {
 
 /**
  * Wait until the startup self-test has passed and the tool is no longer inert
- * (roadmap 10.2). Locator actions wait for this on their own; a bare
- * `element.focus()` or a key press straight after `goto` does not.
+ * (roadmap 10.2). The exported page can expose controls before hydration.
+ * Wait before selecting an initial mode or sending synthetic input.
  */
 export async function appReady(page: Page): Promise<void> {
   await expect(page.getByTestId("self-test-gate")).toHaveAttribute("data-self-test", "passed");
@@ -46,6 +46,7 @@ export async function appReady(page: Page): Promise<void> {
 
 /** Switch the visible panel from File mode to Text mode. */
 export async function useTextMode(page: Page): Promise<void> {
+  await appReady(page);
   await visible(page.getByRole("button", { name: "Text", exact: true })).click();
 }
 
