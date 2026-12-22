@@ -1723,10 +1723,14 @@ now keeps the remaining layout as text and checks its digest before
 starting the worker. The read-only workflow compares three rebuilds, then
 tests the agreed bytes in Chromium, WebKit and two Firefox versions.
 The [four-browser check on PR #386](https://github.com/404SecNotFound/Keymaker-v2/actions/runs/49907686832/job/153818200079)
-passed. The [local archive rehearsal](../offline/README.md#offline-archive-rehearsal)
-packages a separate offline manifest, signature bundle and HTML. It checks
-the archive digest and the signed contents before writing any recovered
-file. The tests use a disposable key and simulated certificate details.
+passed. The [archive rehearsal](../offline/README.md#offline-archive-rehearsal)
+packages the agreed HTML and manifest with a disposable test signature.
+The read-only workflow checks the archive with two readers and runs both
+browser suites on the recovered bytes. The guided file tests recheck the
+copied HTML before opening it. The [pre-transfer check](../offline/README.md#check-provenance-before-transferring-a-future-release)
+requires a verified statement for the exact offline archive, workflow,
+tag and commit, then checks the manifest signature. Both the GitHub CLI
+response and the certificate details are simulated in tests.
 Live signing, archive attestation, independent review and repeat checks on
 target systems remain open.
 The hosted release and deployment paths are unchanged.

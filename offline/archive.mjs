@@ -1,12 +1,15 @@
-// Local rehearsal for a separate, versioned offline archive. No signing,
-// downloads or workflow integration here. The CLI always uses real Sigstore.
+// Separate, versioned offline archive. The CLI always uses real Sigstore.
+// Only the recover command also asks GitHub for build provenance.
 import assert from "node:assert/strict";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readTar } from "../scripts/release-tarball.mjs";
-import { sha, version } from "./gates.mjs";
-import { readCandidate, readRegular, signedFiles, verifySignedBytes } from "./release.mjs";
+import { DEFAULT_ISSUER } from "../scripts/verify-manifest.mjs";
+import { sha, sourceMeta, version } from "./gates.mjs";
+import { readCandidate, readRegular, releaseIdentity, repository, signedFiles, verifySignedBytes } from "./release.mjs";
 
 const root = "keymaker-offline-v" + version;
 export const archiveName = root + ".tar";
@@ -96,14 +99,49 @@ export async function unpack(path, revision, tag, expected, destination, verifyI
   return { archiveSha256: expected, ...report };
 }
 
+// Connected preparation machine only. gh enforces the certificate policy.
+// Only inspect a verified statement, never raw bundle or predicate metadata.
+const predicate = "https://slsa.dev/provenance/v1";
+export async function recover(path, revision, tag, destination, run = execFileSync, verifyImpl) {
+  assert.equal(tag, "v" + version, "unexpected release tag");
+  sourceMeta(revision);
+  const bytes = readRegular(path, limit);
+  const digest = sha(bytes);
+  const temp = mkdtempSync(join(tmpdir(), "keymaker-provenance-"));
+  try {
+    // Keep user paths out of gh's argument parser. Check the same snapshot
+    // again at unpack time, even if the original download has been replaced.
+    const copy = join(temp, archiveName);
+    writeFileSync(copy, bytes, {flag:"wx", mode:0o600});
+    const result = run("gh", [
+      "attestation", "verify", archiveName, "--hostname", "github.com", "--repo", repository,
+      "--cert-identity", releaseIdentity(tag), "--cert-oidc-issuer", DEFAULT_ISSUER,
+      "--source-ref", "refs/tags/" + tag, "--source-digest", revision, "--signer-digest", revision,
+      "--deny-self-hosted-runners", "--predicate-type", predicate, "--digest-alg", "sha256", "--format", "json",
+    ], {cwd:temp, stdio:["ignore","pipe","pipe"], timeout:60000, maxBuffer:4 * 1024 * 1024});
+    const records = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(result));
+    assert.ok(Array.isArray(records) && records.some(record => {
+      const statement = record?.verificationResult?.statement;
+      const subjects = statement?.subject;
+      return statement?.predicateType === predicate && Array.isArray(subjects) && subjects.length === 1 &&
+        subjects[0]?.name === archiveName && subjects[0]?.digest?.sha256 === digest;
+    }), "missing verified provenance for this offline archive");
+    return await unpack(copy, revision, tag, digest, destination, verifyImpl);
+  } finally {
+    rmSync(temp, {recursive:true, force:true});
+  }
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const [command, input, revision, tag, arg, destination] = args;
   if (command === "pack" && args.length === 5 && args.every(Boolean)) {
     console.log("Verified and packaged offline files", await pack(input, revision, tag, arg));
+  } else if (command === "recover" && args.length === 5 && args.every(Boolean)) {
+    console.log("Verified archive provenance, signature and files", await recover(input, revision, tag, arg));
   } else if (command === "unpack" && args.length === 6 && args.every(Boolean)) {
     console.log("Verified offline archive and files", await unpack(input, revision, tag, arg, destination));
   } else {
-    throw Error("Usage: node offline/archive.mjs pack SIGNED_DIR SHA TAG OUTPUT_PARENT | unpack TAR SHA TAG TRUSTED_TAR_SHA256 NEW_DIR");
+    throw Error("Usage: node offline/archive.mjs pack SIGNED_DIR SHA TAG OUTPUT_PARENT | recover TAR SHA TAG NEW_DIR | unpack TAR SHA TAG TRUSTED_TAR_SHA256 NEW_DIR");
   }
 }

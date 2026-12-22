@@ -2,14 +2,14 @@
 // client, network calls or permanent packages are needed for these tests.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync, sign, verify } from "node:crypto";
+import { rehearse, simulatedProvenance, simulateSigning } from "./archive-rehearsal.mjs";
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { makeTar, tarMember } from "../scripts/release-tarball-testkit.mjs";
-import { archiveName, pack, unpack } from "./archive.mjs";
+import { archiveName, pack, recover, unpack } from "./archive.mjs";
 import { checkHTML, policy, sha, version } from "./gates.mjs";
 import { signedFiles, verifyRelease } from "./release.mjs";
 
@@ -22,19 +22,7 @@ const sums = readFileSync(join(built, "SHA256SUMS"));
 const revision = checkHTML(html.toString()).revision;
 const wrong = (revision[0] === "0" ? "1" : "0") + revision.slice(1);
 const tag = "v" + version;
-const issuer = "https://token.actions.githubusercontent.com";
-const identity = "https://github.com/404SecNotFound/Keymaker-v2/.github/workflows/release.yml@refs/tags/" + tag;
-const {publicKey, privateKey} = generateKeyPairSync("ed25519");
-const signature = sign(null, sums, privateKey).toString("base64");
-const bundle = Buffer.from(JSON.stringify({messageSignature:{signature}}));
-
-const simulated = async (b, bytes, options) => {
-  assert.equal(options.certificateIssuer, issuer);
-  assert.ok(new RegExp(options.certificateIdentityURI).test(identity));
-  assert.ok(verify(null, bytes, publicKey, Buffer.from(b.messageSignature.signature,"base64")),
-    "bad test signature");
-  return {identity:{subjectAlternativeName:identity, extensions:{issuer}}};
-};
+const {issuer, identity, bundle, simulated} = simulateSigning(sums);
 const unused = () => assert.fail("signature verifier should not be reached");
 function signedCopy() {
   const dir = temp();
@@ -60,6 +48,125 @@ async function refuse(bytes, error, check = unused, rev = revision, expectedTag 
   await assert.rejects(unpack(file, rev, expectedTag, digest, out, check), error);
   assert.deepEqual(readdirSync(dir), ["test.tar"]);
 }
+
+test("rehearsal leaves only the original HTML and manifest in a fresh browser directory", async () => {
+  const parent = temp(), out = join(parent,"browser");
+  const report = await rehearse(built, revision, out);
+  assert.equal(report.simulated, true);
+  assert.equal(report.htmlSha256, sha(html));
+  assert.deepEqual(readdirSync(parent), ["browser"]);
+  assert.deepEqual(readdirSync(out).sort(), ["SHA256SUMS", "keymaker.html"]);
+  assert.ok(readFileSync(join(out,"keymaker.html")).equals(html));
+  assert.ok(readFileSync(join(out,"SHA256SUMS")).equals(sums));
+  await assert.rejects(verifyRelease(out, revision, tag, unused), /unexpected or missing/);
+  await assert.rejects(rehearse(built, revision, out), {code:"EEXIST"});
+});
+
+test("rehearsal refuses stale signatures and unrelated revisions before staging", async () => {
+  const out = join(temp(),"browser");
+  await assert.rejects(rehearse(signedCopy(), revision, out), /unexpected or missing/);
+  await assert.rejects(rehearse(built, wrong, out), /source revision/);
+  assert.ok(!existsSync(out));
+});
+
+const verified = () => simulatedProvenance(sha(valid));
+const encode = records => Buffer.from(JSON.stringify(records));
+function download() {
+  const dir = temp(), path = join(dir,"--untrusted download"), out = join(dir,"opened");
+  writeFileSync(path,valid);
+  return {path, out};
+}
+
+test("connected recovery pins GitHub certificate policy and uses a private snapshot", async () => {
+  const {path, out} = download();
+  let snapshot;
+  const run = (cmd, args, options) => {
+    assert.equal(cmd, "gh");
+    assert.deepEqual(args, [
+      "attestation", "verify", "keymaker-offline-" + tag + ".tar",
+      "--hostname", "github.com", "--repo", "404SecNotFound/Keymaker-v2",
+      "--cert-identity", identity, "--cert-oidc-issuer", issuer,
+      "--source-ref", "refs/tags/" + tag, "--source-digest", revision, "--signer-digest", revision,
+      "--deny-self-hosted-runners", "--predicate-type", "https://slsa.dev/provenance/v1",
+      "--digest-alg", "sha256", "--format", "json",
+    ]);
+    snapshot = options.cwd;
+    assert.ok(readFileSync(join(snapshot,archiveName)).equals(valid));
+    writeFileSync(path, "replaced during verification");
+    return encode(verified());
+  };
+  const report = await recover(path,revision,tag,out,run,simulated);
+  assert.equal(report.archiveSha256, sha(valid));
+  assert.ok(readFileSync(join(out,"keymaker.html")).equals(html));
+  assert.ok(!existsSync(snapshot));
+});
+
+test("invalid local inputs never invoke gh or the manifest verifier", async () => {
+  const {path, out} = download();
+  const early = () => assert.fail("must reject before contacting GitHub");
+  await assert.rejects(recover(path,revision.slice(1),tag,out,early,unused), /full source revision/);
+  await assert.rejects(recover(path,revision,tag+"x",out,early,unused), /release tag/);
+  linkSync(path,path+"-link");
+  await assert.rejects(recover(path,revision,tag,out,early,unused), /regular file/);
+  assert.ok(!existsSync(out));
+});
+
+test("failed verifier, malformed results and unverified bundle data cannot authorize recovery", async () => {
+  const {path, out} = download();
+  let snapshot;
+  await assert.rejects(recover(path,revision,tag,out,(_cmd,_args,opts) => {
+    snapshot = opts.cwd;
+    throw Error("gh verification failed");
+  },unused), /gh verification failed/);
+  assert.ok(!existsSync(snapshot));
+  for (const result of [Buffer.from([255]), Buffer.from("["), encode([]), encode(null),
+    encode(verified()[0]), encode([{attestation:verified()[0].verificationResult}])]) {
+    await assert.rejects(recover(path,revision,tag,out,() => result,unused),
+      /encoded data|JSON|missing verified provenance/);
+  }
+  assert.ok(!existsSync(out));
+});
+
+for (const [name, change] of [
+  ["different predicate", s => { s.predicateType = "https://example.org/other"; }],
+  ["hosted archive", s => { s.subject[0].name = "keymaker-" + tag + ".tar.gz"; }],
+  ["other digest", s => { s.subject[0].digest.sha256 = sha("another build"); }],
+  ["no subjects", s => { s.subject = []; }],
+  ["extra subject", s => { s.subject.push(s.subject[0]); }],
+  ["unrelated digest in predicate", s => { s.predicate = {subject:s.subject}; delete s.subject; }],
+]) test("refuse provenance with " + name, async () => {
+  const {path, out} = download();
+  const records = verified();
+  change(records[0].verificationResult.statement);
+  await assert.rejects(recover(path,revision,tag,out,() => encode(records),unused),
+    /missing verified provenance/);
+  assert.ok(!existsSync(out));
+});
+
+test("attestation cannot replace the archive digest check, source check or manifest signature", async () => {
+  const {path, out} = download();
+  const ok = () => encode(verified());
+  await assert.rejects(recover(path,revision,tag,out,(_cmd,_args,opts) => {
+    writeFileSync(join(opts.cwd,archiveName), "changed during verification");
+    return ok();
+  },unused), /archive digest mismatch/);
+  await assert.rejects(recover(path,wrong,tag,out,ok,unused), /source revision/);
+  await assert.rejects(recover(path,revision,tag,out,ok,async () => {
+    throw Error("bad manifest signature");
+  }), /bad manifest signature/);
+  assert.ok(!existsSync(out));
+});
+
+test("recover CLI refuses extra arguments and fails closed without gh", () => {
+  const {path, out} = download();
+  for (const [extra, reason] of [[["--skip-verification"], /Usage/], [[], /ENOENT/]]) {
+    const args = ["offline/archive.mjs","recover",path,revision,tag,out,...extra];
+    const run = spawnSync(process.execPath,args,{encoding:"utf8",env:{PATH:temp()}});
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, reason);
+    assert.ok(!existsSync(out));
+  }
+});
 
 test("repeatable archive, signed round trip and no overwrite", async () => {
   const dir = signedCopy();
