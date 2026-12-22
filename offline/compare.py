@@ -11,12 +11,26 @@ import keym2
 
 data = root / "offline" / "evidence"
 app = sha256((root / "offline" / "dist" / "keymaker.html").read_bytes()).hexdigest()
+summary = data / "independent.json"
+summary.write_text('{"status":"incomplete"}\n')
 results = []
+seen = set()
+PASSWORD = "Museum-demo-Willow-38-North!"
+
+
+def require_rejection(content, password):
+    try:
+        keym2.decrypt(content, password)
+    except keym2.KeymError:
+        return
+    raise AssertionError("Reference reader accepted incorrect password or altered file")
+
+
 def compare(case, original, encrypted, restored, observed):
     before = original.read_bytes()
     saved = encrypted.read_bytes()
     after = restored.read_bytes()
-    opened = keym2.decrypt(saved, "Museum-demo-Willow-38-North!")
+    opened = keym2.decrypt(saved, PASSWORD)
     if not (before == after == opened):
         raise ValueError("Recovery mismatch")
     digest = sha256(saved).hexdigest()
@@ -26,6 +40,8 @@ def compare(case, original, encrypted, restored, observed):
                         original=sha256(before).hexdigest(), browser=sha256(after).hexdigest(),
                         python=sha256(opened).hexdigest()))
     print(case, len(before), results[-1]["python"])
+    return saved
+
 
 controls = json.loads((data / "controls" / "results.json").read_text())
 engines = ["chromium", "firefox", "webkit"]
@@ -42,18 +58,21 @@ for case in controls["cases"]:
     observed = json.loads((p / "results.json").read_text())
     if observed["name"] != engine or observed["version"] != case["version"]:
         raise ValueError("Browser version differs between flow and controls")
-    if observed["build"]["hash"] != app or not (
-        observed["selectedForVerify"] == observed["selectedForRestore"] == observed["saved"]
+    if observed["saved"] in seen or observed["verifyDownloads"] != 0 or not (
+        observed["build"]["hash"] == app == observed["transferred"]
+        and observed["selectedForVerify"] == observed["selectedForRestore"] == observed["saved"]
     ):
         raise ValueError("Browser evidence mismatch")
-    compare(engine, p / "Atlas.bin", p / "Atlas.bin.keym", p / "Restored.bin", observed["saved"])
-    results[-1]["version"] = case["version"]
-    try:
-        keym2.decrypt((p / "Changed.keym").read_bytes(), "Museum-demo-Willow-38-North!")
-    except keym2.KeymError:
-        results[-1]["damagedRejected"] = True
-    else:
-        raise AssertionError("Changed file accepted")
+    saved = compare(engine, p / "Atlas.bin", p / "Atlas.bin.keym", p / "Restored.bin", observed["saved"])
+    seen.add(observed["saved"])
+    changed = (p / "Changed.keym").read_bytes()
+    if changed != saved[:-1] + bytes([saved[-1] ^ 1]):
+        raise ValueError("Damage control must change one bit of this backup")
+    require_rejection(saved, "incorrect-synthetic-password")
+    require_rejection(changed, PASSWORD)
+    results[-1].update(version=case["version"], transferred=observed["transferred"],
+                       verifyDownloads=observed["verifyDownloads"], selectedForVerify=observed["selectedForVerify"],
+                       selectedForRestore=observed["selectedForRestore"], wrongPasswordRejected=True, damagedRejected=True)
 
 if len(sys.argv) > 1:
     p = Path(sys.argv[1])
@@ -61,4 +80,4 @@ if len(sys.argv) > 1:
     if recorded["html"] != app:
         raise ValueError("Recording built with different HTML")
     compare("recording", p / "Atlas.zip", p / "Atlas.zip.keym", p / "Restored.zip", recorded["backup"])
-(data / "independent.json").write_text(json.dumps(dict(app=app, results=results), indent=2)+"\n")
+summary.write_text(json.dumps(dict(status="passed", app=app, results=results), indent=2)+"\n")

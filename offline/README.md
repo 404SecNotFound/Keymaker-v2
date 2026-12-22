@@ -6,7 +6,7 @@ container format and release workflow are unchanged.
 
 ## Build and repeat
 
-Use the repository's locked Node dependencies, installed Playwright engines and
+Use the repository's locked Node dependencies, GNU tar or bsdtar, installed Playwright engines and
 the Python dependencies in `reference/requirements.txt`. Run from the project
 root. Set PLAYWRIGHT_BROWSERS_PATH if your installed engines are outside the
 default cache. Build from a clean checkout so the embedded revision identifies
@@ -95,8 +95,10 @@ The [offline workflow](../.github/workflows/offline.yml) runs on pull requests,
 manual dispatch or a direct workflow call. It grants read access to contents.
 Three independent builds use Node 22, Node 22 in a spaced Unicode path and
 Node 24. The comparison job runs the same release checks before opening any
-HTML. Browser tests use the agreed downloaded bytes. The workflow compares
-those files again after the Python checks. The copies expire after one day.
+HTML. The [archive rehearsal](archive-rehearsal.mjs) packs and recovers
+the agreed build. Both browser suites use the recovered files. The workflow
+compares them with the original build before and after testing. The copies
+expire after one day.
 The hosted build, deployment and release workflows stay separate.
 
 To repeat the comparison locally, put the two files from each clean build
@@ -105,9 +107,17 @@ under separate directories named `copies/offline-primary`,
 source with the same lockfile and revision. The destination must be new.
 
 ```sh
-node offline/release.mjs stage copies "$KEYMAKER_BUILD_ID" candidate
-node offline/release.mjs check candidate "$KEYMAKER_BUILD_ID"
+node offline/release.mjs stage copies "$KEYMAKER_BUILD_ID" agreed
+node offline/archive-rehearsal.mjs agreed "$KEYMAKER_BUILD_ID" offline/dist
+cmp agreed/keymaker.html offline/dist/keymaker.html
+cmp agreed/SHA256SUMS offline/dist/SHA256SUMS
 ```
+
+Use a separate clean checkout for this comparison. Both `agreed` and
+`offline/dist` must be absent at the start. After installing dependencies,
+run `npm run build:worker` and `node scripts/build-recovery-kit.mjs` to prepare
+the reference files. Resume the commands above at `npm run test:offline-release`
+without rebuilding the HTML. Repeat both `cmp` commands afterwards.
 
 The app version and full source revision are part of the HTML. The only
 accepted manifest is the lowercase SHA-256 digest, two spaces, `keymaker.html`
@@ -148,7 +158,20 @@ The unsigned prototype fails this release command by design.
 
 ## Offline archive rehearsal
 
-**Local tests only.** After building, run `npm run test:offline-release`.
+**Test only.** The read-only workflow compares all three archive members
+with the system tar reader and the original bytes. Only the recovered HTML
+and manifest go into a new browser test directory. Each guided file run
+copies the HTML alone into a fresh directory and checks its SHA-256 before
+every navigation and again at the end. Python checks the transfer digest,
+distinct saved files, zero verification downloads, exact plaintext recovery,
+wrong passwords and a one-bit change to each saved backup.
+
+The rehearsal uses the packer's digest in a simulated GitHub CLI response.
+It exercises the same recovery checks without contacting GitHub. This gives
+no evidence of who published the archive. The test key, simulated signature
+and package are temporary.
+
+For the packaging controls alone, run `npm run test:offline-release` after building.
 The tests use a disposable Ed25519 key in memory and simulated signer
 details. They pack two copies, compare them to an independent test writer,
 unpack into a new directory and verify all three recovered files. They also
@@ -188,14 +211,36 @@ node offline/archive.mjs pack candidate "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG" pac
 The command verifies the manifest signature, checks the archive with
 the repository reader and compares the saved bytes. Before publication
 the signing job would need to verify the round trip against its recorded
-digest and attest the exact archive. The CLI does not create or verify
-that attestation. Neither the hosted archive's attestation nor its
+digest and attest the exact archive as the sole subject, using the basename
+shown above by the packer. Neither the hosted archive's attestation nor its
 post-quantum statement covers the offline package.
 
-For an independent check, obtain `TRUSTED_TAR_SHA256` from separately
-verified provenance for this exact offline artifact, tag and revision.
-Computing a checksum from the untrusted download alone cannot establish
-that value. Stop if trusted provenance is unavailable.
+### Check provenance before transferring a future release
+
+**There is no signed standalone release yet.** Use a connected preparation
+machine with a trusted checkout, locked dependencies and a trusted GitHub CLI.
+Determine the tag and full 40-character source commit independently of the
+download. Use only a public release archive here. The lookup sends its
+digest to GitHub. Keep private backups and seed data off this machine.
+
+```sh
+node offline/archive.mjs recover "keymaker-offline-$EXPECTED_TAG.tar" "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG" recovered
+```
+
+The command calls [gh attestation verify](https://cli.github.com/manual/gh_attestation_verify)
+on a bounded, private copy. It requires the Keymaker repository on GitHub,
+the Actions issuer, the exact release workflow identity and tag ref, the
+expected commit for both source and signer, a GitHub-hosted runner and
+SLSA v1 provenance. A verified statement must name only this versioned
+offline tar and match its SHA-256. The tool then rechecks that digest and
+verifies the manifest signature and HTML before writing the recovered files.
+The two signatures share trust infrastructure. Neither proves that the
+published source reproduces the file.
+
+Stop if verification fails. Missing tools, unsupported flags, unavailable
+provenance and unexpected output all block recovery. The lower-level
+`unpack` command below is for a separately verified archive digest only.
+Computing a checksum from the download itself cannot establish that value.
 
 ```sh
 node offline/archive.mjs unpack "keymaker-offline-$EXPECTED_TAG.tar" "$KEYMAKER_BUILD_ID" "$EXPECTED_TAG" "$TRUSTED_TAR_SHA256" recovered

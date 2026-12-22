@@ -75,7 +75,12 @@ jobs:
           pattern: offline-*
           path: copies
       - name: Require all three matching builds before opening any HTML
-        run: node offline/release.mjs stage copies "$KEYMAKER_BUILD_ID" offline/dist
+        run: node offline/release.mjs stage copies "$KEYMAKER_BUILD_ID" agreed
+      - name: Recover the browser inputs from a disposable test archive
+        run: |
+          node offline/archive-rehearsal.mjs agreed "$KEYMAKER_BUILD_ID" offline/dist
+          cmp agreed/keymaker.html offline/dist/keymaker.html
+          cmp agreed/SHA256SUMS offline/dist/SHA256SUMS
       - name: Prepare independent readers and worker reference
         run: |
           npm ci

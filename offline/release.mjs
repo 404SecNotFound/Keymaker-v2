@@ -9,6 +9,9 @@ import { DEFAULT_ISSUER, verifyManifestSignature } from "../scripts/verify-manif
 import { checkHTML, version } from "./gates.mjs";
 
 export const legs = ["offline-primary", "offline-spaced", "offline-alternate"];
+export const repository = "404SecNotFound/Keymaker-v2";
+export const releaseIdentity = tag =>
+  "https://github.com/" + repository + "/.github/workflows/release.yml@refs/tags/" + tag;
 const files = ["keymaker.html", "SHA256SUMS"];
 export const signedFiles = Object.freeze([...files, "SHA256SUMS.sigstore"]);
 const htmlLimit = 16 * 1024 * 1024;
@@ -95,7 +98,7 @@ export async function verifySignedBytes(candidate, revision, tag, verifyImpl) {
   assert.ok(!Array.isArray(bundle?.messageSignature), "malformed signature");
   await verifyManifestSignature({
     bundle, manifest, issuer:DEFAULT_ISSUER,
-    identity:"https://github.com/404SecNotFound/Keymaker-v2/.github/workflows/release.yml@refs/tags/" + tag,
+    identity:releaseIdentity(tag),
     verifyImpl: verifyImpl ?? (async (...args) => (await import("sigstore")).verify(...args)),
   });
   return report;

@@ -3,10 +3,11 @@
 import { engines, webkit } from "./engines.mjs";
 import { checkStartup } from "./startup.mjs";
 import published from "../tests/primitive-vectors.cjs";
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, copyFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
+import { readRegular } from "./release.mjs";
 import { sha, check } from "./gates.mjs";
 const base = resolve("offline/evidence");
 const html = readFileSync("offline/dist/keymaker.html", "utf8");
@@ -68,14 +69,19 @@ function observe() {
   };
 }
 async function exercise(engine) {
-  const name = engine.name(), browser = await engine.launch();
-  const dir = join(base,name), solo = join(dir,"USB copy · % 01");
-  mkdirSync(solo, {recursive:true});
-  copyFileSync("offline/dist/keymaker.html", join(solo,"keymaker.html"));
-  const url = pathToFileURL(join(solo,"keymaker.html")).href;
+  const name = engine.name();
+  const dir = join(base,name);
+  mkdirSync(dir, {recursive:true});
+  const solo = mkdtempSync(join(dir,"USB copy · % "));
+  const transferred = join(solo,"keymaker.html");
+  const url = pathToFileURL(transferred).href;
+  const checkTransfer = () => {
+    const digest = sha(readRegular(transferred, build.bytes));
+    assert.equal(digest, build.hash, "standalone file changed during transfer");
+    return digest;
+  };
   const original=join(dir,"Atlas.bin"), saved=original+".keym", restored=join(dir,"Restored.bin");
-  writeFileSync(original,sample);
-  const data = {build, name, version:browser.version(), original:sha(sample),
+  const data = {build, name, original:sha(sample),
     offlineAtNavigation:engine!==webkit, network:[], errors:[], downloads:[], sessions:[]};
   const start = async (reducedMotion="no-preference", override) => {
     const ctx = await browser.newContext({offline:engine!==webkit,viewport:{width:1360,height:912},
@@ -90,6 +96,7 @@ async function exercise(engine) {
     p.on("request", r=>{
       if (r.url()!==url && !/^(?:data|blob):/.test(r.url())) data.network.push(r.url().slice(0,120));
     });
+    checkTransfer();
     await p.goto(url);
     if (override) return p;
     await scene(p,"tray").catch(async e=>{console.error((await p.locator("body").innerText()).slice(0,240),await p.evaluate(()=>window.observed));throw e});
@@ -126,8 +133,13 @@ async function exercise(engine) {
     await p.context().close();
     return obs;
   };
-  let p;
+  let p, browser;
   try {
+    copyFileSync("offline/dist/keymaker.html", transferred);
+    data.transferred = checkTransfer();
+    writeFileSync(original,sample);
+    browser = await engine.launch();
+    data.version = browser.version();
     console.log(name, "startup controls");
     data.startup = await checkStartup(start);
     assert.deepEqual(data.downloads, []);
@@ -146,6 +158,8 @@ async function exercise(engine) {
     assert.equal(ciphertext[4],3);
     assert.equal(await p.locator(".kf-print code").getAttribute("title"), data.saved);
     assert.equal(await p.locator(".kc-matched").count(),0);
+    const beforeVerify = data.downloads.length;
+    assert.equal(beforeVerify,1);
     console.log(name,"verify");
     await button(p,"Verify saved backup").click();
     await scene(p,"reader");
@@ -161,6 +175,8 @@ async function exercise(engine) {
     await p.waitForTimeout(1000);
     await p.screenshot({path:join(dir,"verified.png")});
     const verified=await finish(p);
+    data.verifyDownloads = data.downloads.length - beforeVerify;
+    assert.equal(data.verifyDownloads,0);
     const reply=verified.answers.find(r=>r.op==="verify");
     assert.equal(reply?.bytes,sample.length);
     assert.deepEqual(reply.fields,["bytes","digest","format","id","keyFileUsed","ok","op","openedBy","slotTable","weakKdf"]);
@@ -239,6 +255,7 @@ async function exercise(engine) {
     await p.context().close();
     assert.deepEqual(data.errors,[]);
     assert.deepEqual(data.network,[]);
+    checkTransfer();
     writeFileSync(join(dir,"results.json"),JSON.stringify(data,null,2)+"\n");
     console.log(name, "passed",data.saved,data.restored);
   } catch(e) {
@@ -248,7 +265,10 @@ async function exercise(engine) {
     }
     console.error(data.errors,data.network);
     throw e;
-  } finally {await browser.close()}
+  } finally {
+    try { await browser?.close(); }
+    finally { rmSync(solo, {recursive:true, force:true}); }
+  }
 }
 for (const engine of engines) {
   try {await exercise(engine)} catch(e) {console.error(engine.name(),e.message.slice(0,500),e.stack?.split("\n").filter(s=>s.includes("flow.mjs")));process.exitCode=1}
