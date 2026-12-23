@@ -1731,9 +1731,11 @@ copied HTML before opening it. The [pre-transfer check](../offline/README.md#che
 requires a verified statement for the exact offline archive, workflow,
 tag and commit, then checks the manifest signature. Both the GitHub CLI
 response and the certificate details are simulated in tests.
-Live signing, archive attestation, independent review and repeat checks on
-target systems remain open.
-The hosted release and deployment paths are unchanged.
+The [manual signing candidate](../offline/README.md#manual-signing-candidate)
+uses a separate tag-only job and skips publishing. Live signing and
+attestation have yet to be tested. Independent review, repeat checks on
+target systems and distribution remain open. Ordinary tag pushes continue
+to publish only the hosted release.
 
 **Why.** Today the offline route is a tarball that has to be verified, extracted
 and served from a local web server, because the build is made for the path it is

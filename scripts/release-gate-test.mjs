@@ -159,6 +159,56 @@ for (const [verifyJob, file] of Object.entries(SUITES)) {
   else bad("a release verify job does not need preflight; the fast-fail checks no longer run first");
 }
 
+// A manual offline candidate must never also publish the hosted release.
+// Check the privileged path separately, including where its inputs came from.
+{
+  const src = readFileSync(join(WF, "release.yml"), "utf8");
+  const offline = readFileSync(join(WF, "offline.yml"), "utf8");
+  const verify = jobBlock(src, "verify-offline") ?? "";
+  const sign = jobBlock(src, "sign-offline") ?? "";
+  const chain = ancestors(src, "sign-offline");
+  const guard = "github.event_name == 'workflow_dispatch' && inputs.offline_candidate && github.ref_type == 'tag' && github.repository == '404SecNotFound/Keymaker-v2'";
+  const condition = block => block?.match(/^    if: (.*)$/m)?.[1];
+  const check = (condition, message) => (condition ? ok : bad)("offline signing: " + message);
+  check(/^      offline_candidate:\n        description: [^\n]+\n        type: boolean\n        default: false$/m.test(src) &&
+    [verify, sign].every(block => condition(block) === guard), "requires explicit manual dispatch on a release tag");
+  check(condition(jobBlock(src, "build")) === "github.event_name != 'workflow_dispatch' || !inputs.offline_candidate" &&
+    ["sign", "publish"].every(job => ancestors(src, job).has("build") && !ancestors(src, job).has("sign-offline")),
+    "manual candidate skips the hosted release chain");
+  check(/^  workflow_call:$/m.test(offline) && /^    uses: \.\/\.github\/workflows\/offline\.yml$/m.test(verify) &&
+    needsOf(verify).includes("preflight") && ["verify-offline", ...Object.keys(SUITES)].every(job => chain.has(job)),
+    "waits for preflight, all suites and the offline browser workflow");
+  check(/^    permissions:\n      contents: read\n      id-token: write\n      attestations: write\n    env:/m.test(sign) &&
+    !/upload-artifact|gh release|persist-credentials: true/.test(sign) &&
+    /^          persist-credentials: false$/m.test(sign) && /^      - run: npm ci --ignore-scripts --no-audit --no-fund$/m.test(sign),
+    "isolates credentials and leaves packages on the temporary runner");
+  for (const leg of ["primary", "spaced", "alternate"]) {
+    const name = "offline-" + leg;
+    check(sign.includes("          name: " + name + "\n          path: copies/" + name + "\n"), "downloads " + name);
+  }
+  const expected = [
+    'test "$(git rev-parse HEAD)" = "$REVISION"',
+    'node offline/release.mjs stage copies "$REVISION" out',
+    'node scripts/verify-manifest.mjs --files-only',
+    'node scripts/sign-manifest.mjs',
+    'node offline/release.mjs verify out "$REVISION" "$TAG"',
+    'node offline/archive.mjs pack out "$REVISION" "$TAG" packages',
+    'node offline/archive.mjs unpack "$archive" "$REVISION" "$TAG" "$digest" roundtrip',
+    'diff -r out roundtrip',
+    'sha256sum -c candidate.sha256',
+    'subject-path: packages/keymaker-offline-${{ github.ref_name }}.tar',
+    'node offline/archive.mjs recover "packages/keymaker-offline-$TAG.tar" "$REVISION" "$TAG" recovered',
+    'diff -r out recovered',
+    'sha256sum -c candidate.sha256',
+  ];
+  const lines = sign.split("\n").map(line => line.trim());
+  let cursor = -1;
+  check(expected.every(command => (cursor = lines.indexOf(command, cursor + 1)) !== -1) &&
+    lines.filter(line => line.includes("sign-manifest.mjs")).length === 1 &&
+    /^      - uses: actions\/attest-build-provenance@[0-9a-f]{40} /m.test(sign),
+    "checks the candidate before signing, before attestation and after authenticated recovery");
+}
+
 // ---------------------------------------------------------------- reproduced
 //
 // The needs edges above prove the suites passed on this commit. They do not
@@ -261,7 +311,7 @@ for (const [verifyJob, file] of Object.entries(SUITES)) {
 {
   const NO_CACHE = {
     "deploy.yml": ["build", "sign"],
-    "release.yml": ["build", "sign", "publish"],
+    "release.yml": ["build", "sign", "publish", "sign-offline"],
     "ci.yml": ["reproducible", "reproducible-elsewhere"],
   };
   const { readdirSync } = await import("node:fs");
