@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { visible, useTextMode, STRONG_PASSWORD } from "./helpers";
+import { appReady, visible, useTextMode, STRONG_PASSWORD } from "./helpers";
 
 /**
  * Guided mode: the Encrypt form, one step at a time.
@@ -119,6 +119,7 @@ test.describe("guided mode", () => {
    */
   test("after a file is sealed, the guide offers to test the requested download", async ({ page }) => {
     await page.goto("/");
+    await appReady(page);
     await expect(page.getByTestId("guide-heading")).toBeVisible();
     await page.locator("#encrypt-file").setInputFiles({
       name: "note.txt",

@@ -121,6 +121,9 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
       </head>
       <body className="font-body antialiased">
+        {/* The inline listener owns the contents of this otherwise empty
+            slot. A waiting update can arrive before React hydrates the body. */}
+        <div id="sw-update-slot" suppressHydrationWarning dangerouslySetInnerHTML={{ __html: "" }} />
         {children}
         <Toaster />
         <script
@@ -179,7 +182,7 @@ export default function RootLayout({
                   var live = document.createElement('div');
                   live.setAttribute('role', 'alert');
                   live.appendChild(updateButton);
-                  document.body.prepend(live);
+                  document.getElementById('sw-update-slot').appendChild(live);
                   showUpdateState();
                   new MutationObserver(showUpdateState).observe(document.documentElement, {
                     attributeFilter: ['data-keymaker-holding']
@@ -205,21 +208,24 @@ export default function RootLayout({
 
                 window.addEventListener('load', function() {
                   navigator.serviceWorker.register('${BASE}/sw.js').then(function(registration) {
-                    // Already waiting when this page loaded — an update landed
-                    // during a previous visit that was never accepted.
-                    if (registration.waiting) offerUpdate(registration);
-
-                    registration.addEventListener('updatefound', function() {
+                    // The first install can briefly be waiting, or already
+                    // control the page when its installed event arrives.
+                    // Only a distinct replacement warrants a reload offer.
+                    function checkReplacement() {
+                      var waiting = registration.waiting;
+                      if (registration.active && waiting && waiting !== registration.active &&
+                          waiting !== navigator.serviceWorker.controller) {
+                        offerUpdate(registration);
+                      }
+                    }
+                    function watchInstallation() {
                       var installing = registration.installing;
-                      if (!installing) return;
-                      installing.addEventListener('statechange', function() {
-                        // 'installed' with a controller present means this is a
-                        // replacement waiting its turn, not the first install.
-                        if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                          offerUpdate(registration);
-                        }
-                      });
-                    });
+                      if (installing) installing.addEventListener('statechange', checkReplacement);
+                      checkReplacement();
+                    }
+                    registration.addEventListener('updatefound', watchInstallation);
+                    // register() can resolve partway through an installation.
+                    watchInstallation();
                   }).catch(function() {
                     // Registration failing costs offline support, nothing else.
                     // The app runs entirely in the page.

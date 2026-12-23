@@ -129,6 +129,7 @@ test.describe("public walkthrough", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
+    await appReady(page);
     await page.getByText("How encryption works", { exact: true }).click();
     await page.getByText("Compare a sample passphrase change", { exact: true }).press("Enter");
     const panel = page.locator(".kf-trace");
