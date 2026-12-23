@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { appPath, BASE_PATH, visible, useTextMode, selectCrypto, STRONG_PASSWORD } from "./helpers";
+import { appPath, appReady, BASE_PATH, visible, useTextMode, selectCrypto, STRONG_PASSWORD } from "./helpers";
 
 /**
  * Service-worker update semantics.
@@ -148,6 +148,70 @@ test("a backup that has not been saved marks the tab as holding work", async ({ 
   await visible(page.getByRole("button", { name: /Download \.keym/ })).click();
   await download;
   await expect.poll(holding, { message: "the mark stayed after the backup was downloaded" }).toBe(false);
+});
+
+// Deliver the registration snapshots that depend on browser scheduling.
+// Keep the real app, inline listener and layout, including on Linux WebKit.
+test.describe("first install and waiting replacements", () => {
+  test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 320, height: 568 }, hasTouch: true });
+
+  for (const stage of ["waiting", "claimed", "replacing", "already waiting", "installing", "early update"] as const) {
+    test("worker registration at " + stage, async ({ page }) => {
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      await page.addInitScript(stage => {
+        const worker = Object.assign(new EventTarget(), { state: "installed" });
+        const previous = stage === "waiting" || stage === "claimed" ? null : { state: "activated" };
+        const registration = Object.assign(new EventTarget(), {
+          active: previous as { state: string } | null,
+          waiting: stage === "waiting" || stage === "already waiting" || stage === "early update" ? worker : null,
+          installing: stage === "installing" ? worker : null,
+        });
+        const sw = Object.assign(new EventTarget(), {
+          controller: previous as { state: string } | null,
+          register: async () => {
+            if (stage !== "early update") {
+              await new Promise(resolve => window.addEventListener("test:register", resolve, { once: true }));
+            }
+            setTimeout(() => {
+              if (stage === "claimed" || stage === "replacing" || stage === "installing") {
+                if (!registration.installing) {
+                  registration.installing = worker;
+                  registration.dispatchEvent(new Event("updatefound"));
+                }
+                registration.installing = null;
+                if (stage === "claimed") {
+                  sw.controller = registration.active = worker;
+                  sw.dispatchEvent(new Event("controllerchange"));
+                } else {
+                  registration.waiting = worker;
+                }
+                worker.dispatchEvent(new Event("statechange"));
+              }
+              document.documentElement.dataset.registrationChecked = "yes";
+            }, 0);
+            return registration;
+          },
+        });
+        Object.defineProperty(navigator, "serviceWorker", { value: sw });
+      }, stage);
+      await page.goto("/");
+      await appReady(page);
+      await page.evaluate(() => window.dispatchEvent(new Event("test:register")));
+      await expect(page.locator("html")).toHaveAttribute("data-registration-checked", "yes");
+      const banner = page.locator("#sw-update-banner");
+      if (stage === "waiting" || stage === "claimed") {
+        await page.getByRole("tab", { name: "Decrypt", exact: true }).click();
+        await expect(page.locator(".kc-panel")).toHaveAttribute("data-mode", "decrypt");
+        await expect(page.locator(".kc-board img")).toBeInViewport({ ratio: 0.5, timeout: 3000 });
+        await expect(banner).toHaveCount(0);
+      } else {
+        await expect(banner).toBeEnabled();
+        await expect(banner).toContainText("Reload now");
+      }
+      expect(errors).toEqual([]);
+    });
+  }
 });
 
 test.describe("service worker updates wait for the user", () => {
@@ -426,7 +490,13 @@ test.describe("service worker updates wait for the user", () => {
       // Tab B seals a note with a share set and is left showing the shares.
       await useTextMode(tabB);
       await selectCrypto(tabB, "pbkdf2", "aes");
-      await visible(tabB.getByLabel("Recovery shares")).click();
+      // Establish the precondition before sealing. A missed pointer click
+      // during layout used to leave this test waiting for nonexistent shares.
+      const shareSwitch = visible(tabB.getByRole("switch", { name: "Recovery shares" }));
+      await expect(shareSwitch).not.toBeChecked();
+      await shareSwitch.press("Space");
+      await expect(shareSwitch).toBeChecked();
+      await expect(visible(tabB.getByLabel("Shares to print"))).toHaveValue("3");
       await visible(tabB.getByPlaceholder("Enter text to encrypt")).fill("shares someone is copying down");
       await visible(tabB.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
       await visible(tabB.getByRole("button", { name: /^Encrypt Text$/i })).click();
