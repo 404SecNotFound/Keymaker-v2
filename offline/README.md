@@ -130,16 +130,30 @@ jobs for provenance. Copying a directory three times can only test the logic.
 test key and simulated certificate fields. It never obtains an identity or
 contacts Sigstore. This proves the refusal paths, not certificate issuance.
 
-For future release integration, have `release.yml` require the offline workflow
-alongside the existing tag, ancestry and verification checks. In a separate
-clean signing job on that same run, fetch the three artifacts by exact names,
-disable install scripts and caching, stage them again to a fresh `out` and run
-`node scripts/verify-manifest.mjs --files-only`. That job must have no hosted
-export. Only then may the existing OIDC-only `scripts/sign-manifest.mjs` sign
-the dedicated manifest. Require the offline verifier to pass before packaging.
-Keep the three files together in a distinct versioned offline archive to avoid
-colliding with hosted release filenames. Recheck the extracted archive and
-attest its exact bytes. The hosted tarball's signatures do not cover this file.
+### Manual signing candidate
+
+**A live candidate creates public signature and attestation records.**
+The [release workflow](../.github/workflows/release.yml) has an optional
+`offline_candidate` input. It defaults to false. Ordinary tag pushes and
+manual runs with this input off still use the hosted release path. Never
+create a tag just to test the candidate. A tag push can publish a release.
+
+Only a manual run with the input enabled on an eligible annotated release
+tag in the upstream repository selects the candidate. The tagged commit
+must contain this workflow and pass the version and main ancestry checks.
+This run skips the hosted build, signing and publication chain. The candidate
+job requires all four normal suites and the offline workflow on the same
+revision. It downloads the three named builds again on a clean runner,
+compares them in a fresh `out` and checks the dedicated manifest before
+calling the existing OIDC signer. Dependency caching and lifecycle scripts
+are disabled on that runner.
+
+The job checks the signature and archive round trip, attests the archive
+alone, then uses the consumer's `recover` command to check provenance and
+compare every recovered byte. A missing or unavailable attestation fails
+the job. No signed archive is uploaded or attached to a release. The job
+logs the verified archive and HTML digests. The hosted signatures do not
+cover the standalone file. The page retains its prototype warning.
 
 When signed files exist, verify from a trusted source checkout for the expected
 tag. Supply the tag and commit independently of the candidate. The verifier

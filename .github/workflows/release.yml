@@ -27,6 +27,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      offline_candidate:
+        description: "Sign and attest the offline candidate only (public log entries, no release)"
+        type: boolean
+        default: false
 
 # No workflow-level permissions. Each job takes only what it needs, so the job
 # running untrusted transitive install scripts via `npm ci` never holds a token
@@ -193,7 +198,83 @@ jobs:
       contents: read
     uses: ./.github/workflows/browser.yml
 
+  # A separate manual tag run. This mode creates real transparency records,
+  # but never enters the hosted build -> sign -> publish chain.
+  verify-offline:
+    if: github.event_name == 'workflow_dispatch' && inputs.offline_candidate && github.ref_type == 'tag' && github.repository == '404SecNotFound/Keymaker-v2'
+    needs: preflight
+    permissions:
+      contents: read
+    uses: ./.github/workflows/offline.yml
+
+  sign-offline:
+    if: github.event_name == 'workflow_dispatch' && inputs.offline_candidate && github.ref_type == 'tag' && github.repository == '404SecNotFound/Keymaker-v2'
+    needs: [verify-crypto, verify-ci, verify-conformance, verify-browser, verify-offline]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.ref_name }}
+      REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-primary
+          path: copies/offline-primary
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-spaced
+          path: copies/offline-spaced
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-alternate
+          path: copies/offline-alternate
+      - name: Recheck all three builds and the dedicated manifest before signing
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$TAG" = "v$(node -p "require('./package.json').version")"
+          node offline/release.mjs stage copies "$REVISION" out
+          node scripts/verify-manifest.mjs --files-only
+      - name: Sign the offline manifest and verify the archive round trip
+        run: |
+          set -euo pipefail
+          node scripts/sign-manifest.mjs
+          node offline/release.mjs verify out "$REVISION" "$TAG"
+          mkdir packages
+          node offline/archive.mjs pack out "$REVISION" "$TAG" packages
+          archive="packages/keymaker-offline-$TAG.tar"
+          sha256sum "$archive" > candidate.sha256
+          digest=$(cut -d ' ' -f 1 candidate.sha256)
+          node offline/archive.mjs unpack "$archive" "$REVISION" "$TAG" "$digest" roundtrip
+          diff -r out roundtrip
+          sha256sum -c candidate.sha256
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: packages/keymaker-offline-${{ github.ref_name }}.tar
+      - name: Require GitHub provenance and recover the exact same files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c candidate.sha256
+          node offline/archive.mjs recover "packages/keymaker-offline-$TAG.tar" "$REVISION" "$TAG" recovered
+          diff -r out recovered
+          sha256sum -c candidate.sha256
+          cat candidate.sha256 out/SHA256SUMS
+
   build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.offline_candidate
     needs: [verify-crypto, verify-ci, verify-conformance, verify-browser]
     runs-on: ubuntu-24.04
     permissions:
