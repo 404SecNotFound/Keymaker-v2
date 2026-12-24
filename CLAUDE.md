@@ -140,6 +140,10 @@ is structural rather than a matter of remembering.
   a model identifier in anything pushed.
 - **Branch, push, open a PR. The owner merges.** Do not merge, and do not
   force-push without asking.
+- **One recorded review before merge.** Someone who did not write the change reads
+  the finished diff once, and the PR body carries a `Review:` line saying what was
+  found and what was done about it. Re-review only what a fix changed. A PR that
+  changes only prose does not need one.
 - **Watch out for backticks in `git commit -m "…"`.** A double-quoted message
   containing `` `var status = …` `` is command-substituted by the shell and the
   text silently disappears. Use `-F` with a file, or a quoted heredoc.
