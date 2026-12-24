@@ -65,14 +65,28 @@ default browsers. CI requires the extra executable.
 ## Standalone seed and privacy checks
 
 `npm run test:offline-ui` checks the existing unsigned HTML and manifest
-against `KEYMAKER_BUILD_ID` before and after the run. It uses the configured
-browsers without a web server or a hosted build. HTTP(S)
+against `KEYMAKER_BUILD_ID` before and after the run. It copies only
+`keymaker.html` into a new directory with spaces, Unicode, `%` and `#`
+in its name. Before each navigation the runner checks the copy against
+the original digest and rejects links or neighboring files. Both the
+verification and fresh recovery sessions must open that copy. The runner
+checks the copy again after the browsers finish. This exercises a local
+transfer without establishing that physical removable media work.
+
+It uses the configured browsers without a web server or a hosted build. HTTP(S)
 routes are blocked. Chromium and Firefox also use offline emulation.
 Each seed entry, SeedQR and session privacy test must pass on the first
 attempt in every engine. The camera and clipboard are simulated. The session checks request a
 leave warning for an unsaved backup and for one-time shares after a file
 download. They test event cancellation. A physical browser may suppress
 the prompt.
+
+If startup stalls, the runner reports the last observed stage and any
+worker start, page error, crash or close it observed. It keeps these labels
+outside the page so reporting a timeout does not require another response
+from the browser. A worker start alone does not establish a successful
+self-test. A visible refusal fails immediately. The diagnostic does not
+record page text, input values or screenshots.
 
 In each browser, the touch picker, an exported and reimported Standard PNG
 and a confirmed Compact SeedQR produce separate synthetic backups.
@@ -265,9 +279,28 @@ The tool checks the expected archive digest, structure, HTML, manifest,
 tag, revision and signature before creating `recovered`. It reads back
 each output file and compares the bytes. On any error, including a partial
 write, discard the attempt. Only move the checked HTML to the destination
-machine after successful verification. Recheck the raw file there against
-its independently retained SHA-256 before opening it. Physical transfer,
-live Sigstore verification and attestation remain untested.
+machine after successful verification. Physical transfer, live Sigstore
+verification and attestation remain untested.
+
+### Recheck the copy on a disconnected computer
+
+On the preparation machine, record the **HTML** SHA-256 from the successfully
+verified manifest separately from the transfer medium. The archive has a
+different digest. Copy only `keymaker.html` into a new, empty local folder on
+the destination computer. Disconnect the medium. Before opening the file,
+use a trusted tool on the destination to hash its raw bytes.
+
+| System | Command from the folder containing the copy |
+| --- | --- |
+| macOS | `shasum -a 256 ./keymaker.html` |
+| Linux | `sha256sum ./keymaker.html` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 -LiteralPath .\keymaker.html` |
+
+Compare all 64 hexadecimal digits with the separately retained digest.
+Letter case does not matter. Stop if the digest differs, the check fails,
+or the expected digest is unavailable. A checksum supplied alongside the
+copy cannot establish its origin. Until a signed standalone release exists,
+use only synthetic samples in these rehearsals.
 
 ## What the file contains
 

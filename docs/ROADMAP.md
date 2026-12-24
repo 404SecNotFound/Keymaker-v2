@@ -1726,8 +1726,12 @@ The [four-browser check on PR #386](https://github.com/404SecNotFound/Keymaker-v
 passed. The [archive rehearsal](../offline/README.md#offline-archive-rehearsal)
 packages the agreed HTML and manifest with a disposable test signature.
 The read-only workflow checks the archive with two readers and runs both
-browser suites on the recovered bytes. The guided file tests recheck the
-copied HTML before opening it. The [pre-transfer check](../offline/README.md#check-provenance-before-transferring-a-future-release)
+browser suites on the recovered bytes. The guided file, seed and session
+privacy checks open the HTML alone in a fresh directory and recheck its
+digest before navigation. The [destination checks](../offline/README.md#recheck-the-copy-on-a-disconnected-computer)
+describe how to compare the copy on another machine. Tests currently
+simulate the transfer on the same machine.
+The [pre-transfer check](../offline/README.md#check-provenance-before-transferring-a-future-release)
 requires a verified statement for the exact offline archive, workflow,
 tag and commit, then checks the manifest signature. Both the GitHub CLI
 response and the certificate details are simulated in tests.
