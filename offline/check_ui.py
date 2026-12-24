@@ -80,7 +80,8 @@ def recover(folder, app, projects=ENGINES):
         project, method = case["project"], case["method"]
         if case["engine"] != ("firefox" if project == "firefox-extra" else project):
             raise ValueError(f"Wrong browser for {project}")
-        if (project, method) not in pending or case["offline"] is not True or case["app"] != app:
+        if ((project, method) not in pending or case["offline"] is not True
+                or case.get("standaloneCopy") is not True or case["app"] != app):
             raise ValueError(f"Unexpected or repeated recovery for {project}/{method}")
         pending.remove((project, method))
         if not case["version"] or versions.setdefault(project, case["version"]) != case["version"]:
@@ -115,6 +116,23 @@ def candidate(revision):
     return digest((ROOT / "offline/dist/keymaker.html").read_bytes())
 
 
+def check_copy(path, app):
+    # Compare with the checked source, never a manifest on the transfer medium.
+    if (list(path.parent.iterdir()) != [path] or path.is_symlink() or not path.is_file()
+            or path.stat().st_nlink != 1 or digest(path.read_bytes()) != app):
+        raise ValueError("Unexpected standalone copy")
+
+
+def transfer(source, folder, app):
+    # A single HTML file, with a path that needs URL escaping in all engines.
+    path = folder / "USB copy · 100% #" / "keymaker.html"
+    path.parent.mkdir()
+    with path.open("xb") as output:
+        output.write(source.read_bytes())
+    check_copy(path, app)
+    return path
+
+
 def main():
     evidence = ROOT / "offline/evidence"
     evidence.mkdir(exist_ok=True)
@@ -127,18 +145,21 @@ def main():
     app = candidate(revision)
     # Never accept prior downloads or parse the human-readable console log.
     with TemporaryDirectory(dir=evidence) as temp:
+        copy = transfer(ROOT / "offline/dist/keymaker.html", Path(temp), app)
         report = Path(temp) / "playwright.json"
         output = Path(temp) / "downloads"
         subprocess.run([
             "node", "node_modules/@playwright/test/cli.js", "test",
             "--config", "offline/playwright.config.ts", "--output", str(output),
         ], cwd=ROOT, check=True, env=dict(os.environ, KEYMAKER_SEEDQR_OFFLINE="1",
+                                       KEYMAKER_UI_COPY=str(copy), KEYMAKER_UI_SHA256=app,
                                        PLAYWRIGHT_JSON_OUTPUT_FILE=str(report)))
+        check_copy(copy, app)
         passed = coverage(json.loads(report.read_text()), projects)
         results = recover(output, app, projects)
     if candidate(revision) != app:
         raise ValueError("Offline HTML changed during testing")
-    summary.write_text(json.dumps(dict(status="passed", revision=revision, app=app,
+    summary.write_text(json.dumps(dict(status="passed", revision=revision, app=app, standaloneCopy=True,
                                        passed=passed, recoveries=results), indent=2) + "\n")
     for case in results:
         print(case["project"], case["version"], case["method"], "restored", case["bytes"], "bytes", case["python"])

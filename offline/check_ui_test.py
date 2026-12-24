@@ -47,6 +47,47 @@ class CoverageTests(unittest.TestCase):
                 ui.coverage(self.report)
 
 
+class TransferTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.source = self.root / "source.html"
+        self.source.write_bytes(b"public sample\n")
+        self.app = ui.digest(self.source.read_bytes())
+
+    def test_single_copy_and_no_reuse(self):
+        path = ui.transfer(self.source, self.root, self.app)
+        self.assertEqual(path.read_bytes(), self.source.read_bytes())
+        self.assertEqual(list(path.parent.iterdir()), [path])
+        with self.assertRaises(FileExistsError):
+            ui.transfer(self.source, self.root, self.app)
+
+    def test_changed_source_before_copy(self):
+        self.source.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "standalone copy"):
+            ui.transfer(self.source, self.root, self.app)
+
+    def test_changed_copy_after_run(self):
+        path = ui.transfer(self.source, self.root, self.app)
+        path.write_bytes(b"public sample")
+        with self.assertRaisesRegex(ValueError, "standalone copy"):
+            ui.check_copy(path, self.app)
+
+    def test_unexpected_neighbour(self):
+        path = ui.transfer(self.source, self.root, self.app)
+        path.with_name("SHA256SUMS").write_text(self.app)
+        with self.assertRaisesRegex(ValueError, "standalone copy"):
+            ui.check_copy(path, self.app)
+
+    def test_link_to_correct_bytes(self):
+        path = ui.transfer(self.source, self.root, self.app)
+        path.unlink()
+        path.symlink_to(self.source)
+        with self.assertRaisesRegex(ValueError, "standalone copy"):
+            ui.check_copy(path, self.app)
+
+
 class RecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -67,6 +108,7 @@ class RecoveryTests(unittest.TestCase):
             saved = ui.digest(self.backups[i])
             engine = "firefox" if project == "firefox-extra" else project
             case = dict(engine=engine, project=project, method=method, version=version, offline=True, app="test",
+                        standaloneCopy=True,
                         saved=saved, selectedForVerify=saved, selectedForRestore=saved,
                         verifyDownloads=0, bytes=len(sample), original=ui.digest(sample),
                         restored=ui.digest(sample))
@@ -101,7 +143,7 @@ class RecoveryTests(unittest.TestCase):
     def test_bad_evidence(self):
         path = self.root / "0/recovery.json"
         case = json.loads(path.read_text())
-        for field, value in dict(app="other", offline=False, method="qr", version="2",
+        for field, value in dict(app="other", offline=False, standaloneCopy=False, method="qr", version="2",
                                  selectedForVerify="wrong", selectedForRestore="wrong",
                                  verifyDownloads=1, restored="wrong").items():
             path.write_text(json.dumps({**case, field: value}))

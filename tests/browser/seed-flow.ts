@@ -1,40 +1,81 @@
 import { expect, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile, readdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { appReady, STRONG_PASSWORD, visible } from "./helpers";
 
 export const offline = process.env.KEYMAKER_SEEDQR_OFFLINE === "1";
-const target = offline ? pathToFileURL("offline/dist/keymaker.html").href : "http://127.0.0.1:4321/";
+const copy = process.env.KEYMAKER_UI_COPY;
+const target = offline ? pathToFileURL(copy ?? "offline/dist/keymaker.html").href : "http://127.0.0.1:4321/";
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 export const button = (page: Page, name: string) => visible(page.getByRole("button", { name, exact: true }));
 export const grid = (page: Page) => page.getByTestId("seed-grid").getByRole("combobox", { includeHidden: true });
+
+async function checkTransfer() {
+  // Direct Playwright debugging can still use dist. The Python runner
+  // supplies both fields and requires a receipt for the standalone copy.
+  const expected = process.env.KEYMAKER_UI_SHA256;
+  if (copy === undefined && expected === undefined) return;
+  if (!copy || !expected) throw Error("Missing standalone transfer evidence");
+  const file = await lstat(copy);
+  if (!file.isFile() || file.nlink !== 1 || file.size > 16 * 1024 * 1024 ||
+      (await readdir(dirname(copy))).length !== 1 || sha(await readFile(copy)) !== expected) {
+    throw Error("Standalone copy changed before navigation");
+  }
+}
+
+// Keep progress in the runner. A hung renderer may never answer a second
+// evaluate() after the readiness assertion has timed out. No page text,
+// browser errors, URLs or inputs belong in the diagnostic.
+async function openOffline(page: Page) {
+  await checkTransfer();
+  const events = new Set<string>();
+  const worker = () => events.add("worker started");
+  const crash = () => events.add("page crashed");
+  const close = () => events.add("page closed");
+  const scriptError = () => events.add("page error");
+  page.on("worker", worker).on("crash", crash).on("close", close).on("pageerror", scriptError);
+  let stage = "navigating";
+  try {
+    await page.goto(target);
+    stage = "loaded";
+    if (page.url() !== target) throw Error("Unexpected offline navigation");
+    // The standalone app mounts only after both self-tests have settled.
+    // Poll on the runner's real clock even in tests that move the page clock.
+    await expect.poll(async () => {
+      stage = await page.evaluate(() => {
+        if (document.querySelector('[data-testid="self-test-refusal"]')) return "self-test refusal";
+        if (document.querySelector('#root > section[role="alert"]')) return "worker unavailable";
+        if (document.querySelector('#root > p[role="alert"]')) return "offline startup refused";
+        const gates = document.querySelectorAll('[data-testid="self-test-gate"]');
+        if (gates.length === 1 && gates[0]?.matches('[data-self-test="passed"]:not([inert])')) return "passed";
+        if (gates.length) return "gate mounted";
+        if (document.querySelector('#root > p[role="status"]')) return "startup pending";
+        return "no startup indicator";
+      });
+      if (["self-test refusal", "worker unavailable", "offline startup refused"].includes(stage)) {
+        throw Error("Offline startup stopped at " + stage);
+      }
+      return stage;
+    }).toBe("passed");
+  } catch (error) {
+    console.error("Last observed offline startup stage:", stage, ...events);
+    throw error;
+  } finally {
+    page.off("worker", worker).off("crash", crash).off("close", close).off("pageerror", scriptError);
+  }
+}
 
 export async function start(page: Page, guided = false) {
   if (offline) {
     await page.context().route(/^https?:/i, route => route.abort());
     if (page.context().browser()?.browserType().name() !== "webkit") await page.context().setOffline(true);
-  }
-  await page.goto(target);
-  try {
+    await openOffline(page);
+  } else {
+    await page.goto(target);
     await appReady(page);
-  } catch (error) {
-    // The offline runner deletes the temporary Playwright report on exit.
-    // Emit only fixed labels, never DOM text, inputs, URLs or screenshots.
-    if (offline) {
-      const stage = await page.evaluate(() => {
-        if (document.querySelector('[data-testid="self-test-refusal"]')) return "self-test refusal";
-        if (document.querySelector('[data-testid="self-test-gate"]')) return "gate mounted";
-        if (document.querySelector('#root > section[role="alert"]')) return "worker unavailable";
-        if (document.querySelector('#root > p[role="alert"]')) return "offline startup refused";
-        if (document.querySelector('#root > p[role="status"]')) return "startup pending";
-        return "no startup indicator";
-      }).catch(() => "page unavailable");
-      console.error("Offline startup stage:", stage);
-    }
-    throw error;
   }
-  if (offline) expect(page.url()).toBe(target);
   const toggle = page.getByTestId("guide-toggle");
   if ((await toggle.getAttribute("aria-checked")) !== String(guided)) await toggle.click();
 }
@@ -115,7 +156,8 @@ export async function verifySeedBackup(
       const app = sha(await readFile(new URL(target)));
       // Keep the actual browser type separate from the project. Two Firefox
       // projects must prove they used different versions of the same engine.
-      await writeFile(info.outputPath("recovery.json"), JSON.stringify({ ...result, project: info.project.name, app }));
+      const standaloneCopy = !!copy && seal.url() === target && clean.url() === target;
+      await writeFile(info.outputPath("recovery.json"), JSON.stringify({ ...result, project: info.project.name, app, standaloneCopy }));
     }
     console.log(JSON.stringify(result));
   } finally {
