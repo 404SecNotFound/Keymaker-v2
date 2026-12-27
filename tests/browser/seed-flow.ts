@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { lstat, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
+import publishedChecks from "../primitive-vectors.cjs";
 import { appReady, STRONG_PASSWORD, visible } from "./helpers";
 
 export const offline = process.env.KEYMAKER_SEEDQR_OFFLINE === "1";
@@ -44,8 +45,17 @@ async function openOffline(page: Page) {
     // The standalone app mounts only after both self-tests have settled.
     // Poll on the runner's real clock even in tests that move the page clock.
     await expect.poll(async () => {
-      stage = await page.evaluate(() => {
-        if (document.querySelector('[data-testid="self-test-refusal"]')) return "self-test refusal";
+      stage = await page.evaluate((published: string[]) => {
+        const refusal = document.querySelector('[data-testid="self-test-refusal"]');
+        if (refusal) {
+          // Send only fixed labels to the runner, never arbitrary attributes,
+          // exception messages or DOM text from a page under test.
+          const source = refusal.getAttribute("data-failed-realm");
+          const realm = source === "page" || source === "worker" ? source : "unknown";
+          const id = refusal.getAttribute("data-failed-check");
+          const check = [...published, "worker-self-test", "vector-pack"].find(name => name === id);
+          return `self-test refusal (${realm}, ${check ?? "unknown"})`;
+        }
         if (document.querySelector('#root > section[role="alert"]')) return "worker unavailable";
         if (document.querySelector('#root > p[role="alert"]')) return "offline startup refused";
         const gates = document.querySelectorAll('[data-testid="self-test-gate"]');
@@ -53,8 +63,8 @@ async function openOffline(page: Page) {
         if (gates.length) return "gate mounted";
         if (document.querySelector('#root > p[role="status"]')) return "startup pending";
         return "no startup indicator";
-      });
-      if (["self-test refusal", "worker unavailable", "offline startup refused"].includes(stage)) {
+      }, publishedChecks);
+      if (stage.startsWith("self-test refusal") || stage === "worker unavailable" || stage === "offline startup refused") {
         throw Error("Offline startup stopped at " + stage);
       }
       return stage;
