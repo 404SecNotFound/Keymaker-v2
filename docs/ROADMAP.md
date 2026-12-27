@@ -1736,8 +1736,10 @@ requires a verified statement for the exact offline archive, workflow,
 tag and commit, then checks the manifest signature. Both the GitHub CLI
 response and the certificate details are simulated in tests.
 The [manual signing candidate](../offline/README.md#manual-signing-candidate)
-uses a separate tag-only job and skips publishing. Live signing and
-attestation have yet to be tested. Independent review, repeat checks on
+uses a separate tag-only job and skips publishing. A [read-only preflight](../offline/preflight.mjs)
+checks an existing annotated tag and expected commit against main and the
+reviewed workflows before a manual run. Live offline signing and attestation
+have yet to be tested. Independent review, repeat checks on
 target systems and distribution remain open. Ordinary tag pushes continue
 to publish only the hosted release.
 
