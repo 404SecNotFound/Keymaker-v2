@@ -42,8 +42,17 @@ async function openForm(page: Page): Promise<void> {
 }
 
 async function switchKeyFileOn(page: Page): Promise<void> {
-  await keyFileSwitch(page).click();
+  await keyFileSwitch(page).press("Space");
   await expect(keyFileSwitch(page)).toHaveAttribute("aria-checked", "true");
+}
+
+async function submitDirectly(page: Page) {
+    await encryptButton(page).evaluate((el) => {
+      const key = Object.keys(el).find((k) => k.startsWith("__reactProps$"));
+      const props = (key ? (el as unknown as Record<string, { onClick?: () => void }>)[key] : undefined);
+      if (!props?.onClick) throw new Error("the button has no React onClick to call");
+      props.onClick();
+    });
 }
 
 /** Click Generate and return the bytes the browser was handed. */
@@ -53,6 +62,14 @@ async function generate(page: Page): Promise<{ name: string; bytes: Buffer }> {
     visible(page.getByRole("button", { name: /Generate & download new key file/ })).click(),
   ]);
   return { name: download.suggestedFilename(), bytes: await readFile((await download.path())!) };
+}
+
+async function confirmSavedKey(page: Page, bytes: Buffer | string) {
+  await expect(encryptButton(page)).toBeDisabled();
+  await page.getByTestId("confirm-key-input").setInputFiles(typeof bytes === "string" ? bytes :
+    {name:"renamed.key", mimeType:"application/octet-stream", buffer:bytes});
+  await expect(visible(page.getByTestId("key-check-status"))).toContainText("Saved key file matches");
+  await expect(encryptButton(page)).toBeEnabled();
 }
 
 async function sealAndRead(page: Page): Promise<string> {
@@ -169,12 +186,7 @@ test.describe("Use key file with no file chosen", () => {
     // The button is only one route to processData. React swallows a click on
     // a disabled button, so call the handler it holds directly, as any other
     // caller (a shortcut, a future control) would.
-    await encryptButton(page).evaluate((el) => {
-      const key = Object.keys(el).find((k) => k.startsWith("__reactProps$"));
-      const props = (key ? (el as unknown as Record<string, { onClick?: () => void }>)[key] : undefined);
-      if (!props?.onClick) throw new Error("the button has no React onClick to call");
-      props.onClick();
-    });
+    await submitDirectly(page);
 
     await expect(page.getByText("Key File Required").first()).toBeVisible();
     // Nothing was written.
@@ -187,6 +199,50 @@ test.describe("Use key file with no file chosen", () => {
 });
 
 test.describe("Generate & download new key file", () => {
+  test("a direct submission cannot bypass key confirmation", async ({ page }) => {
+    await openForm(page);
+    await switchKeyFileOn(page);
+    await generate(page);
+    await submitDirectly(page);
+    await expect(page.getByText("Confirm the saved key file").first()).toBeVisible();
+    await expect(page.getByTestId("seal-receipt")).toHaveCount(0);
+  });
+
+  test("a failed or late read cannot confirm a replacement key", async ({ page }) => {
+    await openForm(page);
+    await switchKeyFileOn(page);
+    const old = await generate(page);
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        if (this.name === "unreadable.key") throw new Error("Synthetic read error");
+        if (this.name === "slow.key") {
+          const data = await read.call(this);
+          await new Promise<void>(resolve => Object.assign(window,{resumeRead:resolve}));
+          return data;
+        }
+        return read.call(this);
+      };
+    });
+    const select = (name:string) => page.getByTestId("confirm-key-input").setInputFiles({
+      name, mimeType:"application/octet-stream", buffer:old.bytes,
+    });
+    const status = visible(page.getByTestId("key-check-status"));
+    await select("unreadable.key");
+    await expect(status).toContainText("Couldn’t read");
+    await expect(encryptButton(page)).toBeDisabled();
+    await select("slow.key");
+    await expect(status).toContainText("Comparing");
+    await page.waitForFunction(() => "resumeRead" in window);
+    const fresh = await generate(page);
+    await page.evaluate(() => (window as Window & {resumeRead?: () => void}).resumeRead!());
+    // Wait for the old read and its state update to settle before reselecting.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(status).toContainText("Waiting for the saved file");
+    await expect(encryptButton(page)).toBeDisabled();
+    await confirmSavedKey(page, fresh.bytes);
+  });
+
   test("a clean session restores the saved backup with the separately saved key file", async ({ page, browser }, info) => {
     await openForm(page);
     // Activate by keyboard so a moving Advanced panel cannot redirect a click.
@@ -198,6 +254,7 @@ test.describe("Generate & download new key file", () => {
     const key = page.waitForEvent("download");
     await visible(page.getByRole("button", { name: /Generate & download new key file/ })).click();
     await (await key).saveAs(keyPath);
+    await confirmSavedKey(page, keyPath);
     await sealAndRead(page);
     const backup = page.waitForEvent("download");
     await visible(page.getByRole("button", { name: /Download \.keym/ })).click();
@@ -235,7 +292,14 @@ test.describe("Generate & download new key file", () => {
     // A first generation, replaced by a second: the backup is sealed with the
     // second, and the two are different randomness, neither of them zeros.
     const first = await generate(page);
+    await confirmSavedKey(page, first.bytes);
     const key = await generate(page);
+    for (const buffer of [first.bytes, Buffer.alloc(65)]) {
+      await page.getByTestId("confirm-key-input").setInputFiles({name:key.name, mimeType:"application/octet-stream", buffer});
+      await expect(visible(page.getByTestId("key-check-status"))).toContainText("differs");
+      await expect(encryptButton(page)).toBeDisabled();
+    }
+    await confirmSavedKey(page, key.bytes);
     expect(key.name).toBe("keymaker-key.bin");
     expect(key.bytes.length).toBe(64);
     expect(first.bytes.length).toBe(64);
@@ -276,6 +340,7 @@ test.describe("Generate & download new key file", () => {
     await page.keyboard.type("generate a key file");
     const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
     const bytes = await readFile((await download.path())!);
+    await confirmSavedKey(page, bytes);
 
     await expect(keyFileSwitch(page)).toHaveAttribute("aria-checked", "true");
     await expect(visible(page.getByTestId("selected-file"))).toContainText("keymaker-key.bin");
@@ -287,8 +352,8 @@ test.describe("Generate & download new key file", () => {
   test("removing the generated file blocks Encrypt again", async ({ page }) => {
     await openForm(page);
     await switchKeyFileOn(page);
-    await generate(page);
-    await expect(encryptButton(page)).toBeEnabled();
+    const key = await generate(page);
+    await confirmSavedKey(page, key.bytes);
 
     await visible(page.getByRole("button", { name: "Remove file" })).click();
 
@@ -327,9 +392,10 @@ test.describe("a generated key file that did not download", () => {
 
     // The selected file says what the backup depends on, and offers the copy.
     await expect(visible(page.getByTestId("selected-file-note"))).toContainText(
-      /cannot be opened without the downloaded copy/i
+      /save this key file separately/i
     );
     const again = await pressDownloadAgain(page);
+    await confirmSavedKey(page, again);
     expect(again.length).toBe(64);
     expect(again.equals(first.bytes), "Download again produced different bytes").toBe(true);
 
@@ -350,9 +416,10 @@ test.describe("a generated key file that did not download", () => {
     await expect(visible(page.getByTestId("selected-file-note"))).toBeVisible();
     expect(delivered, "the simulated drop let a download through").toBe(0);
 
-    // Selected, so Encrypt is live: the way back to a copy is the control beside it.
+    await expect(encryptButton(page)).toBeDisabled();
     const recovered = await pressDownloadAgain(page);
     expect(delivered).toBe(1);
+    await confirmSavedKey(page, recovered);
     const container = await sealAndRead(page);
     expect(describe(await openWith(page, container, null))).toMatch(WRONG_OR_MISSING);
     expect(await openWith(page, container, recovered)).toEqual({ text: SECRET });
@@ -451,6 +518,26 @@ test.describe("the Decrypt tab", () => {
 test.describe("guided mode", () => {
   // A new visitor: the guide is on and the form is shown one step at a time.
   test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("the guide waits at Access for the saved key file", async ({ page }) => {
+    await page.goto("/");
+    await useTextMode(page);
+    await visible(page.getByPlaceholder("Enter text to encrypt")).fill(SECRET);
+    const forward = visible(page.getByRole("button", {name:"Next",exact:true}));
+    await forward.click();
+    await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+    await visible(page.getByRole("button", { name: /^Advanced/ })).click();
+    await switchKeyFileOn(page);
+    const key = await generate(page);
+    await expect(forward).toBeDisabled();
+    await expect(visible(page.getByTestId("guide-blocked"))).toContainText("Check the saved key file");
+    const picker = page.waitForEvent("filechooser");
+    await visible(page.getByRole("button", {name:"Check saved key file"})).press("Enter");
+    await (await picker).setFiles({name:"saved.key",mimeType:"application/octet-stream",buffer:key.bytes});
+    await expect(forward).toBeEnabled();
+    await forward.click();
+    await expect(encryptButton(page)).toBeEnabled();
+  });
 
   test("the notice is on the review step, where the button is, and not before it", async ({ page }) => {
     await page.goto("/");

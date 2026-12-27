@@ -184,8 +184,7 @@ export const isGeneratedKeyFile = (file: File | null): boolean =>
 
 /** Beside a generated key file that is selected for a backup about to be sealed. */
 export const GENERATED_KEY_FILE_NOTE =
-  "Generated here. The backup cannot be opened without the downloaded copy, so check " +
-  "that it is saved before you encrypt.";
+  "Save this key file separately from your backup. Choose the saved file below to check that it matches.";
 
 export const MAX_SHARE_INPUT_CHARS = 8 * 1024;
 export const MAX_SHARE_LINES = 16;

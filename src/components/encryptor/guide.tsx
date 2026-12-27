@@ -263,6 +263,8 @@ export function GuideNav({ nextRef }: { nextRef: RefObject<HTMLButtonElement | n
     blocked = inputType === "file" ? "Choose a file to continue."
       : context.compactSeed ? "Compare and confirm the words in Seed phrase to continue."
       : "Enter something to protect first.";
+  } else if (guideScreen === "access" && context.keyCheckRequired) {
+    blocked = "Check the saved key file under Advanced first.";
   } else if (guideScreen === "access" && context.shareError) {
     blocked = context.shareError;
   } else if (guideScreen === "access" && state("access") !== "done") {
@@ -285,7 +287,7 @@ export function GuideNav({ nextRef }: { nextRef: RefObject<HTMLButtonElement | n
     blocked = context.useShares ? "Add your recovery shares to continue." : "Enter your passphrase or choose another unlock method.";
   }
   const testSavedFile = mode === "encrypt" && inputType === "file" && guideScreen === "saved-copy";
-  const showFeedback = view && guideScreen === "access" && mode === "encrypt" && context.password && !generated;
+  const showFeedback = !context.keyCheckRequired && view && guideScreen === "access" && mode === "encrypt" && context.password && !generated;
   const label = !view ? "Next" : testSavedFile ? "Verify saved backup"
     : guideScreen === "content" ? (mode === "encrypt" ? "Set passphrase" : "Choose unlock method")
     : guideScreen === "access" ? (mode === "encrypt" ? "Review backup" : "Review check")
@@ -333,7 +335,7 @@ export function GuideNav({ nextRef }: { nextRef: RefObject<HTMLButtonElement | n
       {testSavedFile && receipt?.shares && !context.savedRule.combined && <Button type="button" variant="outline" onClick={() => returnToBackupTest(true)}>Test with recovery shares</Button>}
       {hasNext && blocked && !showFeedback && (
         <p id="guide-blocked" data-testid="guide-blocked" className="text-[0.78125rem] leading-snug text-muted-foreground">
-          {view && guideScreen === "access" && mode === "encrypt" && !generated ? `Use at least ${MIN_TYPED_LENGTH} characters or generate a passphrase.` : blocked}
+          {!context.keyCheckRequired && view && guideScreen === "access" && mode === "encrypt" && !generated ? `Use at least ${MIN_TYPED_LENGTH} characters or generate a passphrase.` : blocked}
         </p>
       )}
     </div>

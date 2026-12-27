@@ -29,6 +29,7 @@
  * cannot see whether the file was kept or the sheet printed. So an export
  * records only that it was started, and when, and the page says so.
  */
+import { emptyPlan, updatePlan, type CopyEvent, type CopyPlan } from "./recovery-plan";
 import { recoveryRequirements, type WayIn } from "./access-policy";
 
 /** What a backup was written with, as far as the form describes it. */
@@ -94,9 +95,13 @@ export type Workflow =
       sealed: CreationSettings;
       exports: ExportStarted[];
       verified: VerifiedBackup[];
+      copies?: CopyPlan;
+      planVersion?: number;
     };
 
 export type WorkflowEvent =
+  | { type: "plan-locked" }
+  | { type: "copy-plan"; job: number; event: CopyEvent }
   | { type: "job-started"; job: number }
   | { type: "sealed"; job: number; settings: CreationSettings }
   /** The job failed or was stopped. Ignored unless it is the job being waited on. */
@@ -127,6 +132,17 @@ export function workflowReducer(state: Workflow, event: WorkflowEvent): Workflow
     case "verified":
       if (state.phase !== "created") return state;
       return { ...state, verified: [...state.verified, event.check] };
+    case "plan-locked":
+      // Lock can retain unsaved ciphertext and its receipt. Clear personal
+      // storage declarations and remount the hypothetical scenario either way.
+      if (state.phase !== "created") return state;
+      return { ...state, copies: emptyPlan, planVersion: (state.planVersion ?? 0) + 1 };
+    case "copy-plan": {
+      if (state.phase !== "created" || state.job !== event.job || !state.verified.some(v => v.fromFile)) return state;
+      const prior = state.copies ?? emptyPlan;
+      const copies = updatePlan(prior, event.event);
+      return copies === prior ? state : { ...state, copies };
+    }
     case "cleared":
       return initialWorkflow;
   }

@@ -42,6 +42,7 @@ test("testing from the Recovery tab keeps the backup, and counts as a recovery t
   const armored = await seal(page);
 
   await tab(page, "Recovery").click();
+  await expect(page.getByTestId("backup-health")).toContainText("0 of 1 tested");
   await visible(page.getByRole("button", { name: /Verify with password/ })).click();
   await expect(visible(page.getByPlaceholder("Enter text to decrypt"))).toHaveValue(armored);
   await verifyOnDecrypt(page);
@@ -50,6 +51,9 @@ test("testing from the Recovery tab keeps the backup, and counts as a recovery t
   await tab(page, "Recovery").click();
   await expect(page.getByText(/No newly created backup/)).toHaveCount(0);
   await expect(visible(page.getByTestId("recovery-test"))).toContainText(/Verified with the password at \d{1,2}[:.]\d{2}/);
+  await expect(page.getByTestId("backup-health")).toContainText("1 of 1 tested");
+  await expect(page.getByTestId("backup-health")).toContainText("Check the saved file first");
+  await expect(page.getByTestId("plan-spare-1")).toHaveCount(0);
   // The Decrypt tab's text box holds the pasted container; that is not a
   // change to the Encrypt form (Section 06g, found in the screenshots).
   await expect(page.getByTestId("recovery-stale"), "the Decrypt side's input read as a change").toHaveCount(0);
@@ -106,6 +110,8 @@ test("a verify of a different backup counts for nothing", async ({ page }) => {
   await expect(step(page, "recovery")).not.toHaveAttribute("data-state", "done");
   await tab(page, "Recovery").click();
   await expect(visible(page.getByTestId("recovery-test"))).toHaveText("Not tested yet in this session");
+  await expect(page.getByTestId("backup-health")).toContainText("0 of 1 tested");
+  await expect(page.getByTestId("plan-spare-1")).toHaveCount(0);
 });
 
 test("a wipe still takes the backup", async ({ page }) => {
@@ -117,6 +123,7 @@ test("a wipe still takes the backup", async ({ page }) => {
   await expect(page.getByTestId("seal-receipt")).toHaveCount(0);
   await tab(page, "Recovery").click();
   await expect(visible(page.getByText(/No newly created backup/))).toBeVisible();
+  await expect(page.getByTestId("backup-health")).toHaveCount(0);
 });
 
 test("the Recovery tab sets its sentences in the body face and its data in monospace", async ({ page }) => {
@@ -135,3 +142,37 @@ test("the Recovery tab sets its sentences in the body face and its data in monos
   expect(await font("recovery-test"), "the recovery-test sentence is not in the body face").toBe(body);
   expect(shares, "the shares value lost its monospace").not.toBe(body);
 });
+
+for (const combined of [false, true]) {
+  test(`loss scenarios follow the original 2-of-3 policy (combined=${combined})`, async ({page}) => {
+    await page.goto("/");
+    await useTextMode(page);
+    await selectCrypto(page,"pbkdf2","aes");
+    const toggle = (name:string) => visible(page.getByRole("switch",{name,exact:true}));
+    await toggle("Recovery shares").press("Space");
+    const joint = toggle("The strips need the password too");
+    if (combined) await joint.press("Space");
+    await visible(page.getByPlaceholder("Enter text to encrypt")).fill(SECRET);
+    await visible(page.getByPlaceholder("Enter a strong password")).fill(STRONG_PASSWORD);
+    await visible(page.getByRole("button",{name:/^Encrypt Text$/i})).click();
+    await page.getByRole("button",{name:"I have saved these shares"}).click({timeout:60000});
+    // Change the form without creating a new backup.
+    await joint.press("Space");
+    await tab(page,"Recovery").click();
+    const health = page.getByTestId("backup-health");
+    await health.locator("summary").click();
+    const missing = health.getByLabel("Missing shares");
+    const password = health.getByLabel("I forgot the password");
+    const result = health.getByTestId("loss-result");
+    await missing.selectOption("1");
+    await expect(result).toContainText("2-of-3 recovery shares");
+    await password.check();
+    await expect(result).toContainText(combined ? "No way in" : "Possible ways in");
+    await missing.selectOption("2");
+    await expect(result).toContainText("No way in");
+    await password.uncheck();
+    await expect(result).toContainText(combined ? "No way in" : "Possible ways in");
+    await expect(health).toContainText(combined ? "0 of 1 tested" : "0 of 2 tested");
+    await expect(page.getByTestId("recovery-test")).toHaveText("Not tested yet in this session");
+  });
+}

@@ -1902,6 +1902,75 @@ checksum should ask the same question is open.
 
 ---
 
+## Phase 11 — Backup health and recovery
+
+**In progress.** Start with 11.1–11.4 after the offline signing preflight.
+Signing an actual release, physical media checks and phone testing remain
+separate. Keep the existing KEYM format, access rules and offline operation.
+No new accounts, network lookups or persistent records of secrets or locations.
+
+### 11.1 Confirm a generated key file
+
+Before encryption, ask the user to reopen the saved key file and compare all
+its bytes with the generated one. A download request alone proves nothing.
+Allow another download of the same bytes. Fail closed on a wrong, unreadable
+or superseded selection. Keep password-only use and existing key files simple.
+Check the exact downloaded backup in a clean session with the saved key file.
+
+### 11.2 Backup Health & Recovery Centre
+
+Show evidence for the current backup in Recovery. Distinguish creation,
+verification of the saved file, each tested way in, comparison of encrypted
+spares and an actual restore. Never infer a restore from verification or turn
+a checklist into a security score. Keep the blue circuit, announce changes
+without relying on colour and honour reduced motion. Clear the plan on lock,
+wipe or replacement. Keep existing lock protections for unsaved ciphertext,
+issued shares and their receipts. A changed form must not redefine the
+sealed backup.
+
+### 11.3 Recovery loss simulator
+
+Model combinations of lost credentials using the access policy recorded at
+creation. Cover a missing password, key file, passkey, too few distinct shares
+and the loss of every copy, including any full backup printed on a strip.
+Keep combined requirements together. Describe possible routes as hypothetical.
+A simulation must never add evidence to a real recovery test.
+
+### 11.4 Guided 3-2-1 backup assistant
+
+Start from an authenticated saved file. Compare two spares with its encrypted
+bytes. Ask the owner to confirm separate copies, two kinds of media and one
+offsite copy. Encourage a disconnected copy and separate key storage. A file
+picker cannot establish location or independence. Checking the original twice
+must never certify the storage plan. No automatic sync or deletion.
+
+### 11.5 Cross-device recovery compatibility
+
+Rehearse on the intended recovery device with a synthetic sample. Explain
+memory limits and passkey availability. Never silently lower settings or
+promise another device will work based on a desktop measurement.
+
+### 11.6 Emergency and inheritance documents
+
+Extend the paper rehearsal and inheritance instructions with a printable
+checklist for finding and testing recovery materials. Keep passwords, key
+bytes and share values off this checklist. Test print and screen reader use.
+
+### 11.7 Privacy profiles
+
+Evaluate shorter clipboard and idle deadlines with clear warnings about OS
+clipboard history. Preserve timed clearing, keyboard access and usable lock
+warnings. Exercise backgrounding, clock changes and page restoration.
+
+### 11.8 Independent security and UX review
+
+Review evidence integrity, stale state, credential handling, accidental loss
+and accessibility. Exercise hosted and offline builds with synthetic backups
+on all engines and physical phones. Record findings and verify fixes before
+calling the phase complete.
+
+---
+
 ## Ongoing — not a phase, a standing obligation
 
 - **Dependency surface.** `@noble/ciphers` and `hash-wasm` are good choices and
@@ -2009,6 +2078,7 @@ Phase 9   Assurance work               ─ done ─  inheritance plan · claims 
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
 Phase 10  Offline and seed entry       ──────    10.1 unsigned prototype · 10.2 startup checks · 10.3 SeedQR import · 10.4 offline guidance · 10.5 word picker · 10.6 optional release proofs
+Phase 11  Backup health and recovery   ──────    11.1–11.4 in progress · 11.5–11.8 planned
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · release gate met by v2.4.0
 ```
 

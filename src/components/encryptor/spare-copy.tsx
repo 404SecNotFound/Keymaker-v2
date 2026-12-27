@@ -11,7 +11,7 @@ import { formatBytes, randomFilenameSuffix, triggerDownload } from "./shared";
 
 // Read untrusted selections in bounded slices, including files that are too
 // large to decrypt in memory. A comparison never runs the decrypt worker.
-async function matches(file: File, digest: string, current: () => boolean, progress: (n: number) => void) {
+export async function matches(file: File, digest: string, current: () => boolean, progress: (n: number) => void) {
   const chunk = 1024 * 1024;
   if (file.size <= chunk) {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -41,7 +41,7 @@ async function matches(file: File, digest: string, current: () => boolean, progr
 type Phase = "start" | "preparing" | "requested" | "reading" | "match" | "different" | "failed" | "source-failed";
 
 export function SpareCopy({ source, digest }: { source: File; digest: string }) {
-  const { operationToken, isCurrentOperation } = useEncryptorContext();
+  const { operationToken, isCurrentOperation, workflow, dispatchWorkflow } = useEncryptorContext();
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("start");
   const [progress, setProgress] = useState(0);
@@ -63,6 +63,12 @@ export function SpareCopy({ source, digest }: { source: File; digest: string }) 
     const id = ++generation.current;
     const token = operationToken();
     const current = () => generation.current === id && isCurrentOperation(token);
+    const record = (result: "unchecked" | "match" | "different" | "failed") => {
+      if (!download && workflow.phase === "created") {
+        dispatchWorkflow({type:"copy-plan", job:workflow.job, event:{type:"compare", slot:"first", result}});
+      }
+    };
+    record("unchecked");
     setComparedName(download ? "" : file.name);
     setProgress(0);
     setPhase(download ? "preparing" : "reading");
@@ -70,6 +76,7 @@ export function SpareCopy({ source, digest }: { source: File; digest: string }) 
       const same = file.size === source.size && await matches(file, digest, current, setProgress);
       if (!current()) return;
       if (!download) {
+        record(same ? "match" : "different");
         setPhase(same ? "match" : "different");
       } else if (!same) {
         setPhase("source-failed");
@@ -81,7 +88,10 @@ export function SpareCopy({ source, digest }: { source: File; digest: string }) 
         setPhase("requested");
       }
     } catch {
-      if (current()) setPhase(download ? "source-failed" : "failed");
+      if (current()) {
+        record("failed");
+        setPhase(download ? "source-failed" : "failed");
+      }
     }
   }
 
@@ -97,8 +107,8 @@ export function SpareCopy({ source, digest }: { source: File; digest: string }) 
   };
   return <Dialog open={open} onOpenChange={value => value ? setOpen(true) : close()}>
     <DialogTrigger asChild>
-      <Button ref={opener} variant="outline" type="button" size="sm">
-        <Copy size={16} aria-hidden="true"/>Make a spare copy
+      <Button ref={opener} aria-label="Make a spare copy" variant="outline" type="button" size="sm">
+        <Copy size={16} aria-hidden="true"/><span>Make a spare<span className="km-copy-suffix"> copy</span></span>
       </Button>
     </DialogTrigger>
     <DialogContent className="km-spare" data-phase={phase} onCloseAutoFocus={event => {
