@@ -152,6 +152,26 @@ The [release workflow](../.github/workflows/release.yml) has an optional
 manual runs with this input off still use the hosted release path. Never
 create a tag just to test the candidate. A tag push can publish a release.
 
+Before considering a manual run, use a trusted, reviewed checkout for the
+intended release and a trusted GitHub CLI on a connected machine. Obtain
+the full expected commit from the reviewed merge independently of the tag.
+Check the **existing** tag without triggering a workflow.
+
+```sh
+node offline/preflight.mjs "$EXPECTED_TAG" "$KEYMAKER_BUILD_ID"
+```
+
+This runs the local release gate and issues only GitHub API GET requests.
+It checks the annotated tag's direct target, main ancestry and version.
+The release and offline workflow files and package.json at that commit
+must match the reviewed local files byte for byte. It reads the tag again
+at the end. The published v2.6.0 tag predates candidate mode and fails
+this check. Stop on any error. Do not move an existing tag.
+
+A pass describes the checked ref at that moment. It does not lock the tag,
+run the release suites, authorize signing or verify an archive. The manual
+workflow remains a separate decision and does not enforce this local check.
+
 Only a manual run with the input enabled on an eligible annotated release
 tag in the upstream repository selects the candidate. The tagged commit
 must contain this workflow and pass the version and main ancestry checks.
