@@ -953,8 +953,8 @@ export async function containerSetCodes(container: Uint8Array): Promise<string[]
 
 /** Verify-only decrypt result — see the `verifyOnly` state in the hook. */
 export type VerifyResult = {
-  /** Digest comparison for this check, independent of earlier successful checks. */
-  copyMatch: "same" | "different" | "unknown";
+  /** "embedded" matches the decoded container, never the surrounding file. */
+  copyMatch: "same" | "embedded" | "different" | "unknown";
   detail: string;
   bytes: number;
   /** From the reader: which kind of slot opened it, not what was typed. */

@@ -1510,7 +1510,9 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             </p>
           )}
           <p className="mt-1.5 text-[0.75rem] leading-snug text-muted-foreground">
-            {verifyResult.checked.inputType === "file" && verifyResult.copyMatch !== "unknown"
+            {verifyResult.copyMatch === "embedded"
+              ? "The encrypted backup inside this file matches. Verify the binary .keym file before checking spares."
+              : verifyResult.checked.inputType === "file" && verifyResult.copyMatch !== "unknown"
               ? (verifyResult.copyMatch === "same" ? "This file matches the backup created in this session." : "This file differs from the backup created in this session.")
               : "Check the size against the contents you expected. The right password on the wrong backup still verifies."}
           </p>

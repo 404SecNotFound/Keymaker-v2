@@ -3343,6 +3343,9 @@ export function useEncryptorState() {
         // one that also has the save dialog; the limits above refused the
         // rest.
         const streamOpen = inputType === 'file' && file!.size > MAX_CONTAINER_SIZE;
+        // Only a raw file can be compared directly with the binary spares.
+        // Text, paper and HTML readers authenticate the container inside it.
+        let decodedFile = false;
         const streamVerify = streamOpen && verifying;
         const streamDecrypt = streamOpen && !verifying;
         let streamHead: Uint8Array | null = null;
@@ -3362,7 +3365,10 @@ export function useEncryptorState() {
             const fromText = await containerFromTextFile(new Uint8Array(inputBuffer));
             // Copied rather than `.buffer`: a reader may hand back a view into
             // a larger buffer, and the container must be exactly its bytes.
-            if (fromText) inputBuffer = new Uint8Array(fromText).buffer as ArrayBuffer;
+            if (fromText) {
+              decodedFile = true;
+              inputBuffer = new Uint8Array(fromText).buffer as ArrayBuffer;
+            }
         } else {
             let blobText = textSecret.trim();
 
@@ -3642,7 +3648,7 @@ export function useEncryptorState() {
           // on the wrong backup, which a bare tick does not.
           // Section 06e. Hashed before the worker takes the buffer. A match is a
           // verify of this page's own backup, which the steps count as a
-          // recovery test, and as a saved-copy check when it came from a file.
+          // recovery test, and as a saved-copy check for a binary file.
           //
           // A backup above the in-memory cap is hashed by the worker as it
           // reads it, over exactly the bytes the reader read, and only when
@@ -3681,7 +3687,8 @@ export function useEncryptorState() {
           // Nothing was kept that could be carried over.
           setResealOffer(null);
           const copyMatch = createdDigest === null || inputDigest === null ? "unknown"
-            : inputDigest === createdDigest ? "same" : "different";
+            : inputDigest !== createdDigest ? "different"
+            : decodedFile ? "embedded" : "same";
           setVerifyResult({
             copyMatch,
             detail: info,
@@ -3690,10 +3697,10 @@ export function useEncryptorState() {
             inWorker: verified.inWorker,
             checked: checkedInput,
           });
-          if (copyMatch === "same") {
+          if (copyMatch === "same" || copyMatch === "embedded") {
             dispatchWorkflow({
               type: "verified",
-              check: { how: verified.openedBy, fromFile: inputType === 'file', at: new Date().toISOString() },
+              check: { how: verified.openedBy, fromFile: inputType === 'file' && copyMatch === "same", at: new Date().toISOString() },
             });
           }
           // The guided receipt announces the actual verdict, including any
@@ -4404,16 +4411,18 @@ export function useEncryptorState() {
     workflow,
     hasContent: (inputType === 'file' ? !!file : !!textSecret) && !seedIncomplete,
     credentialReady: !!password && passwordMeetsPolicy && !shareError,
+    keyCheckRequired,
     changed: backupDiffers,
     keptOnScreen: receipt ? receipt.onScreen : null,
     exports: exportsStarted,
     printout: printoutCoverage,
     hasShares: !!receipt?.shares,
     rehearsed: rehearsal.kind === "ok",
-  }), [workflow, inputType, file, textSecret, seedIncomplete, password, passwordMeetsPolicy, shareError,
+  }), [workflow, inputType, file, textSecret, seedIncomplete, password, passwordMeetsPolicy, shareError, keyCheckRequired,
     backupDiffers, receipt, exportsStarted, printoutCoverage, rehearsal]);
   const recoveryStep = steps.find((step) => step.id === "recovery");
-  const passkeyNotice = verifyResult?.method === "passkey" && verifyResult.copyMatch === "same"
+  const passkeyNotice = verifyResult?.method === "passkey"
+    && (verifyResult.copyMatch === "same" || verifyResult.copyMatch === "embedded")
     && recoveryStep?.state !== "done" ? recoveryStep?.detail : undefined;
   const accessRule = useMemo(() => describeAccessRule(policy.waysIn.map(describeWayIn)), [policy]);
 

@@ -75,9 +75,9 @@ export interface ExportStarted {
 
 /**
  * Section 06e. A verify that opened this exact backup: the bytes it was given
- * hashed to the ones this page wrote. `fromFile` is whether they came from a
- * file loaded on the Decrypt tab, which is a saved copy read back from disk,
- * rather than from the page's own copy pasted across by the Recovery tab.
+ * hashed to the ones this page wrote. `fromFile` requires an exact binary
+ * file read from disk. A pasted or extracted container can prove access
+ * without proving that the selected file matches byte for byte.
  */
 export interface VerifiedBackup {
   how: "passphrase" | "passkey" | "shares" | "passphrase-and-shares";
@@ -244,6 +244,8 @@ export interface StepInputs {
   hasContent: boolean;
   /** A password is set and meets the policy. */
   credentialReady: boolean;
+  /** A newly generated key file must be read back before encryption. */
+  keyCheckRequired?: boolean;
   /** What changed since the backup was made, or null. */
   changed: string[] | null;
   /**
@@ -321,8 +323,10 @@ export function workflowSteps(i: StepInputs): Step[] {
       s("content", working || i.hasContent ? "done" : "todo", "Choose a file or enter the text to protect."),
       s(
         "access",
-        working || i.credentialReady ? "done" : "todo",
-        "Set a password that meets the policy, and any shares or passkey."
+        working || (i.credentialReady && !i.keyCheckRequired) ? "done" : "todo",
+        i.keyCheckRequired
+          ? "Check the saved key file under Advanced before encrypting."
+          : "Set a password that meets the policy, and any shares or passkey."
       ),
       s("review", working ? "done" : "todo", "Read the rule above Encrypt, then encrypt."),
       s("create", working ? "working" : "todo", working ? "Encrypting." : "Nothing has been written yet."),

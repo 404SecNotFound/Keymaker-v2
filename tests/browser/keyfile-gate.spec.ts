@@ -566,3 +566,21 @@ test.describe("guided mode", () => {
     await expect(missingNotice(page)).toBeHidden();
   });
 });
+
+test("access progress waits for confirmation of the generated key", async ({page}) => {
+  await openForm(page);
+  await switchKeyFileOn(page);
+  const key = await generate(page);
+  const access = page.getByTestId("workflow-steps").locator('[data-step="access"][data-state]');
+  await expect(visible(page.getByTestId("key-check-status"))).toBeVisible();
+  expect(await access.getAttribute("data-state")).toBe("current");
+  await expect(page.getByTestId("workflow-step-detail")).toContainText("Check the saved key file");
+  const wrong = Buffer.from(key.bytes);
+  wrong[0] = wrong[0]! ^ 1;
+  await page.getByTestId("confirm-key-input").setInputFiles({name:key.name,mimeType:"application/octet-stream",buffer:wrong});
+  await expect(visible(page.getByTestId("key-check-status"))).toContainText("differs");
+  await expect(access).toHaveAttribute("data-state","current");
+  await confirmSavedKey(page, key.bytes);
+  await expect(access).toHaveAttribute("data-state","done");
+  await expect(page.getByTestId("workflow-step-detail")).not.toContainText("Check the saved key file");
+});

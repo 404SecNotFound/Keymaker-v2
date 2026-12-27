@@ -176,3 +176,33 @@ for (const combined of [false, true]) {
     await expect(page.getByTestId("recovery-test")).toHaveText("Not tested yet in this session");
   });
 }
+
+test("a text wrapper proves access but only an exact binary copy enables spare checks", async ({page}) => {
+  const armored = await seal(page);
+  const download = page.waitForEvent("download");
+  await visible(page.getByRole("button", {name:/Download \.keym/})).click();
+  const binary = readFileSync((await (await download).path())!);
+
+  // Deliberately give the wrapper a binary-looking name. The bytes decide.
+  await tab(page,"Decrypt").click();
+  await page.locator("#decrypt-file").setInputFiles({
+    name:"backup.keym", mimeType:"application/octet-stream", buffer:Buffer.from("\uFEFF\n" + armored + "\n"),
+  });
+  await verifyOnDecrypt(page);
+  const verdict = await visible(page.getByTestId("verify-result")).innerText();
+  expect(verdict).not.toContain("This file matches");
+  expect(verdict).toContain("binary .keym");
+  await tab(page,"Recovery").click();
+  await expect(page.getByTestId("backup-health")).toContainText("1 of 1 tested");
+  await expect(page.getByTestId("backup-health")).toContainText("Check the saved file first");
+  await expect(page.getByTestId("plan-spare-1")).toHaveCount(0);
+  await expect(page.getByTestId("recovery-saved-copy")).not.toContainText("byte for byte");
+
+  await tab(page,"Decrypt").click();
+  await page.locator("#decrypt-file").setInputFiles({name:"renamed.bin", mimeType:"application/octet-stream", buffer:binary});
+  await verifyOnDecrypt(page);
+  await tab(page,"Recovery").click();
+  await expect(page.getByTestId("recovery-saved-copy")).toContainText("byte for byte");
+  await page.getByTestId("plan-spare-1").setInputFiles({name:"copy.keym", mimeType:"application/octet-stream", buffer:binary});
+  await expect(page.getByTestId("backup-health")).toContainText("1 of 2 matched");
+});

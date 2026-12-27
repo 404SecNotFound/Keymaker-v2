@@ -144,7 +144,7 @@ export function RecoveryHealth() {
       record={event => dispatchWorkflow({type:"copy-plan", job, event})}/>
       : <div className="rh-copies">
         <h3>Check the saved file first</h3>
-        <p>Open the downloaded .keym file in Decrypt and use Verify only. Once it matches, you can check two spares and plan where to keep them.</p>
+        <p>Open the downloaded binary .keym file in Decrypt and use Verify only. Once it matches, you can check two spares and plan where to keep them.</p>
       </div>}
   </section>;
 }

@@ -31,6 +31,7 @@ export function fileJourneyScreen(state: EncryptorContextValue): Screen | null {
     if (guideScreen === "review" && verifyResult && !verifyDiffers) {
       if (state.slotTableWarning) return screen("recovery", "warning", "Review the recovery options.", "The file opened, but its recovery options have changed. Review the warning below.", "Recovery options changed");
       if (verifyResult.copyMatch === "same") return screen("recovery", "matched", "Saved backup verified.", "Your saved copy is an exact match.", "Exact copy verified");
+      if (verifyResult.copyMatch === "embedded") return screen("recovery", "opened", "This backup opens.", "The encrypted backup inside this file matches. Check the original .keym file to compare spares.", "Backup authenticated");
       if (verifyResult.copyMatch === "different") return screen("recovery", "warning", "A different backup opened.", "Choose the original download, even if both files have the same name.", "Different backup");
       return screen("recovery", "opened", "This backup opens.", "Its contents were authenticated. There is no original backup in this session to compare it with.", "File opened");
     }

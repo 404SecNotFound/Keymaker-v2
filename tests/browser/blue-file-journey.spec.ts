@@ -626,3 +626,16 @@ test("backup health separates loss scenarios, byte checks and storage claims", a
   for (let i = 0; i < 3; i++) await expect(claims.nth(i)).not.toBeChecked();
   await expect(health).toContainText("1 of 1 tested");
 });
+
+test("a wrapped container gets no exact match receipt or spare download", async ({page},info) => {
+  const saved = info.outputPath("original.keym");
+  await createBackup(page,saved);
+  const wrapped = info.outputPath("backup.txt");
+  await writeFile(wrapped, "keym2:" + (await readFile(saved)).toString("base64url"));
+  await loadAndVerify(page, wrapped, STRONG_PASSWORD);
+  await expect(page.getByTestId("verify-result")).toBeVisible();
+  expect(await scene(page).getAttribute("data-scene")).toBe("opened");
+  await expect(page.getByTestId("verify-result")).toContainText("binary .keym");
+  await expect(page.locator(".kf-proof,.kc-matched")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Make a spare copy"})).toHaveCount(0);
+});
