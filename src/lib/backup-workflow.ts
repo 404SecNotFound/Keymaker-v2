@@ -29,6 +29,7 @@
  * cannot see whether the file was kept or the sheet printed. So an export
  * records only that it was started, and when, and the page says so.
  */
+import { emptyPlan, updatePlan, type CopyEvent, type CopyPlan } from "./recovery-plan";
 import { recoveryRequirements, type WayIn } from "./access-policy";
 
 /** What a backup was written with, as far as the form describes it. */
@@ -74,9 +75,9 @@ export interface ExportStarted {
 
 /**
  * Section 06e. A verify that opened this exact backup: the bytes it was given
- * hashed to the ones this page wrote. `fromFile` is whether they came from a
- * file loaded on the Decrypt tab, which is a saved copy read back from disk,
- * rather than from the page's own copy pasted across by the Recovery tab.
+ * hashed to the ones this page wrote. `fromFile` requires an exact binary
+ * file read from disk. A pasted or extracted container can prove access
+ * without proving that the selected file matches byte for byte.
  */
 export interface VerifiedBackup {
   how: "passphrase" | "passkey" | "shares" | "passphrase-and-shares";
@@ -94,9 +95,13 @@ export type Workflow =
       sealed: CreationSettings;
       exports: ExportStarted[];
       verified: VerifiedBackup[];
+      copies?: CopyPlan;
+      planVersion?: number;
     };
 
 export type WorkflowEvent =
+  | { type: "plan-locked" }
+  | { type: "copy-plan"; job: number; event: CopyEvent }
   | { type: "job-started"; job: number }
   | { type: "sealed"; job: number; settings: CreationSettings }
   /** The job failed or was stopped. Ignored unless it is the job being waited on. */
@@ -127,6 +132,17 @@ export function workflowReducer(state: Workflow, event: WorkflowEvent): Workflow
     case "verified":
       if (state.phase !== "created") return state;
       return { ...state, verified: [...state.verified, event.check] };
+    case "plan-locked":
+      // Lock can retain unsaved ciphertext and its receipt. Clear personal
+      // storage declarations and remount the hypothetical scenario either way.
+      if (state.phase !== "created") return state;
+      return { ...state, copies: emptyPlan, planVersion: (state.planVersion ?? 0) + 1 };
+    case "copy-plan": {
+      if (state.phase !== "created" || state.job !== event.job || !state.verified.some(v => v.fromFile)) return state;
+      const prior = state.copies ?? emptyPlan;
+      const copies = updatePlan(prior, event.event);
+      return copies === prior ? state : { ...state, copies };
+    }
     case "cleared":
       return initialWorkflow;
   }
@@ -228,6 +244,8 @@ export interface StepInputs {
   hasContent: boolean;
   /** A password is set and meets the policy. */
   credentialReady: boolean;
+  /** A newly generated key file must be read back before encryption. */
+  keyCheckRequired?: boolean;
   /** What changed since the backup was made, or null. */
   changed: string[] | null;
   /**
@@ -305,8 +323,10 @@ export function workflowSteps(i: StepInputs): Step[] {
       s("content", working || i.hasContent ? "done" : "todo", "Choose a file or enter the text to protect."),
       s(
         "access",
-        working || i.credentialReady ? "done" : "todo",
-        "Set a password that meets the policy, and any shares or passkey."
+        working || (i.credentialReady && !i.keyCheckRequired) ? "done" : "todo",
+        i.keyCheckRequired
+          ? "Check the saved key file under Advanced before encrypting."
+          : "Set a password that meets the policy, and any shares or passkey."
       ),
       s("review", working ? "done" : "todo", "Read the rule above Encrypt, then encrypt."),
       s("create", working ? "working" : "todo", working ? "Encrypting." : "Nothing has been written yet."),

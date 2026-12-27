@@ -1,5 +1,6 @@
 "use client";
 
+import { useKeySelection } from "./use-key-selection";
 import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
 import { useUpdateHold, useLeaveWarning } from "@/hooks/use-update-hold";
 import { flushSync } from "react-dom";
@@ -436,7 +437,8 @@ export function useEncryptorState() {
   const [resealNotice, setResealNotice] = useState<"text" | "file" | null>(null);
   const [showDecryptedText, setShowDecryptedText] = useState(false);
   const [useKeyFile, setUseKeyFile] = useState(false);
-  const [keyFile, setKeyFile] = useState<File | null>(null);
+  const {keyFile, setKeyFile, keyCheck, confirmKeyFile} = useKeySelection();
+  const keyCheckRequired = mode === "encrypt" && useKeyFile && keyCheck !== null && keyCheck !== "matched";
   const [isLoading, setIsLoading] = useState(false);
   // Visual activity only. Completion comes from the actual operation result.
   // Never put file contents or credentials in this state.
@@ -1791,6 +1793,7 @@ export function useEncryptorState() {
           keepingContainer: keptText,
           finishingSave,
         });
+        dispatchWorkflow({type:"plan-locked"});
         const cleared = navigation
           ? "Leaving the page cleared the password, inputs and decrypted output."
           : `Nothing was touched for ${AUTO_LOCK_MS / 60_000} minutes, so the password and any decrypted output were cleared from the page.`;
@@ -2588,7 +2591,7 @@ export function useEncryptorState() {
     setUseKeyFile(true);
     toast({
       title: "Key File Generated",
-      description: `Your new key file has been downloaded and selected. The backup cannot be opened without that downloaded copy: check that ${GENERATED_KEY_FILE_NAME} is saved before you encrypt.`,
+      description: `Download requested. Choose the saved ${GENERATED_KEY_FILE_NAME} under Advanced to confirm it before encryption.`,
     });
   }, [toast, mode]);
 
@@ -2729,6 +2732,10 @@ export function useEncryptorState() {
     // backup the password alone opens, under a form that says otherwise. The
     // button is disabled for this too; this is the guard for every route that
     // does not go through the button.
+    if (keyCheckRequired) {
+      toast({ title: "Confirm the saved key file", description: "Choose your saved key file under Advanced before encrypting." });
+      return;
+    }
     if (mode === 'encrypt' && useKeyFile && keyFile === null) {
       toast({
         title: "Key File Required",
@@ -3336,6 +3343,9 @@ export function useEncryptorState() {
         // one that also has the save dialog; the limits above refused the
         // rest.
         const streamOpen = inputType === 'file' && file!.size > MAX_CONTAINER_SIZE;
+        // Only a raw file can be compared directly with the binary spares.
+        // Text, paper and HTML readers authenticate the container inside it.
+        let decodedFile = false;
         const streamVerify = streamOpen && verifying;
         const streamDecrypt = streamOpen && !verifying;
         let streamHead: Uint8Array | null = null;
@@ -3355,7 +3365,10 @@ export function useEncryptorState() {
             const fromText = await containerFromTextFile(new Uint8Array(inputBuffer));
             // Copied rather than `.buffer`: a reader may hand back a view into
             // a larger buffer, and the container must be exactly its bytes.
-            if (fromText) inputBuffer = new Uint8Array(fromText).buffer as ArrayBuffer;
+            if (fromText) {
+              decodedFile = true;
+              inputBuffer = new Uint8Array(fromText).buffer as ArrayBuffer;
+            }
         } else {
             let blobText = textSecret.trim();
 
@@ -3635,7 +3648,7 @@ export function useEncryptorState() {
           // on the wrong backup, which a bare tick does not.
           // Section 06e. Hashed before the worker takes the buffer. A match is a
           // verify of this page's own backup, which the steps count as a
-          // recovery test, and as a saved-copy check when it came from a file.
+          // recovery test, and as a saved-copy check for a binary file.
           //
           // A backup above the in-memory cap is hashed by the worker as it
           // reads it, over exactly the bytes the reader read, and only when
@@ -3674,7 +3687,8 @@ export function useEncryptorState() {
           // Nothing was kept that could be carried over.
           setResealOffer(null);
           const copyMatch = createdDigest === null || inputDigest === null ? "unknown"
-            : inputDigest === createdDigest ? "same" : "different";
+            : inputDigest !== createdDigest ? "different"
+            : decodedFile ? "embedded" : "same";
           setVerifyResult({
             copyMatch,
             detail: info,
@@ -3683,10 +3697,10 @@ export function useEncryptorState() {
             inWorker: verified.inWorker,
             checked: checkedInput,
           });
-          if (copyMatch === "same") {
+          if (copyMatch === "same" || copyMatch === "embedded") {
             dispatchWorkflow({
               type: "verified",
-              check: { how: verified.openedBy, fromFile: inputType === 'file', at: new Date().toISOString() },
+              check: { how: verified.openedBy, fromFile: inputType === 'file' && copyMatch === "same", at: new Date().toISOString() },
             });
           }
           // The guided receipt announces the actual verdict, including any
@@ -3905,7 +3919,7 @@ export function useEncryptorState() {
     // the render before the user touched any of them, so the share path took
     // the no-credential exit while every control leading to it looked live —
     // a click that did nothing at all, with no error to explain it.
-  }, [peekSourceId, shareError, seedIncomplete, checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
+  }, [keyCheckRequired, peekSourceId, shareError, seedIncomplete, checkingSavedFile, guided, file, mode, keyFile, useKeyFile, toast, inputType, textSecret, password, generated, kdfChoice, argonTimeCost, argonMemoryMiB, argonParallelism, cipherChoice, obscureFilename, isLoading, verifyOnly, useShares, shareInput, shamirEnabled, hideSize, shamirThreshold, shamirCount, sharesNeedPassword, passkeyEnabled, usePasskey, policy, setPending]);
   // After the commit in which `processData` changed: a press waiting on the
   // worker reads this to learn that what it was acting on has changed.
   useEffect(() => {
@@ -4138,7 +4152,7 @@ export function useEncryptorState() {
     if (isLoading || !isCryptoAvailable) return true;
     const hasInput = inputType === 'file' ? !!file : !!textSecret;
     if (seedIncomplete) return true;
-    if (blockedByMissingKeyFile || shareError) return true;
+    if (blockedByMissingKeyFile || keyCheckRequired || shareError) return true;
     // §4.6. An heir holds shares and no password, so shares are a credential
     // in their own right — requiring a password here would leave the one flow
     // this feature exists for permanently unreachable.
@@ -4397,16 +4411,18 @@ export function useEncryptorState() {
     workflow,
     hasContent: (inputType === 'file' ? !!file : !!textSecret) && !seedIncomplete,
     credentialReady: !!password && passwordMeetsPolicy && !shareError,
+    keyCheckRequired,
     changed: backupDiffers,
     keptOnScreen: receipt ? receipt.onScreen : null,
     exports: exportsStarted,
     printout: printoutCoverage,
     hasShares: !!receipt?.shares,
     rehearsed: rehearsal.kind === "ok",
-  }), [workflow, inputType, file, textSecret, seedIncomplete, password, passwordMeetsPolicy, shareError,
+  }), [workflow, inputType, file, textSecret, seedIncomplete, password, passwordMeetsPolicy, shareError, keyCheckRequired,
     backupDiffers, receipt, exportsStarted, printoutCoverage, rehearsal]);
   const recoveryStep = steps.find((step) => step.id === "recovery");
-  const passkeyNotice = verifyResult?.method === "passkey" && verifyResult.copyMatch === "same"
+  const passkeyNotice = verifyResult?.method === "passkey"
+    && (verifyResult.copyMatch === "same" || verifyResult.copyMatch === "embedded")
     && recoveryStep?.state !== "done" ? recoveryStep?.detail : undefined;
   const accessRule = useMemo(() => describeAccessRule(policy.waysIn.map(describeWayIn)), [policy]);
 
@@ -4858,7 +4874,7 @@ export function useEncryptorState() {
     resealOffer, startReseal, resealNotice,
     showDecryptedText, setShowDecryptedText,
     useKeyFile, setUseKeyFile,
-    keyFile, setKeyFile,
+    keyFile, setKeyFile, keyCheck, keyCheckRequired, confirmKeyFile,
     restored: restoredSource === peekSourceId && !!decryptInfo,
     isLoading, setIsLoading, fileActivity: isLoading ? fileActivity : null,
     isLoadingRef,
@@ -4895,7 +4911,7 @@ export function useEncryptorState() {
     stripsCarryBackup, setStripsCarryBackup,
     backupFitsOnStrip,
     rehearsalOpen, setRehearsalOpen,
-    workflow, savedAccess, savedRule, passkeyNotice, backupDiffers, exportsStarted, accessRule, steps, verifyDiffers,
+    workflow, dispatchWorkflow, savedAccess, savedRule, passkeyNotice, backupDiffers, exportsStarted, accessRule, steps, verifyDiffers,
     operationToken, isCurrentOperation, recordExport,
     rehearsalInput, setRehearsalInput,
     rehearsalPassword, setRehearsalPassword,

@@ -88,6 +88,7 @@ import { atDetail } from "@/lib/detail-level";
 
 export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObject<FilePickerHandle | null> }) {
   const state = useEncryptorContext();
+  const confirmInput = useRef<HTMLInputElement>(null);
   const journey = fileJourneyScreen(state);
   const nextRef = useRef<HTMLButtonElement>(null);
   const seedWarningId = useId();
@@ -196,8 +197,31 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             label="Select key file"
             description="Drag & drop or click to select an existing file"
             onDownloadAgain={mode === "encrypt" && keyFileGenerated ? downloadKeyFileAgain : undefined}
-            note={mode === "encrypt" && keyFileGenerated ? GENERATED_KEY_FILE_NOTE : undefined}
+            note={mode === "encrypt" && keyFileGenerated && state.keyCheck !== "matched" ? GENERATED_KEY_FILE_NOTE : undefined}
           />
+          {mode === "encrypt" && state.keyCheck && (
+            <div className="km-key-confirm" data-check={state.keyCheck}>
+              {state.keyCheck !== "matched" && <>
+                <input hidden ref={confirmInput} type="file" data-testid="confirm-key-input"
+                  aria-label="Saved key file" onChange={e => {
+                    const saved = e.currentTarget.files?.[0];
+                    e.currentTarget.value = "";
+                    if (saved) void state.confirmKeyFile(saved);
+                  }}/>
+                <Button type="button" variant="outline" disabled={state.keyCheck === "reading"}
+                  onClick={() => confirmInput.current?.click()}>
+                  <KeyRound size={16} aria-hidden="true"/>Check saved key file
+                </Button>
+              </>}
+              <p role="status" data-testid="key-check-status" className="text-sm">
+                {state.keyCheck === "matched" ? "Saved key file matches. Keep it separate from your backup."
+                  : state.keyCheck === "reading" ? "Comparing the saved key file…"
+                  : state.keyCheck === "different" ? "This file differs. Choose the latest download or download it again."
+                  : state.keyCheck === "failed" ? "Couldn’t read that file. Choose it again."
+                  : "Waiting for the saved file."}
+              </p>
+            </div>
+          )}
           <div className="flex items-center gap-3">
             <hr className="grow border-t border-border" />
             <span className="text-[0.75rem] font-medium uppercase tracking-wider text-muted-foreground">or</span>
@@ -1486,7 +1510,9 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
             </p>
           )}
           <p className="mt-1.5 text-[0.75rem] leading-snug text-muted-foreground">
-            {verifyResult.checked.inputType === "file" && verifyResult.copyMatch !== "unknown"
+            {verifyResult.copyMatch === "embedded"
+              ? "The encrypted backup inside this file matches. Verify the binary .keym file before checking spares."
+              : verifyResult.checked.inputType === "file" && verifyResult.copyMatch !== "unknown"
               ? (verifyResult.copyMatch === "same" ? "This file matches the backup created in this session." : "This file differs from the backup created in this session.")
               : "Check the size against the contents you expected. The right password on the wrong backup still verifies."}
           </p>
@@ -2069,6 +2095,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
           mode === "encrypt" && inputType === "text" && !seedMode && state.compactSeed ? "compact-seed-comparison" : null,
           mode === 'encrypt' && generated && !generatedSeen ? "generated-unseen" : null,
           blockedByMissingKeyFile ? "keyfile-missing" : null,
+          state.keyCheckRequired ? "keyfile-unconfirmed" : null,
           shareError ? "share-error" : null,
           failure ? `${mode}-process-error` : null,
         ].filter(Boolean).join(" ") || undefined}
@@ -2150,6 +2177,11 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
 
       {!isAdvancedOpen && shareWarning}
 
+      {mode === "encrypt" && state.keyCheckRequired && (
+        <p id="keyfile-unconfirmed" data-guide="review" role="status" className="mt-2 text-sm text-warning">
+          {guided ? "Go back to Access and check the saved key file under Advanced." : "Check the saved key file under Advanced before encrypting."}
+        </p>
+      )}
       {blockedByMissingKeyFile && (
         <p
           id="keyfile-missing"
@@ -2190,7 +2222,13 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
       {hasSecretsOnScreen && (
         <div className={journey?.scene === "matched" ? "km-verified-actions" : undefined}>
           {journey?.scene === "matched" && state.createdDigest && verifyResult?.checked.file && (
-            <SpareCopy key={state.createdDigest} source={verifyResult.checked.file} digest={state.createdDigest}/>
+            <>
+              <SpareCopy key={state.createdDigest} source={verifyResult.checked.file} digest={state.createdDigest}/>
+              <Button type="button" size="sm" variant="outline" onClick={() => {
+                state.navigateWorkspace("recovery");
+                requestAnimationFrame(() => document.getElementById("health-heading")?.focus());
+              }}>Backup health</Button>
+            </>
           )}
           <button
             type="button"

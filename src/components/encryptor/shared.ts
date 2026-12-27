@@ -184,8 +184,7 @@ export const isGeneratedKeyFile = (file: File | null): boolean =>
 
 /** Beside a generated key file that is selected for a backup about to be sealed. */
 export const GENERATED_KEY_FILE_NOTE =
-  "Generated here. The backup cannot be opened without the downloaded copy, so check " +
-  "that it is saved before you encrypt.";
+  "Save this key file separately from your backup. Choose the saved file below to check that it matches.";
 
 export const MAX_SHARE_INPUT_CHARS = 8 * 1024;
 export const MAX_SHARE_LINES = 16;
@@ -954,8 +953,8 @@ export async function containerSetCodes(container: Uint8Array): Promise<string[]
 
 /** Verify-only decrypt result — see the `verifyOnly` state in the hook. */
 export type VerifyResult = {
-  /** Digest comparison for this check, independent of earlier successful checks. */
-  copyMatch: "same" | "different" | "unknown";
+  /** "embedded" matches the decoded container, never the surrounding file. */
+  copyMatch: "same" | "embedded" | "different" | "unknown";
   detail: string;
   bytes: number;
   /** From the reader: which kind of slot opened it, not what was typed. */

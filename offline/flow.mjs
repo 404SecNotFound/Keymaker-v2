@@ -174,6 +174,17 @@ async function exercise(engine) {
     assert.ok(!(await p.locator("body").innerText()).includes("Public offline museum"));
     await p.waitForTimeout(1000);
     await p.screenshot({path:join(dir,"verified.png")});
+    await button(p,"Backup health").click();
+    const health = p.getByTestId("backup-health");
+    await health.waitFor();
+    assert.match(await health.innerText(), /1 of 1 tested/);
+    for (const n of [1,2]) {
+      const spare = join(dir, "spare-" + n + ".keym");
+      copyFileSync(saved, spare);
+      await health.getByTestId("plan-spare-" + n).setInputFiles(spare);
+      await health.getByText(n + " of 2 matched", {exact:true}).waitFor();
+    }
+    assert.match(await health.getByTestId("storage-result").innerText(), /Storage unconfirmed/);
     const verified=await finish(p);
     data.verifyDownloads = data.downloads.length - beforeVerify;
     assert.equal(data.verifyDownloads,0);
