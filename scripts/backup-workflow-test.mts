@@ -44,6 +44,9 @@ import {
 import { atDetail, withoutKdfParameters } from "../src/lib/detail-level.ts";
 import { verifyChanges, type VerifiedInput } from "../src/lib/verify-evidence.ts";
 
+import { accessPolicy } from "../src/lib/access-policy.ts";
+import { bothMatch, noLosses, remainingWays, type CopyEvent } from "../src/lib/recovery-plan.ts";
+
 let passed = 0;
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -417,6 +420,60 @@ check("an AND way in keeps its own wording",
     check(`the saved-copy step names the Decrypt-tab check ${when}`, d.includes("load the saved file on the Decrypt tab and verify it"), d);
     check(`the saved-copy step names the printout check ${when}`, d.includes("photograph every printed symbol on the Recovery tab"), d);
   }
+}
+
+// Scenarios are pure evaluations of what was sealed. Multiple slots are
+// alternatives, but every credential within a single slot is mandatory.
+for (const keyFile of [false,true]) {
+  for (const sharesNeedPassword of [false,true]) {
+    const {waysIn} = accessPolicy({keyFile, sharesNeedPassword, passkey:true, shares:{threshold:2,count:3}});
+    const snapshot = JSON.stringify(waysIn);
+    let correct = true;
+    for (let mask = 0; mask < 16; mask++) {
+      for (let missingShares = 0; missingShares <= 3; missingShares++) {
+        const lost = {...noLosses, password:!!(mask & 1), keyFile:!!(mask & 2), passkey:!!(mask & 4),
+          allCopies:!!(mask & 8), missingShares};
+        const password = !lost.password && !(keyFile && lost.keyFile);
+        const enough = missingShares <= 1;
+        const expected = lost.allCopies ? [] : sharesNeedPassword
+          ? [password && enough && "password-and-shares"]
+          : [password && "password", enough && "shares", !lost.passkey && "passkey"];
+        const actual = remainingWays(waysIn, lost).map(w => w.kind);
+        correct &&= actual.join() === expected.filter(Boolean).join();
+      }
+    }
+    check(`loss matrix key file=${keyFile}, combined=${sharesNeedPassword}`, correct && JSON.stringify(waysIn) === snapshot);
+  }
+}
+{
+  const made = run([{type:"job-started", job:7}, {type:"sealed", job:7, settings:SETTINGS}]);
+  const verify = (fromFile:boolean): WorkflowEvent => ({type:"verified",check:{fromFile,how:"passphrase",at:"now"}});
+  const plan = (event: CopyEvent, job = 7): WorkflowEvent => ({type:"copy-plan",job,event});
+  const first = plan({type:"compare",slot:"first",result:"match"});
+  const second = plan({type:"compare",slot:"second",result:"match"});
+  const confirmed = (["separate","media","offsite"] as const).map(fact => plan({type:"confirm",fact,checked:true}));
+  const pasted = run([verify(false)],made);
+  check("creation or pasted verification cannot unlock the storage plan", run([first],made) === made && run([first],pasted) === pasted);
+  const file = run([verify(true)],made);
+  const single = run([first,first],file);
+  check("rechecking one spare cannot unlock storage claims", run(confirmed,single) === single);
+  const both = run([second],single);
+  check("matching both files does not infer separate storage", both.phase === "created" && !!both.copies &&
+    bothMatch(both.copies) && !both.copies.separate && !both.copies.media && !both.copies.offsite);
+  const done = run(confirmed,both);
+  check("only the user confirms where the files are",done.phase === "created" && !!done.copies?.separate && done.copies.media && done.copies.offsite);
+  for (const result of ["unchecked","different","failed","match"] as const) {
+    const changed = run([plan({type:"compare",slot:"second",result})],done);
+    check(`another selection clears all storage claims (${result})`,changed.phase === "created" &&
+      changed.copies?.second === result && !changed.copies.media && !changed.copies.offsite && !changed.copies.separate);
+  }
+  check("a stale comparison cannot change storage evidence",run([plan({type:"compare",slot:"first",result:"failed"},6)],done) === done);
+  const locked = run([{type:"plan-locked"}],done);
+  check("lock clears the copy plan even if the receipt stays", locked.phase === "created" &&
+    locked.planVersion === 1 && locked.copies?.first === "unchecked" && !locked.copies.offsite && locked.verified.length === 1);
+  const next = run([{type:"job-started",job:8},{type:"sealed",job:8,settings:SETTINGS},verify(true),first],done);
+  check("a replacement starts without spares",next.phase === "created" && !next.copies);
+  check("clearing removes evidence and rejects late results",run([{type:"cleared"},second],done).phase === "editing");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

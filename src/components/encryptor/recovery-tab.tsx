@@ -10,6 +10,7 @@ import { asset } from "@/lib/portable";
 import { Download, Printer, ShieldCheck, KeyRound, QrCode, TriangleAlert, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TabsContent } from "@/components/ui/tabs";
+import { RecoveryHealth } from "./recovery-health";
 import { PaperPreview, PrinterTest } from "./paper-preview";
 import { BASE_PATH, formatBytes } from "./shared";
 import { useEncryptorContext } from "./context";
@@ -36,6 +37,7 @@ export function RecoveryTab() {
   return (
     <TabsContent value="recovery" className="mt-0" tabIndex={-1}>
       <div className="km-recovery-grid">
+        <RecoveryHealth/>
         <section className="km-form-section" aria-labelledby="recovery-current-title">
           <div className="km-section-heading"><span className="km-section-number">01</span><h2 id="recovery-current-title">Current backup</h2></div>
           {receipt ? (

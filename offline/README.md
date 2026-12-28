@@ -85,8 +85,10 @@ If startup stalls, the runner reports the last observed stage and any
 worker start, page error, crash or close it observed. It keeps these labels
 outside the page so reporting a timeout does not require another response
 from the browser. A worker start alone does not establish a successful
-self-test. A visible refusal fails immediately. The diagnostic does not
-record page text, input values or screenshots.
+self-test. A visible refusal fails immediately. For a self-test refusal,
+the runner reports the page or worker and the first published check ID
+or report validation label. Unrecognised labels become “unknown”. The
+diagnostic omits page text, error messages, input values and screenshots.
 
 In each browser, the touch picker, an exported and reimported Standard PNG
 and a confirmed Compact SeedQR produce separate synthetic backups.

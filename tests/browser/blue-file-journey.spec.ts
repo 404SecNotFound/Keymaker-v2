@@ -344,6 +344,8 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
       await expect(scene(page)).toHaveAttribute("data-scene", "matched");
       await expect(board).toBeInViewport({ ratio: 1 });
       await expect(board.locator(".kc-tick")).toBeVisible();
+      await expect(page.getByRole("button", {name:"Backup health",exact:true})).toBeInViewport({ratio:1});
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (viewport.width === 320) {
         expect(await board.locator(".kc-matched").evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
       }
@@ -564,4 +566,76 @@ test("a multi-chunk spare can be cancelled without a late download", async ({ pa
   expect(requests).toBe(1);
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(start).toBeFocused();
+});
+
+test("backup health separates loss scenarios, byte checks and storage claims", async ({ page }, info) => {
+  const saved = info.outputPath("checked.keym");
+  const spareA = info.outputPath("a.keym");
+  const spareB = info.outputPath("b.keym");
+  await createBackup(page, saved);
+  await copyFile(saved, spareA);
+  await copyFile(saved, spareB);
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+  await expect(scene(page)).toHaveAttribute("data-scene", "matched");
+  await page.getByRole("button", {name:"Backup health",exact:true}).press("Enter");
+  const health = page.getByTestId("backup-health");
+  await expect(health).toBeVisible();
+  await expect(health.getByRole("heading", {name:"Backup health"})).toBeFocused();
+  await expect(health).toContainText("1 of 1 tested");
+  await expect(health).toContainText("0 of 2 matched");
+  const claims = health.getByRole("group",{name:"Confirm storage yourself"}).getByRole("checkbox");
+  await expect(claims.first()).toBeDisabled();
+
+  await health.locator("summary").press("Enter");
+  const result = page.getByTestId("loss-result");
+  await expect(result).toContainText("Possible ways in");
+  await health.getByLabel("I forgot the password").check();
+  await expect(result).toContainText("No way in");
+  await expect(health).toContainText("1 of 1 tested");
+  await health.getByLabel(/I lost every copy/).check();
+  await expect(result).toContainText("cannot recreate");
+  await health.getByRole("button",{name:"Reset scenario"}).click();
+  await expect(result).toContainText("Possible ways in");
+  await health.locator("summary").click();
+
+  const a = page.getByTestId("plan-spare-1");
+  const b = page.getByTestId("plan-spare-2");
+  const storage = page.getByTestId("storage-result");
+  for (const input of [a,b]) {
+    await input.setInputFiles(saved);
+    await expect(health.getByText("Bytes match",{exact:true})).toHaveCount(input === a ? 1 : 2);
+  }
+  await expect(storage).toContainText("Storage unconfirmed");
+  await a.setInputFiles(spareA);
+  await expect(health).toContainText("2 of 2 matched");
+  await b.setInputFiles(spareB);
+  await expect(storage).toContainText("Storage unconfirmed");
+  for (let i = 0; i < 3; i++) await claims.nth(i).check();
+  await expect(storage).toContainText("Storage confirmed by you");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.setViewportSize({width:320,height:740});
+  await expect(health).toBeVisible();
+  expect(await health.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  const changed = await readFile(spareB);
+  changed[changed.length - 1] = changed[changed.length - 1]! ^ 1;
+  await writeFile(spareB,changed);
+  await b.setInputFiles(spareB);
+  await expect(health).toContainText("Different file");
+  await expect(storage).toContainText("Compare both spares");
+  await expect(claims.first()).toBeDisabled();
+  for (let i = 0; i < 3; i++) await expect(claims.nth(i)).not.toBeChecked();
+  await expect(health).toContainText("1 of 1 tested");
+});
+
+test("a wrapped container gets no exact match receipt or spare download", async ({page},info) => {
+  const saved = info.outputPath("original.keym");
+  await createBackup(page,saved);
+  const wrapped = info.outputPath("backup.txt");
+  await writeFile(wrapped, "keym2:" + (await readFile(saved)).toString("base64url"));
+  await loadAndVerify(page, wrapped, STRONG_PASSWORD);
+  await expect(page.getByTestId("verify-result")).toBeVisible();
+  expect(await scene(page).getAttribute("data-scene")).toBe("opened");
+  await expect(page.getByTestId("verify-result")).toContainText("binary .keym");
+  await expect(page.locator(".kf-proof,.kc-matched")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Make a spare copy"})).toHaveCount(0);
 });
