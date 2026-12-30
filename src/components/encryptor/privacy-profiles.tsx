@@ -23,7 +23,7 @@ export function PrivacyProfiles() {
         <button type="button" className="km-command km-privacy" data-active={privacyProfile !== "Standard"}
           title={title} aria-label={title}>
           <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-          <span>Privacy</span><span>· {privacyProfile}</span>
+          <span>Privacy<span> profile: {privacyProfile}</span></span>
         </button>
       </DialogTrigger>
       <SessionDialogContent

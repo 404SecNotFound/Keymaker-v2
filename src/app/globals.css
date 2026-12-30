@@ -335,7 +335,7 @@
 @media print { #sw-update-banner { display: none; } }
 
 /* Linear workspace: flat surfaces, compact chrome, one responsive form. */
-.km-topbar { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--color-border); background: var(--color-background); }
+.km-topbar { min-height: 60px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--color-border); background: var(--color-background); }
 .km-brand { display: flex; align-items: center; gap: 10px; font-size: 0.9375rem; font-weight: 500; }
 .km-brand-divider { height: 16px; width: 1px; margin: 0 8px; background: var(--color-border-strong); }
 .km-topbar-context { color: var(--color-muted-foreground); font-size: 0.75rem; font-weight: 400; }
@@ -991,7 +991,7 @@ input[type="range"]:focus-visible { outline: 2px solid var(--color-ring); outlin
   --edge: #202630;
   background: var(--deck);
 }
-.km-guided .km-topbar { flex-wrap: wrap; background: #0b0e14; border-color: var(--edge); padding-block: 13px; gap: 12px; }
+.km-guided .km-topbar { background: #0b0e14; border-color: var(--edge); padding-block: 13px; gap: 12px; }
 .km-guided .km-brand { max-width: 100%; font: 590 1.125rem/1.2 var(--font-body); letter-spacing: -.035em; color: #f6f8ff; }
 .km-guided .km-brand img { width: 27px; height: 27px; }
 .km-guided .km-brand-divider { margin-inline: 10px; background: var(--color-border); }
@@ -1873,7 +1873,7 @@ div.kc-probe[data-state=done] svg { color: white; background: #146eff; border-ra
   .km-profile-choice { transition: border-color .15s, background-color .15s; }
 }
 @media (max-width: 1100px) {
-  .km-topbar .km-privacy span:last-child { display: none; }
+  .km-topbar .km-privacy span span { display: none; }
   .km-topbar .km-privacy { padding: 8px; }
 }
 @media (min-width: 761px) and (max-width: 960px) {
