@@ -8,7 +8,10 @@ if (extra === "") throw Error("Expected an additional Firefox executable");
 
 export default defineConfig({
   testDir: "../tests/browser",
-  testMatch: ["seed-entry.spec.ts", "seedqr-import.spec.ts", "session-privacy.spec.ts"],
+  testMatch: [
+    "seed-entry.spec.ts", "seedqr-import.spec.ts", "session-privacy.spec.ts",
+    "device-rehearsal.spec.ts", "emergency-checklist.spec.ts",
+  ],
   projects: [
     { name: "chromium", use: devices["Desktop Chrome"] },
     { name: "firefox", use: devices["Desktop Firefox"] },

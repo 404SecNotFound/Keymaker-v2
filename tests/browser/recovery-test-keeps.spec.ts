@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import itinerary from "../../src/components/encryptor/itinerary-sample.json";
 import { readFileSync } from "node:fs";
 import { visible, useTextMode, selectCrypto, encryptText, STRONG_PASSWORD } from "./helpers";
 
@@ -205,4 +206,21 @@ test("a text wrapper proves access but only an exact binary copy enables spare c
   await expect(page.getByTestId("recovery-saved-copy")).toContainText("byte for byte");
   await page.getByTestId("plan-spare-1").setInputFiles({name:"copy.keym", mimeType:"application/octet-stream", buffer:binary});
   await expect(page.getByTestId("backup-health")).toContainText("1 of 2 matched");
+});
+
+test("restoring the public practice file leaves a separate backup and its evidence alone", async ({ page }) => {
+  const armored = await seal(page);
+  await tab(page, "Recovery").click();
+  const health = page.getByTestId("backup-health");
+  await expect(health).toContainText("0 of 1 tested");
+  const before = await health.innerText();
+  const practice = visible(page.getByTestId("device-rehearsal"));
+  await practice.getByTestId("practice-file").setInputFiles({
+    name: "practice.keym", mimeType: "application/octet-stream", buffer: Buffer.from(itinerary.original, "hex"),
+  });
+  await practice.getByRole("button", { name: "Restore sample" }).click();
+  await expect(practice.getByTestId("practice-status")).toHaveAttribute("data-phase", "restored");
+  await expect(health).toHaveText(before, { useInnerText: true });
+  await tab(page, "Encrypt").click();
+  await expect(visible(page.locator("#output-text"))).toHaveValue(armored);
 });

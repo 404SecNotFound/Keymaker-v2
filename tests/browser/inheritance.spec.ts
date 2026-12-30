@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { visible, STRONG_PASSWORD } from "./helpers";
+import { appReady, visible, STRONG_PASSWORD } from "./helpers";
 
 /**
  * Roadmap 4.5, the inheritance plan.
@@ -78,9 +78,16 @@ test("the warning names the live k of n, not a fixed string", async ({ page }) =
 });
 
 test("the command bar reaches the plan (reach, not a second capability)", async ({ page }) => {
+  await appReady(page);
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("dialog", { name: "Command menu" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Filter commands" }).fill("inherit");
+  const filter = page.getByRole("combobox", { name: "Filter commands" });
+  await filter.fill("inherit");
+  // Enter runs the active option. Check the choice announced to keyboard
+  // users before committing it, including on a cold WebKit start.
+  await expect(filter).toHaveValue("inherit");
+  await expect(filter).toHaveAttribute("aria-activedescendant", "command-bar-option-inheritance");
+  await expect(page.getByRole("option", { name: "Set up an inheritance", selected: true })).toBeVisible();
   await page.keyboard.press("Enter");
 
   await expect(plan(page)).toBeVisible();

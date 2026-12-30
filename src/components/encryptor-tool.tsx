@@ -46,7 +46,8 @@ import { FileJourneySteps, fileJourneyScreen } from "./encryptor/file-journey";
 import { CircuitShowcase, guidedCircuit } from "./encryptor/circuit-showcase";
 import { GuidePageIntro, GuideProgress } from "./encryptor/guide";
 import { cn } from "@/lib/utils";
-import type { FilePickerHandle } from "./encryptor/shared-ui";
+import { PrivacyProfiles } from "./encryptor/privacy-profiles";
+import { LockWarning, type FilePickerHandle } from "./encryptor/shared-ui";
 import { useEffect, useRef } from "react";
 import { BASE_PATH, KEYMAKER_REPO, APP_VERSION, IS_RELEASE_BUILD, DOORS } from "./encryptor/shared";
 
@@ -155,6 +156,7 @@ export function EncryptorTool() {
           <span>Guide</span>
           <span className="km-guide-state" aria-hidden="true">{guided ? "On" : "Off"}</span>
         </button>
+        <PrivacyProfiles />
         <button
           type="button"
           onClick={() => setIsCommandBarOpen(true)}
@@ -257,6 +259,11 @@ export function EncryptorTool() {
         </div>
       </div>
 
+      {state.lockSecondsLeft !== null && (
+        <div className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-md rounded-xl bg-card shadow-lg print:hidden">
+          <LockWarning secondsLeft={state.lockSecondsLeft} onKeepOpen={state.keepOpen} sharesVisible={!!state.issuedShares} />
+        </div>
+      )}
       {/* ---- FOOTER ---- */}
       <footer className="w-full border-t border-border">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-6 gap-y-2 px-4 py-5 text-xs text-muted-foreground sm:justify-between sm:px-6">
@@ -367,6 +374,9 @@ export function EncryptorTool() {
         open={isCommandBarOpen}
         onOpenChange={setIsCommandBarOpen}
         commands={commandBarCommands}
+        warning={state.lockSecondsLeft !== null && (
+          <LockWarning secondsLeft={state.lockSecondsLeft} onKeepOpen={state.keepOpen} />
+        )}
       />
       <SharesDialog />
       <InputSwitchDialog />

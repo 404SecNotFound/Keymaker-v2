@@ -10,6 +10,8 @@ import { asset } from "@/lib/portable";
 import { Download, Printer, ShieldCheck, KeyRound, QrCode, TriangleAlert, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TabsContent } from "@/components/ui/tabs";
+import { EmergencyChecklist } from "../emergency-checklist";
+import { DeviceRehearsal } from "./device-rehearsal";
 import { RecoveryHealth } from "./recovery-health";
 import { PaperPreview, PrinterTest } from "./paper-preview";
 import { BASE_PATH, formatBytes } from "./shared";
@@ -19,7 +21,7 @@ import { atDetail } from "@/lib/detail-level";
 
 export function RecoveryTab() {
   const {
-    receipt, rehearsal, downloadContainer, printPaperVault,
+    receipt, rehearsal, wipeGeneration, downloadContainer, printPaperVault,
     handleModeChange, returnToBackupTest, printoutInputRef, checkPrintout,
     printoutBusy, printoutFindings, setIsRecoveryOpen, openInheritance,
     exportsStarted, backupDiffers, formatDetail, workflow, savedRule, steps,
@@ -119,6 +121,7 @@ export function RecoveryTab() {
             it opens nothing, so it can be run on every sheet the moment
             it comes out of the printer.
           */}
+          <EmergencyChecklist heading="h3"/>
           <PrinterTest/>
           <div className="km-printout-check" data-testid="printout-check">
             <h3 id="printout-check-title" className="text-[0.8125rem] font-medium text-foreground">Check a printout</h3>
@@ -165,6 +168,7 @@ export function RecoveryTab() {
             ) : null}
           </div>
         </section>
+        <DeviceRehearsal key={wipeGeneration}/>
         <figure className="km-art km-art-wide">
           <img src={asset(BASE_PATH, "art-key-shards.webp")} alt="A key broken into three shards on separate plates, hairline paths leading back to a keyhole, a folded printed sheet beside one shard" width={2100} height={900} loading="lazy" decoding="async" />
         </figure>

@@ -28,6 +28,7 @@ import {
   useMemo,
   useState,
   type ComponentType,
+  type ReactNode,
   type KeyboardEvent,
 } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -55,10 +56,12 @@ export function CommandBar({
   open,
   onOpenChange,
   commands,
+  warning,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   commands: CommandBarItem[];
+  warning: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -153,7 +156,7 @@ export function CommandBar({
         <DialogPrimitive.Content
           aria-label="Command menu"
           onCloseAutoFocus={withFocusReturn()}
-          className="fixed left-1/2 top-[16%] z-50 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-[20px] border border-border bg-card duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
+          className="fixed left-1/2 top-[16%] z-50 flex max-h-[82dvh] flex-col w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-[20px] border border-border bg-card duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
         >
           <DialogPrimitive.Title className="sr-only">
             Command menu
@@ -163,7 +166,7 @@ export function CommandBar({
             it, Escape closes.
           </DialogPrimitive.Description>
 
-          <div className="flex items-center gap-2.5 border-b border-border px-4">
+          <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-4">
             <Search
               className="h-4 w-4 shrink-0 text-subtle-foreground"
               aria-hidden="true"
@@ -262,6 +265,7 @@ export function CommandBar({
             <span>↵ run</span>
             <span className="ml-auto">esc closes</span>
           </div>
+          {warning}
         </DialogPrimitive.Content>
       </DialogPortal>
     </Dialog>

@@ -1,16 +1,51 @@
 # Session privacy
 
+## Privacy profiles
+
+Open **Privacy** (the shield in the top bar), choose a profile and select
+**Apply profile**. Use the arrow keys to change the selection. Escape
+cancels it. New tabs and reloads start on Standard. A profile stays active
+across workspace views, wipes, idle locks and a return to the same cached
+document. The choice lives in memory and has no effect on encryption or
+the backup format.
+
+| Profile | Lock after inactivity | Attempt to clear the clipboard after a copy |
+| --- | --- | --- |
+| Standard | 5 minutes | 60 seconds |
+| Enhanced | 2 minutes | 30 seconds |
+| Maximum | 1 minute | 10 seconds |
+
+Applying a profile is activity. A shorter clipboard timer counts from
+the original copy and can expire immediately. A longer timer only applies
+to future copies. Finish a pending clipboard write before changing the
+profile. The browser may refuse to clear the clipboard. Device history,
+clipboard managers and synced copies can retain it even after a successful
+clear. Avoid copying sensitive information.
+
+If a copy finishes after a wipe or lock, the page immediately tries to
+clear it. A write already handed to the browser cannot be cancelled. Wait
+for it to finish before copying again. The shares and decrypted QR dialogs
+also show the clipboard controls. A refused clear stays available for retry.
+
+A shorter lock gives you less time to read and transcribe. All three
+profiles give the same 30-second warning while the page is running.
+**Keep open** renews the idle timer. It leaves the clipboard timer alone.
+Secure one-time shares yourself, even on Maximum.
+
 ## What happens when you step away
 
 | Action | Result |
 | --- | --- |
 | Switch away from Encrypt or Decrypt until the browser marks the page hidden | Revealed passwords, text, seed words and recovered text return to their masked state. The decrypted QR dialog hides both its preview and the canvas used for PNG export. Revealing the code again takes a separate action. |
 | Return after a short absence | The draft and selected input remain. The word picker closes and drops any unfinished choice. A focused seed cell keeps its place. Resume editing to see the word and its suggestions again. |
+| Return after the idle deadline | When the page is visible, the visibility or window focus handler finishes clearing expired inputs before it returns, even if background timers were paused. |
 | Hide or freeze the page during a camera scan | Both readers stop the camera. The recovery scanner discards partial strips. Starting the camera again takes a separate action. |
-| Leave the form idle for five minutes | The lock clears passwords, drafts, file selections and decrypted output. An open scanner starts the timer even on an empty form. The last 30 seconds offer **Keep open** in the form and its dialogs. The timer lets an active derivation finish. |
+| Reach the selected idle limit | The lock clears passwords, drafts, file selections and decrypted output. An open scanner starts the timer even on an empty form. The last 30 seconds offer **Keep open** in the form and its dialogs. The timer lets an active derivation finish. |
 | Navigate away or return from the back-forward cache | On page exit Keymaker clears the working form and stops active worker operations. It ignores late results from work running on the main thread. A restored page repeats the lock check before resuming. |
-| Copy something with Keymaker | After 60 seconds Keymaker attempts to overwrite the current entry. This can erase something copied later. A refused write leaves a retry notice. **Clear now** attempts the write immediately. |
-| Hide Audio or leave its tab | Audio discards its secret input, password and recovered output. A selected secret file alone also starts the five-minute idle timer. |
+| Copy something with Keymaker | At the selected deadline Keymaker attempts to overwrite the current entry. This can erase something copied later. A refused write leaves a retry notice. **Clear now** attempts the write immediately. |
+| Enter a Dice count or roll log | Either field starts the idle timer even when the main form is empty. Hiding the page or choosing **Wipe now** in the command menu clears both fields. |
+| Read a QR image or reassemble paper parts | A wipe or lock discards late results. Editing the text supersedes an unfinished read. |
+| Hide Audio or leave its tab | Audio discards its secret input, password and recovered output. A selected secret file alone also starts the selected idle timer. |
 | Accept an update in another tab | Idle tabs reload automatically. A tab with work stays open. Finish or discard the work, then choose **Reload now** above the header. |
 | Close, reload or navigate away during an operation or with unsaved output | Keymaker requests the browser's leave warning. A browser can suppress it. |
 | Choose **Verify this build** from the footer or command menu | The hosted verification instructions open in a new tab. The standalone file keeps its local details panel. |
@@ -124,8 +159,8 @@ observation. Do not record personal identifiers or secret values.
    on return and first frame after unlocking separately. Record even a brief
    exposure. If the transition is too fast to judge, mark it inconclusive.
 3. Try **Keep open** with large text, reduced motion and VoiceOver or
-   TalkBack. Confirm that the five-minute timeout still clears an unattended
-   draft. Check the announcement and keyboard focus in each dialog.
+   TalkBack. Confirm that each profile clears an unattended draft
+   at its selected deadline. Check the announcement and keyboard focus in each dialog.
 4. Reopen an actual saved sample for verification. Use a clean session to
    recover it separately and compare the plaintext digest.
 5. Hide the page during a recovery scan. Check the camera indicator, return

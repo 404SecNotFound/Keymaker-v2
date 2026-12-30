@@ -17,14 +17,14 @@
  * none of the 5,000-line encryptor's mode logic has to grow a fourth case.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEncryptorContext } from "./encryptor/context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
 import { useUpdateHold } from "@/hooks/use-update-hold";
-import { deadlineAfter, remainingMs } from "@/lib/session-deadline";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
@@ -58,9 +58,6 @@ const OPTIONS = {
   kdf: { kdf: KdfId.ARGON2ID as const, params: DEFAULT_ARGON2ID },
   cipher: CipherId.AES_256_GCM as const,
 };
-
-/** Same five-minute idle window as the main tool's auto-lock. */
-const AUTO_LOCK_MS = 5 * 60_000;
 
 type Sub = "hide" | "reveal";
 type SecretType = "text" | "file";
@@ -98,6 +95,8 @@ async function decodeCarrier(file: File): Promise<Pcm16> {
 }
 
 export function AudioStegoTool() {
+  const { wipeGeneration, setAudioSession } = useEncryptorContext();
+  const [deriving, setDeriving] = useState(false);
   const { toast } = useToast();
   const [sub, setSub] = useState<Sub>("hide");
   const [busy, setBusy] = useState(false);
@@ -151,6 +150,8 @@ export function AudioStegoTool() {
     // Invalidate any decrypt or encrypt still awaiting the worker: whatever it
     // returns after this point is a secret this wipe was meant to erase.
     opSeqRef.current++;
+    setBusy(false);
+    setDeriving(false);
     setPassword("");
     setSecretText("");
     setSecretFile(null);
@@ -173,38 +174,26 @@ export function AudioStegoTool() {
   const hasSecretsOnScreen =
     password.length > 0 || secretText.length > 0 || secretFile !== null || revealedBytes !== null;
   useUpdateHold(hasSecretsOnScreen || busy);
-  useEffect(() => {
-    if (!hasSecretsOnScreen) return;
-    let deadline = deadlineAfter(AUTO_LOCK_MS);
-    const expire = () => {
-      if (remainingMs(deadline) > 0) return;
-      deadline = deadlineAfter(AUTO_LOCK_MS);
-      clearSecrets();
-      toast({
-        title: "Locked — secrets cleared",
-        description: "Five minutes passed without activity. Your password, secret input and recovered output were cleared.",
-      });
-    };
-    const bump = () => {
-      expire();
-      deadline = deadlineAfter(AUTO_LOCK_MS);
-    };
-    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
-    for (const event of events) window.addEventListener(event, bump, { passive: true });
-    window.addEventListener("focus", expire);
-    const id = setInterval(expire, 1000);
-    return () => {
-      for (const event of events) window.removeEventListener(event, bump);
-      window.removeEventListener("focus", expire);
-      clearInterval(id);
-    };
-  }, [hasSecretsOnScreen, clearSecrets, toast]);
+  // A profile change must check the existing deadline even if the warning
+  // has not rendered yet. Use the same clock and wipe as the other panels.
+  const session = deriving ? "working" : hasSecretsOnScreen ? "draft" : "empty";
+  useLayoutEffect(() => {
+    setAudioSession(session);
+    return () => setAudioSession("empty");
+  }, [session, setAudioSession]);
+  const lastWipe = useRef(wipeGeneration);
+  useLayoutEffect(() => {
+    if (lastWipe.current !== wipeGeneration) clearSecrets();
+    lastWipe.current = wipeGeneration;
+  }, [wipeGeneration, clearSecrets]);
 
   const switchSub = useCallback(
     (next: Sub) => {
       // A reveal in flight against the old sub-mode must not paint its result
       // after the switch.
       opSeqRef.current++;
+      setBusy(false);
+      setDeriving(false);
       setSub(next);
       resetOutputs();
     },
@@ -215,7 +204,9 @@ export function AudioStegoTool() {
     async (file: File | null) => {
       // Swapping the carrier invalidates a reveal still running against the old
       // one, whose recovered bytes would otherwise repaint under the new file.
-      opSeqRef.current++;
+      const opId = ++opSeqRef.current;
+      setBusy(false);
+      setDeriving(false);
       resetOutputs();
       setCarrierPcm(null);
       setCarrierError(null);
@@ -231,13 +222,14 @@ export function AudioStegoTool() {
       setBusy(true);
       try {
         const pcm = await decodeCarrier(file);
-        setCarrierPcm(pcm);
+        if (opId === opSeqRef.current) setCarrierPcm(pcm);
       } catch (e) {
+        if (opId !== opSeqRef.current) return;
         setCarrierError(
           e instanceof AudioStegoError ? e.message : "This audio file could not be read."
         );
       } finally {
-        setBusy(false);
+        if (opId === opSeqRef.current) setBusy(false);
       }
     },
     [resetOutputs]
@@ -276,6 +268,7 @@ export function AudioStegoTool() {
       }
       // exact-length ArrayBuffer, since encryptViaWorker takes ownership.
       const input = secretBytes.slice().buffer;
+      setDeriving(true);
       const enc = await encryptViaWorker(input, password, null, OPTIONS);
       const container = new Uint8Array(enc.data);
       // If the tab was wiped or the carrier swapped while the KDF ran, the
@@ -312,13 +305,17 @@ export function AudioStegoTool() {
           "Downloaded as a WAV. It plays normally. Open it here with Unpack from audio, or without this site with keym2.py from the recovery kit.",
       });
     } catch (e) {
+      if (isStale()) return;
       // Which text to show is decided in audio-pack-message.ts, where a test reaches it:
       // the Audio tab has no Memory setting, so the core's "lower the setting" advice
       // would be false here.
       const description = audioPackFailureMessage(e, OPTIONS.kdf.params.memoryKiB);
       toast({ title: "Could not pack the secret", description, variant: "destructive" });
     } finally {
-      setBusy(false);
+      if (!isStale()) {
+        setDeriving(false);
+        setBusy(false);
+      }
     }
   }, [carrierPcm, capacity, secretType, secretText, secretFile, password, toast]);
 
@@ -341,6 +338,7 @@ export function AudioStegoTool() {
       // carrying nothing, never routed to the AEAD where it would read as a
       // wrong password.
       const container = extractContainer(carrierPcm);
+      setDeriving(true);
       const res = await decryptViaWorker(container.slice().buffer, password, null);
       // The plaintext arrived, but if the tab was wiped or the carrier swapped
       // while the KDF ran, it is a secret this op no longer owns: erase it and
@@ -386,7 +384,10 @@ export function AudioStegoTool() {
         });
       }
     } finally {
-      setBusy(false);
+      if (!isStale()) {
+        setDeriving(false);
+        setBusy(false);
+      }
     }
   }, [carrierPcm, password, resetOutputs, toast]);
 

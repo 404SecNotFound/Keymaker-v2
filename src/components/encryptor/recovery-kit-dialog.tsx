@@ -1,5 +1,6 @@
 "use client";
 
+import { SessionDialogContent } from "./shared-ui";
 import { asset, portable } from "@/lib/portable";
 
 /**
@@ -10,7 +11,6 @@ import { asset, portable } from "@/lib/portable";
 import { LifeBuoy, Download } from "lucide-react";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -24,7 +24,7 @@ export function RecoveryKitDialog() {
 
   return (
     <Dialog open={isRecoveryOpen} onOpenChange={setIsRecoveryOpen}>
-      <DialogContent>
+      <SessionDialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <LifeBuoy className="h-4 w-4 text-muted-foreground" />
@@ -95,7 +95,7 @@ export function RecoveryKitDialog() {
           from that document independently of the code running here, which is how
           specification bugs got caught before they shipped.
         </p>
-      </DialogContent>
+      </SessionDialogContent>
     </Dialog>
   );
 }

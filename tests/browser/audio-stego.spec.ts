@@ -146,3 +146,42 @@ test.describe("hide a secret in audio", () => {
     await expect(page.getByTestId("audio-recovered-text")).toHaveCount(0);
   });
 });
+
+test("a foreground Audio operation finishes before idle time starts", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener("message", event => {
+          if (event.data?.op !== "encrypt" || !event.data.ok || document.body.dataset.audioReply) return;
+          event.stopImmediatePropagation();
+          document.body.dataset.audioReply = "held";
+          window.addEventListener("release-audio", () => {
+            this.dispatchEvent(new MessageEvent("message", { data: event.data }));
+          }, { once: true });
+        }, true);
+      }
+    };
+  });
+  await page.clock.install();
+  await gotoAudio(page);
+  await page.getByRole("button", { name: /^Privacy profile:/ }).click();
+  await page.getByRole("radio", { name: /^Maximum/ }).check();
+  await page.getByRole("button", { name: "Apply profile" }).click();
+  await page.locator("#audio-carrier-input").setInputFiles({
+    name: "example.wav", mimeType: "audio/wav", buffer: makeWav(44100),
+  });
+  await expect(page.getByText(/holds \d/)).toBeVisible();
+  const input = page.locator("#audio-secret-text");
+  await input.fill("synthetic audio test");
+  await visible(page.getByPlaceholder("Password to lock the secret")).fill(STRONG_PASSWORD);
+  await visible(page.getByRole("button", { name: "Pack into audio & download WAV" })).click();
+  await expect(page.locator("body")).toHaveAttribute("data-audio-reply", "held");
+  await page.clock.fastForward(65_000);
+  expect(await input.inputValue()).toBe("synthetic audio test");
+  const done = page.waitForEvent("download");
+  await page.evaluate(() => window.dispatchEvent(new Event("release-audio")));
+  expect(await (await done).failure()).toBeNull();
+  await page.clock.fastForward(65_000);
+  await expect(input).toHaveValue("");
+});

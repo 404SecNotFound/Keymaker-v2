@@ -75,8 +75,20 @@ transfer without establishing that physical removable media work.
 
 It uses the configured browsers without a web server or a hosted build. HTTP(S)
 routes are blocked. Chromium and Firefox also use offline emulation.
-Each seed entry, SeedQR and session privacy test must pass on the first
-attempt in every engine. The camera and clipboard are simulated. The session checks request a
+Every test for seed entry, SeedQR, session privacy, device rehearsal and
+the emergency checklist must pass on the first attempt in every engine.
+
+The device rehearsal checks the downloaded public sample in a clean session.
+It checks that verification and restore are separate worker requests and that
+leaving Recovery or wiping the session discards pending file reads. Late
+worker replies cannot mark a new rehearsal complete. The emergency checklist
+tests cover keyboard navigation, isolation of the printable sheet from a
+filled draft and recovery after a print dialog error. They simulate the print
+dialog and do not test a physical printer.
+
+The camera and clipboard are simulated. The [privacy profiles](../docs/design/SESSION-PRIVACY.md)
+are exercised with a virtual clock, including a clock rollback, suspension,
+a refused clear, a delayed copy, a profile change and a restored page. The session checks request a
 leave warning for an unsaved backup and for one-time shares after a file
 download. They test event cancellation. A physical browser may suppress
 the prompt.

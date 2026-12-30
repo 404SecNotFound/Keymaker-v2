@@ -60,8 +60,7 @@ async function openRollLog(page: Page) {
 }
 
 test("the dice roll log is cleared when the app wipes", async ({ page }) => {
-  // Wipe now is offered only while the main form holds a secret, so the
-  // password goes in first. Encrypt to Tools is the one tab change that does
+  // Exercise a combined draft. Encrypt to Tools is the one tab change that does
   // not reset the form, so the password survives it and the wipe below is
   // the only thing that can clear the log.
   await page.goto("/");
