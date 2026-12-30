@@ -24,14 +24,13 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogClose,
-  DialogContent,
   withFocusReturn,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { loadKeym2 } from "@/lib/keymaker-crypto";
-import { LockWarning } from "./shared-ui";
+import { SessionDialogContent } from "./shared-ui";
 import { PaperPreview } from "./paper-preview";
 import { preparePaperParts } from "./shared";
 import { useEncryptorContext } from "./context";
@@ -39,8 +38,7 @@ import { useEncryptorContext } from "./context";
 export function SharesDialog() {
   const {
     receipt, savedAccess, savedRule, issuedShares, setIssuedShares, setRehearsalOpen, setRehearsalInput,
-    setRehearsalPassword, setRehearsalInputRejected, lockSecondsLeft,
-    keepOpen, backupFitsOnStrip, stripsCarryBackup, setStripsCarryBackup,
+    setRehearsalPassword, setRehearsalInputRejected, backupFitsOnStrip, stripsCarryBackup, setStripsCarryBackup,
     handleCopy, createdArmor, toast, setPaperVault, rehearsalStamp,
     rehearsalOpen, rehearsalInput, handleRehearsalInputChange,
     rehearsalInputRejected, rehearsalPassword, rehearsal, rehearsalLines,
@@ -73,12 +71,13 @@ export function SharesDialog() {
           deciding anything (dismissing a toast, reaching for another window),
           and each of them used to turn a share set into scrap.
         */}
-        <DialogContent
+        <SessionDialogContent
           // Scrolls rather than overflowing: eight share strings plus the
           // rehearsal panel are taller than a phone, and the dialog is fixed
           // and centred, so without this its lower half was off-screen with no
           // way to reach it.
-          className="max-h-[90dvh] max-w-lg overflow-y-auto"
+          className="max-h-[90dvh] max-w-lg"
+          showClipboard
           // Encrypt is disabled once the backup is sealed, so focus cannot go
           // back to it; the receipt that just appeared is where the work is.
           onCloseAutoFocus={withFocusReturn(undefined, () => document.querySelector<HTMLElement>('[data-testid="seal-receipt"]'))}
@@ -105,21 +104,6 @@ export function SharesDialog() {
               They are shown once and cannot be reissued. Closing this window loses them.
             </DialogDescription>
           </DialogHeader>
-
-          {/*
-            The lock warning, again, inside the dialog.
-
-            Not belt and braces: the page's copy is unreachable from here. Radix
-            hides the rest of the document from assistive technology and covers
-            it with an overlay, so on the one screen whose contents cannot be
-            regenerated, the countdown was invisible and the Keep open button
-            could not be clicked. Transcribing shares onto paper is minutes of
-            no pointer or key events, which is exactly what the idle timer
-            measures.
-          */}
-          {lockSecondsLeft !== null && (
-            <LockWarning secondsLeft={lockSecondsLeft} onKeepOpen={keepOpen} />
-          )}
 
           <div className="space-y-2">
             {issuedShares?.shares.map((share, i) => (
@@ -431,7 +415,7 @@ export function SharesDialog() {
               </Button>
             </DialogClose>
           </div>
-        </DialogContent>
+        </SessionDialogContent>
       </Dialog>
   );
 }

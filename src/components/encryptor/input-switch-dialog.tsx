@@ -13,12 +13,12 @@
  * a trigger, and a press that is not a click (the keyboard, Safari) does not
  * always leave the button focused for the shared focus return to find.
  */
+import { SessionDialogContent } from "./shared-ui";
 import { useEffect, useRef } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -48,7 +48,7 @@ export function InputSwitchDialog() {
         if (!open) cancelInputSwitch();
       }}
     >
-      <DialogContent
+      <SessionDialogContent
         // A question that interrupts a destructive act, so it is announced as
         // one. The description is what a screen reader reads first.
         role="alertdialog"
@@ -105,7 +105,7 @@ export function InputSwitchDialog() {
             Keep the backup
           </Button>
         </div>
-      </DialogContent>
+      </SessionDialogContent>
     </Dialog>
   );
 }

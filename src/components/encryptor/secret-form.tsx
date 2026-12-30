@@ -45,7 +45,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SeedDeviceWarning } from "./seed-device-warning";
 import { SeedQrImport } from "./seed-qr-import";
@@ -63,7 +63,7 @@ import { usesKeyFile } from "@/lib/access-policy";
 import { MAX_PASSWORD_LENGTH, CipherId } from "@/lib/keymaker-crypto";
 import { predictArgon2Ms } from "@/lib/kdf-calibration";
 import { EFF_LARGE_WORDLIST_SIZE } from "@/lib/eff-wordlist";
-import { type FilePickerHandle, FileSelector, RevealableQr, InfoTip, LockWarning, SessionDialogContent } from "./shared-ui";
+import { type FilePickerHandle, FileSelector, RevealableQr, InfoTip, ClipboardNotice, SessionDialogContent } from "./shared-ui";
 import {
   type Mode,
   bip39Module,
@@ -118,14 +118,13 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
     useShares, setUseShares, usePasskey, setUsePasskey, shareInput, setShareInput,
     shareInputRejected, shareLines, handleShareInputChange, revealingPassword,
     handleTextSecretChange, handlePasswordChange, cancelOperation,
-    hasSecretsOnScreen, keepOpen, requestInputTypeChange, handleQrImageFiles,
+    hasSecretsOnScreen, requestInputTypeChange, handleQrImageFiles,
     isImageFile, handleSeedWordsChange, handleFileChange, generatePassword,
     generatePassphrase, handleCopy, generateKeyFile, keyFileGenerated, downloadKeyFileAgain, hiResQrRef,
     handleDownloadQrCode, decryptedQrHiResRef, handleDownloadDecryptedQr,
     processData, handleUseKeyFileChange, getPasswordStrengthColor,
     blockedByPasswordPolicy, blockedByMissingKeyFile, isProcessButtonDisabled, printPaperVault,
-    rehearseFromPaper, downloadContainer, clipboardSecondsLeft,
-    clipboardClearPending, clearClipboardNow, lockSecondsLeft, wipeAck,
+    rehearseFromPaper, downloadContainer, wipeAck,
     wipeNow, backupDiffers, accessRule, formatDetail, verifyDiffers,
     saveToDisk, workerAvailable, saveProgress, saveCommitting, exportsStarted, createdDigest,
     pendingSave, savedDecrypt, savePendingFile, discardPendingSave,
@@ -1825,7 +1824,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                       <QrCode />
                     </Button>
                   </DialogTrigger>
-                  <DialogContent>
+                  <SessionDialogContent>
                     <DialogHeader>
                       <DialogTitle>Encrypted QR Code</DialogTitle>
                       <DialogDescription>
@@ -1853,7 +1852,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                         </div>
                       )}
                     </div>
-                  </DialogContent>
+                  </SessionDialogContent>
                 </Dialog>
               )}
               {mode === 'decrypt' && inputType === 'text' && decryptedQrStatus.kind !== 'idle' && (
@@ -1877,7 +1876,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
                       <QrCode />
                     </Button>
                   </DialogTrigger>
-                  <SessionDialogContent>
+                  <SessionDialogContent showClipboard>
                     <DialogHeader>
                       <DialogTitle>
                         {decryptedQrStatus.kind === 'seed' ? 'Standard SeedQR' : 'QR Code'}
@@ -1964,58 +1963,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
         </div>
       )}
 
-      {/*
-        Clipboard countdown and the imminent-lock warning.
-
-        Both are here rather than as toasts because both are *states*, not
-        events: a toast that has already faded cannot tell you the clipboard
-        still holds your seed phrase, and a lock warning you missed is not a
-        warning. Each carries the control that answers it.
-      */}
-      {(clipboardSecondsLeft !== null || clipboardClearPending) && (
-        <div
-          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-inset px-3 py-2 text-[0.75rem]"
-        >
-          {/* Announced once, not once a second for a minute: the ticking
-              count below is for sighted users and is not a live region. */}
-          <span role="status" className="sr-only" data-testid="clipboard-announcement">
-            {clipboardClearPending
-              ? "Clipboard not cleared. Choose Clear now to retry."
-              : "Keymaker will try to clear the clipboard in about a minute. Choose Clear now to try sooner."}
-          </span>
-          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-            {clipboardClearPending ? (
-              // The countdown ran out while the tab was in the background and
-              // the browser refused the overwrite. Saying so beats the banner
-              // vanishing as though the secret had gone.
-              <>
-                <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  The clipboard could not be cleared. Choose Clear now to retry.
-                </span>
-              </>
-            ) : (
-              <>
-                <Timer className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">
-                  Clear attempt in <span className="tabular-nums font-medium text-foreground">{clipboardSecondsLeft}s</span>
-                </span>
-              </>
-            )}
-          </span>
-          <button
-            type="button"
-            onClick={clearClipboardNow}
-            className="shrink-0 cursor-pointer rounded-lg border border-border px-2.5 py-1 font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
-          >
-            Clear now
-          </button>
-        </div>
-      )}
-
-      {lockSecondsLeft !== null && (
-        <LockWarning secondsLeft={lockSecondsLeft} onKeepOpen={keepOpen} />
-      )}
+      <ClipboardNotice />
 
       {/* Shown while the derivation runs, with the way out beside it. A notice
           that explains a long wait but offers no way to end it is only half an
@@ -2199,7 +2147,7 @@ export function SecretForm({ mode, pickerRef }: { mode: Mode; pickerRef: RefObje
 
       {/*
         Always available while there is something to wipe — the panic button
-        for "someone just walked over", which is the case the five-minute timer
+        for "someone just walked over", which is the case the idle timer
         is too slow for.
       */}
       {wipeAck && !hasSecretsOnScreen && (

@@ -3,6 +3,7 @@
 import { useKeySelection } from "./use-key-selection";
 import { useMaskOnHide } from "@/hooks/use-mask-on-hide";
 import { useUpdateHold, useLeaveWarning } from "@/hooks/use-update-hold";
+import { PRIVACY_PROFILES, LOCK_WARN_SECONDS, type PrivacyProfile } from "@/lib/privacy-profile";
 import { flushSync } from "react-dom";
 import { deadlineAfter, remainingMs, type Deadline } from "@/lib/session-deadline";
 import { portable, showBuildDetails } from "@/lib/portable";
@@ -175,9 +176,6 @@ import {
   NOTHING_PASTED,
   KEYM_V1_TEXT_PREFIX,
   KEYM_V2_TEXT_PREFIX,
-  CLIPBOARD_CLEAR_SECONDS,
-  AUTO_LOCK_MS,
-  LOCK_WARN_SECONDS,
   PASSWORD_CHARSET,
   PASSWORD_LENGTH,
   PASSWORD_ENTROPY_BITS,
@@ -264,6 +262,7 @@ export function useEncryptorState() {
   // and show progress. Decoding is a few milliseconds for the app's own
   // exports but can be longer for a large phone photo.
   const [qrScanBusy, setQrScanBusy] = useState(false);
+  const scanGeneration = useRef(0);
   const qrInputRef = useRef<HTMLInputElement>(null);
   const shareQrInputRef = useRef<HTMLInputElement>(null);
   const [textSecret, setTextSecret] = useState('');
@@ -598,14 +597,20 @@ export function useEncryptorState() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const clipboardTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [privacyProfile, setPrivacyProfile] = useState<PrivacyProfile>("Standard");
+  const { idleMinutes, clipboardSeconds } = PRIVACY_PROFILES[privacyProfile];
+  const idleMs = idleMinutes * 60_000;
+  // Panels keep their own sensitive data. Only their occupancy and the
+  // lifetime of a foreground Audio worker belong to the shared idle lock.
+  const [diceDraft, setDiceDraft] = useState(false);
+  const [audioSession, setAudioSession] = useState<"empty" | "draft" | "working">("empty");
   /**
    * Expiry of the current clipboard copy, or null.
    *
    * A deadline rather than a countdown integer, so the ticking effect owns the
    * display and nothing has to fire a side effect from inside a state updater.
    */
-  const [clipboardDeadline, setClipboardDeadline] = useState<Deadline | null>(null);
+  const [clipboardDeadline, setClipboardDeadline] = useState<(Deadline & { seconds: number }) | null>(null);
   /**
    * True from a copy until the overwrite it armed has run. A ref rather than
    * the deadline state because the wipe reads it from a callback with no
@@ -620,7 +625,7 @@ export function useEncryptorState() {
    * Chromium rejects `navigator.clipboard.writeText` with
    * `NotAllowedError: Document is not focused` whenever the tab is not the
    * active one, and "copied the secret, switched to another app to paste it"
-   * is the normal state of affairs at the sixty-second mark. Dropping the
+   * is the normal state of affairs at the deadline. Dropping the
    * countdown on that rejection left the secret in the clipboard with the UI
    * implying it had gone: the same promise-we-cannot-keep as the old
    * read-and-compare, one layer down. While this is set the clear stays armed
@@ -630,14 +635,46 @@ export function useEncryptorState() {
   // A background clear can take time to resolve or reject. Keep the update
   // guard through the gap between dropping the deadline and arming a retry.
   const [clipboardWrites, setClipboardWrites] = useState(0);
+  // A browser write cannot be cancelled. Keep a later copy from racing
+  // either the outstanding write or its compensating clear.
+  const clipboardBusyRef = useRef(0);
+  const clipboardGeneration = useRef(0);
+  // Applying a profile counts as activity. Shorten a pending clear from
+  // its original copy time on both clocks, never from the profile change.
+  const applyPrivacyProfile = (next: PrivacyProfile) => {
+    if (clipboardBusyRef.current > 0) return;
+    activityRef.current?.();
+    setPrivacyProfile(next);
+    const seconds = PRIVACY_PROFILES[next].clipboardSeconds;
+    setClipboardDeadline(current => {
+      if (!current || current.seconds <= seconds) return current;
+      const delta = (current.seconds - seconds) * 1000;
+      return { wall: current.wall - delta, monotonic: current.monotonic - delta, seconds };
+    });
+  };
   const writeClipboard = useCallback(async (value: string) => {
+    clipboardBusyRef.current++;
     setClipboardWrites(n => n + 1);
     try {
       await navigator.clipboard.writeText(value);
     } finally {
+      clipboardBusyRef.current--;
       setClipboardWrites(n => n - 1);
     }
   }, []);
+
+  // Ignore late responses from earlier clear attempts. A refused clear
+  // stays visible until a retry succeeds or a new copy takes its place.
+  const clearAttempt = useRef(0);
+  const overwriteClipboard = useCallback(async () => {
+    const id = ++clearAttempt.current;
+    try {
+      await writeClipboard("");
+      if (id === clearAttempt.current) setClipboardClearPending(false);
+    } catch {
+      if (id === clearAttempt.current) setClipboardClearPending(true);
+    }
+  }, [writeClipboard]);
 
   // Auto-lock. idleDeadlineRef is a ref because it is written on every pointer
   // and key event: as state it would re-render the whole tool on mouse-down.
@@ -1076,15 +1113,6 @@ export function useEncryptorState() {
     };
   }, []);
 
-  // Clean up clipboard auto-clear timer on unmount
-  useEffect(() => {
-    return () => {
-      if (clipboardTimeoutRef.current) {
-        clearTimeout(clipboardTimeoutRef.current);
-      }
-    };
-  }, []);
-
   /**
    * Drive the clipboard countdown, and overwrite when it reaches zero.
    *
@@ -1107,13 +1135,13 @@ export function useEncryptorState() {
         clipboardArmedRef.current = false;
         setClipboardDeadline(null);
         setClipboardSecondsLeft(null);
-        // Unconditional. See CLIPBOARD_CLEAR_SECONDS for why the old
-        // read-and-compare could not do this job.
+        // Unconditional. Reading first can need permission or focus,
+        // and would silently leave the secret behind when refused.
         //
         // A refusal is not the end of it. The write needs document focus,
         // and a background tab does not have it, so the clear is kept armed
         // and retried on return rather than silently abandoned.
-        writeClipboard('').catch(() => setClipboardClearPending(true));
+        void overwriteClipboard();
         return;
       }
       setClipboardSecondsLeft(left);
@@ -1125,13 +1153,15 @@ export function useEncryptorState() {
     const id = setInterval(tick, 1000);
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
     return () => {
       cancelled = true;
       clearInterval(id);
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onReturn);
     };
-  }, [clipboardDeadline, writeClipboard]);
+  }, [clipboardDeadline, overwriteClipboard]);
 
   /**
    * Retry a refused clipboard clear as soon as the page can plausibly succeed.
@@ -1144,26 +1174,20 @@ export function useEncryptorState() {
    */
   useEffect(() => {
     if (!clipboardClearPending) return;
-    let cancelled = false;
     const retry = () => {
-      writeClipboard('')
-        .then(() => {
-          if (!cancelled) setClipboardClearPending(false);
-        })
-        .catch(() => {});
+      if (!clipboardBusyRef.current) void overwriteClipboard();
     };
     window.addEventListener("focus", retry);
     document.addEventListener("visibilitychange", retry);
     window.addEventListener("pointerdown", retry);
     window.addEventListener("keydown", retry);
     return () => {
-      cancelled = true;
       window.removeEventListener("focus", retry);
       document.removeEventListener("visibilitychange", retry);
       window.removeEventListener("pointerdown", retry);
       window.removeEventListener("keydown", retry);
     };
-  }, [clipboardClearPending, writeClipboard]);
+  }, [clipboardClearPending, overwriteClipboard]);
 
   useEffect(() => {
     if (!window.crypto || !window.crypto.subtle || !window.crypto.getRandomValues) {
@@ -1262,7 +1286,8 @@ export function useEncryptorState() {
    * with it for any non-ASCII secret.
    */
   const handleTextSecretChange = useCallback(async (
-    next: string | { kind: "seedqr"; words: string[]; token: number; compact: boolean }
+    next: string | { kind: "seedqr"; words: string[]; token: number; compact: boolean },
+    fromScan?: number,
   ): Promise<boolean> => {
     // Only explicit, validated imports enter this branch. Never guess from
     // digits typed into a text box or a scan made on the Decrypt tab.
@@ -1276,6 +1301,10 @@ export function useEncryptorState() {
       setCompactSeed(next.compact);
       return true;
     }
+    // Manual edits supersede pending image reads and paper checksums.
+    // A scan that supplied this text retains ownership through reassembly.
+    const read = fromScan ?? ++scanGeneration.current;
+    if (fromScan === undefined) setQrScanBusy(false);
     const decrypting = mode === 'decrypt';
     if (decrypting) {
       if (next.length > MAX_TEXT_ARMOR_CHARS) {
@@ -1365,12 +1394,16 @@ export function useEncryptorState() {
     // reassemble here. It is async because §7.3's checksums are SHA-256.
     if (decrypting && looksLikePaperPart(next)) {
       const lines = splitPaperParts(next);
+      const operation = opSeqRef.current;
+      const current = () => read === scanGeneration.current && operation === opSeqRef.current;
+      setQrScanBusy(true);
       try {
         // Structural, never routed through the AEAD, for the reason the
         // self-extract branch gives above: a missing page reported as a
         // decryption failure sends someone to retype a password that was
         // never wrong.
         const container = await decodePaperPartsAny(lines);
+        if (!current()) return false;
         setTextInputRejected(null);
         setTextSecret(armorKeym2(container));
         toast({
@@ -1379,6 +1412,7 @@ export function useEncryptorState() {
         });
         return true;
       } catch (e) {
+        if (!current()) return false;
         // Every one of these names what is actually wrong — which part is
         // missing, which was scanned twice, which does not belong to this set.
         // The one-part case is the common one and gets the fuller sentence.
@@ -1391,6 +1425,8 @@ export function useEncryptorState() {
             : (e as Error).message
         );
         setTextSecret(next);
+      } finally {
+        if (fromScan === undefined && read === scanGeneration.current) setQrScanBusy(false);
       }
       return false;
     }
@@ -1517,17 +1553,18 @@ export function useEncryptorState() {
     cancelAllCryptoWork();
 
     // The clipboard is the one holder of a secret outside the page. A copy
-    // arms a 60-second overwrite; a wipe inside that minute used to clear
+    // arms a timed overwrite. A wipe before the deadline used to clear
     // every holder on the page and leave the clipboard as it was, while the
     // toast said the secrets were cleared. Overwritten now, with the same
     // retry-on-return the countdown uses when the browser refuses the write.
+    clipboardGeneration.current++;
     if (clipboardArmedRef.current) {
       clipboardArmedRef.current = false;
       setClipboardDeadline(null);
-      writeClipboard('')
-        .then(() => setClipboardClearPending(false))
-        .catch(() => setClipboardClearPending(true));
+      void overwriteClipboard();
     }
+    scanGeneration.current++;
+    setQrScanBusy(false);
     // An open scanner holds every strip it has read so far.
     setCameraOpen(false);
     setSeedDialog(null);
@@ -1631,10 +1668,10 @@ export function useEncryptorState() {
     // So an *explicit* act may destroy them — Wipe now, a reset, a mode change —
     // and a *timer* may not. The dialog exists to be read slowly onto paper, and
     // `idleDeadlineRef` moves on pointerdown, keydown, wheel and touchstart:
-    // transcription produces none of those. Wiping on a five-minute idle is
+    // transcription produces none of those. Wiping on idle is
     // therefore aimed precisely at the user who is doing the right thing.
     if (!opts?.sparingIssuedShares) setIssuedShares(null);
-  }, [setPending, cancelCalibration, writeClipboard]);
+  }, [setPending, cancelCalibration, overwriteClipboard]);
 
   /**
    * Clear the secrets *and* return the form to its defaults.
@@ -1670,13 +1707,13 @@ export function useEncryptorState() {
    * Is there anything on screen worth locking?
    *
    * Arming the timer unconditionally would mean a blank page quietly running a
-   * five-minute countdown and firing a "wiped" toast at someone who has typed
+   * countdown and firing a "wiped" toast at someone who has typed
    * nothing. The timer exists for the state that matters — a password, a
    * plaintext secret, a decrypted result — so it only runs when that exists.
    */
   const hasSecretsToLock =
     // The operation can still own its inputs after the visible fields change.
-    isLoading ||
+    isLoading || diceDraft || audioSession !== "empty" || qrScanBusy ||
     // The scanner can hold partial recovery strips before the form has any input.
     cameraOpen ||
     seedDialog !== null ||
@@ -1737,8 +1774,11 @@ export function useEncryptorState() {
     setSeedDialog(dialog => dialog?.kind === "picker" ? null : dialog);
   });
 
+  // Assistive technology can activate the button without pointerdown
+  // or keydown. Check expiry on that path too.
+  const activityRef = useRef<(() => void) | null>(null);
   const keepOpen = useCallback(() => {
-    idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
+    activityRef.current?.();
     setLockSecondsLeft(null);
   }, []);
 
@@ -1748,19 +1788,22 @@ export function useEncryptorState() {
    * Activity is tracked in a ref and sampled once a second, rather than each
    * event resetting a timer in state: pointer and key events fire constantly,
    * and re-rendering the whole tool on every one of them to service a
-   * five-minute clock would be a poor trade.
+   * clock would be a poor trade.
    *
    * Only the final LOCK_WARN_SECONDS are rendered. Before that the countdown
    * exists but says nothing, so the common case — someone actively using the
    * tool — sees no chrome at all.
    */
+  const audioWorking = audioSession === "working";
   useLayoutEffect(() => {
     if (!hasSecretsToLock) {
       setLockSecondsLeft(null);
       return;
     }
 
-    idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
+    setLockSecondsLeft(null);
+    idleDeadlineRef.current = deadlineAfter(idleMs);
+    const working = () => isLoadingRef.current || audioWorking;
     const lockNow = (navigation = false) => {
         // Re-arm before wiping. When issued shares are spared the secrets stay
         // on screen, this effect does not re-run, and the interval keeps
@@ -1771,7 +1814,7 @@ export function useEncryptorState() {
         // idle period and re-arm naturally if a password is typed later while
         // the shares remain. Clearing the interval instead would leave that
         // later password unprotected, because nothing would restart the clock.
-        idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
+        idleDeadlineRef.current = deadlineAfter(idleMs);
         setLockSecondsLeft(null);
         const sparedShares = issuedSharesRef.current !== null;
         // Section 06f. When the shares stay, so does what the page knows about
@@ -1796,9 +1839,9 @@ export function useEncryptorState() {
         dispatchWorkflow({type:"plan-locked"});
         const cleared = navigation
           ? "Leaving the page cleared the password, inputs and decrypted output."
-          : `Nothing was touched for ${AUTO_LOCK_MS / 60_000} minutes, so the password and any decrypted output were cleared from the page.`;
+          : `Nothing was touched for ${idleMinutes} minute${idleMinutes === 1 ? "" : "s"}, so drafts, passwords and decrypted output were cleared from the page.`;
         toast({
-          title: "Locked — secrets cleared",
+          title: sparedShares ? "Locked — recovery shares still visible" : "Locked — secrets cleared",
           description: sparedShares
             ? `${cleared} Your recovery shares are still on screen — they cannot be shown again, so only you can dismiss them. Your settings are unchanged.`
             : keptText
@@ -1810,9 +1853,10 @@ export function useEncryptorState() {
     // A sleeping device may deliver a key or tap before the next timer
     // tick. Check the old deadline before allowing that event to renew it.
     const bump = () => {
-      if (!isLoadingRef.current && remainingMs(idleDeadlineRef.current) <= 0) lockNow();
-      else idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
+      if (!working() && remainingMs(idleDeadlineRef.current) <= 0) lockNow();
+      else idleDeadlineRef.current = deadlineAfter(idleMs);
     };
+    activityRef.current = bump;
     const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
     for (const event of events) {
       window.addEventListener(event, bump, { passive: true });
@@ -1824,8 +1868,8 @@ export function useEncryptorState() {
       // ceiling measured at 315 s), and the lock used to fire in the middle:
       // it cancelled the unlock the user was sitting through and wiped the
       // password they had just typed. The idle clock starts when it finishes.
-      if (isLoadingRef.current) {
-        idleDeadlineRef.current = deadlineAfter(AUTO_LOCK_MS);
+      if (working()) {
+        idleDeadlineRef.current = deadlineAfter(idleMs);
         setLockSecondsLeft(null);
         return;
       }
@@ -1840,12 +1884,14 @@ export function useEncryptorState() {
     // The interval above is the lock's clock, and a hidden tab does not keep
     // one: browsers throttle background timers to once a minute and freeze a
     // tab in the back-forward cache outright, so a secret left in a hidden
-    // tab outlived the five minutes by as long as the tab stayed hidden.
+    // tab outlived its deadline by as long as the tab stayed hidden.
     // A short tab switch only masks the draft. On return from suspension
     // check the old deadline before a busy timer can extend it.
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
-      if (remainingMs(idleDeadlineRef.current) <= 0) lockNow();
+      // A deferred render can leave the expired draft in the first frame
+      // after a return. Finish the wipe before visibility or focus returns.
+      if (remainingMs(idleDeadlineRef.current) <= 0) flushSync(() => lockNow());
     };
     // Navigation ends the session even during a derivation. Commit the wipe
     // before suspension and cover a restored page that missed pagehide.
@@ -1859,6 +1905,7 @@ export function useEncryptorState() {
     window.addEventListener("pageshow", onPageShow);
 
     return () => {
+      activityRef.current = null;
       for (const event of events) window.removeEventListener(event, bump);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onVisibility);
@@ -1866,7 +1913,7 @@ export function useEncryptorState() {
       window.removeEventListener("pageshow", onPageShow);
       clearInterval(id);
     };
-  }, [hasSecretsToLock, clearSensitiveState, toast]);
+  }, [hasSecretsToLock, clearSensitiveState, toast, idleMs, idleMinutes, audioWorking]);
 
   const handleModeChange = useCallback((newMode: string) => {
     // Held off while a streamed encrypt closes its file: see `committingRef`.
@@ -2061,7 +2108,7 @@ export function useEncryptorState() {
    * file has been started from this backup (`exports`). That is what the page
    * can know, and no more: the browser does not say whether a file was kept or
    * a sheet printed. Nothing else counts. Copying is out because the page
-   * overwrites the clipboard a minute later and a paste is not a saved file;
+   * tries to overwrite the clipboard later and a paste is not a saved file;
    * the QR picture, the self-extracting page and a verify on the Decrypt tab
    * are not recorded as exports, so they do not count either. When in doubt the
    * answer is to ask.
@@ -2170,6 +2217,7 @@ export function useEncryptorState() {
    */
   const handleQrImageFiles = useCallback(async (files: readonly File[], fromCamera?: readonly string[]) => {
     if (files.length === 0 && !(fromCamera && fromCamera.length > 0)) return;
+    const scan = ++scanGeneration.current;
     setQrScanBusy(true);
     // The same staleness rule every other async path here follows. Decoding a
     // large photo takes a moment, and a tab switch or Wipe now in that moment
@@ -2179,7 +2227,7 @@ export function useEncryptorState() {
     const seq = opSeqRef.current;
     try {
       const texts = fromCamera ? [...fromCamera] : await decodeQrImages(files);
-      if (opSeqRef.current !== seq) return;
+      if (scan !== scanGeneration.current || opSeqRef.current !== seq) return;
       // A printed backup opened without the password is container parts *and*
       // share strips, and the person opening it photographs all of it. Each
       // string goes to the box that can use it: shares to the shares box,
@@ -2213,8 +2261,10 @@ export function useEncryptorState() {
       // Whether the container box took what was scanned. A lone paper part,
       // or a set with a page missing, is kept in the box with a note naming
       // the problem, and the toast must not then say to type the password.
-      const accepted = rest.length > 0 ? await handleTextSecretChange(rest.join("\n")) : true;
+      const beforeText = opSeqRef.current;
+      const accepted = rest.length > 0 ? await handleTextSecretChange(rest.join("\n"), scan) : true;
 
+      if (scan !== scanGeneration.current || opSeqRef.current !== beforeText) return;
       const title = fromCamera
         ? `${texts.length} code${texts.length === 1 ? "" : "s"} read by the camera`
         : files.length === 1
@@ -2250,14 +2300,14 @@ export function useEncryptorState() {
       // the same discipline the paper-part and self-extract branches keep, for
       // the same reason: a bad scan reported as a decryption failure sends
       // someone to retype a password that was never wrong.
-      if (opSeqRef.current !== seq) return;
+      if (scan !== scanGeneration.current || opSeqRef.current !== seq) return;
       const description =
         e instanceof QrDecodeError
           ? e.message
           : "That image could not be read as a QR code.";
       toast({ title: "Could not read QR", description, variant: "destructive" });
     } finally {
-      setQrScanBusy(false);
+      if (scan === scanGeneration.current) setQrScanBusy(false);
     }
   }, [inputType, handleInputTypeChange, handleTextSecretChange, toast, shareInput, textSecret, file]);
 
@@ -2517,23 +2567,27 @@ export function useEncryptorState() {
 
 
   /** Overwrite the clipboard now and stop the countdown. */
-  const clearClipboardNow = useCallback(async () => {
+  const clearClipboardNow = useCallback(() => {
+    clipboardGeneration.current++;
     clipboardArmedRef.current = false;
     setClipboardDeadline(null);
-    try {
-      await writeClipboard('');
-      setClipboardClearPending(false);
-    } catch {
-      // Writing needs document focus. A click normally brings that with it,
-      // but if the write is refused anyway the clear stays armed and the
-      // notice says so, rather than the button appearing to have worked.
-      setClipboardClearPending(true);
-    }
-  }, [writeClipboard]);
+    void overwriteClipboard();
+  }, [overwriteClipboard]);
 
   const handleCopy = useCallback((textToCopy: string) => {
     if (!textToCopy) return;
+    if (clipboardBusyRef.current) {
+      toast({ title: "Clipboard busy. Try copying again." });
+      return;
+    }
+    const generation = clipboardGeneration.current;
     writeClipboard(textToCopy).then(() => {
+      if (generation !== clipboardGeneration.current) {
+        // A wipe, lock or explicit clear happened during the write.
+        // The late entry needs an immediate clear, never a new timer.
+        void overwriteClipboard();
+        return;
+      }
       // Says what it can do, not what the user wants to hear.
       //
       // The timer overwrites the *current* clipboard entry, and that is the
@@ -2548,18 +2602,19 @@ export function useEncryptorState() {
       toast({
         title: "Copied to clipboard",
         description:
-          `Keymaker will try to clear the clipboard in ${CLIPBOARD_CLEAR_SECONDS} seconds, ` +
+          `Keymaker will try to clear the clipboard in ${clipboardSeconds} seconds, ` +
           `even if you copy something else. It cannot clear clipboard history or synced copies.`,
       });
+      clearAttempt.current++;
       // A fresh copy supersedes any clear still pending from the last one:
       // otherwise the next keystroke would wipe the secret just copied.
       setClipboardClearPending(false);
-      setClipboardDeadline(deadlineAfter(CLIPBOARD_CLEAR_SECONDS * 1000));
+      setClipboardDeadline({ ...deadlineAfter(clipboardSeconds * 1000), seconds: clipboardSeconds });
       clipboardArmedRef.current = true;
     }).catch(() => {
-       toast({ title: "Failed to copy", variant: "destructive" });
+      if (generation === clipboardGeneration.current) toast({ title: "Failed to copy", variant: "destructive" });
     });
-  }, [toast, writeClipboard]);
+  }, [toast, writeClipboard, overwriteClipboard, clipboardSeconds]);
 
   /**
    * Make a key file and hand it to the person.
@@ -4375,7 +4430,7 @@ export function useEncryptorState() {
   // Reuse the lock's inventory (including issued shares) and also protect
   // work that can outlast the draft, including the clipboard clear.
   useUpdateHold(
-    hasSecretsToLock || unexportedBackup || qrScanBusy || calibrating ||
+    hasSecretsToLock || unexportedBackup || calibrating ||
     clipboardDeadline !== null || clipboardClearPending || clipboardWrites > 0
   );
   // S-49. Arm during the operation. A file can enter close() before
@@ -4888,8 +4943,7 @@ export function useEncryptorState() {
     accessPolicy: policy,
     isCommandBarOpen, setIsCommandBarOpen,
     isApplePlatform,
-    clipboardTimeoutRef,
-    clipboardDeadline, setClipboardDeadline,
+    privacyProfile, applyPrivacyProfile, clipboardBusy: clipboardWrites > 0, setDiceDraft, setAudioSession,
     clipboardSecondsLeft,
     clipboardClearPending,
     lockSecondsLeft,

@@ -1904,7 +1904,11 @@ checksum should ask the same question is open.
 
 ## Phase 11 — Backup health and recovery
 
-**In progress.** Start with 11.1–11.4 after the offline signing preflight.
+**In progress.** 11.1–11.4 shipped in #420 with key file confirmation,
+backup health, loss scenarios and spare copy checks.
+11.5 adds a local practice run on the intended recovery device.
+11.6 adds a printable checklist for owners and heirs.
+11.7 adds optional shorter privacy timers for the current tab.
 Signing an actual release, physical media checks and phone testing remain
 separate. Keep the existing KEYM format, access rules and offline operation.
 No new accounts, network lookups or persistent records of secrets or locations.
@@ -1950,17 +1954,35 @@ Rehearse on the intended recovery device with a synthetic sample. Explain
 memory limits and passkey availability. Never silently lower settings or
 promise another device will work based on a desktop measurement.
 
+In Recovery, download the public itinerary, transfer it to the target device
+and choose it there. Only the exact example is accepted. Verify first, then
+restore and compare every byte. A match covers this small 64 MiB Argon2id
+example only. It cannot confirm a passkey, a separate backup, spare storage
+or higher memory settings. The offline file has no passkey support. Physical
+phone and removable media checks remain separate from browser automation.
+
 ### 11.6 Emergency and inheritance documents
 
 Extend the paper rehearsal and inheritance instructions with a printable
 checklist for finding and testing recovery materials. Keep passwords, key
 bytes and share values off this checklist. Test print and screen reader use.
 
+In Recovery under **Test a way back in**, or from the inheritance plan,
+open **Emergency checklist** and select **Print checklist**. Use the paper
+copy to track a rehearsal. The sheet uses fixed text, leaves the workspace
+out of print and records no backup evidence. Disable browser print headers
+and footers to omit the address or local path. The checklist complements
+the full instructions in [RECOVERY.md](RECOVERY.md).
+
 ### 11.7 Privacy profiles
 
-Evaluate shorter clipboard and idle deadlines with clear warnings about OS
-clipboard history. Preserve timed clearing, keyboard access and usable lock
-warnings. Exercise backgrounding, clock changes and page restoration.
+Implemented locally. [Privacy profiles](design/SESSION-PRIVACY.md) keep
+the five-minute idle lock and 60-second clipboard attempt on Standard.
+Enhanced and Maximum shorten both deadlines. The warning remains 30
+seconds. Changing profiles cannot extend a pending clipboard countdown.
+The dialog explains the limits of clipboard clearing. Keyboard, suspension,
+clock changes and restoration are covered in the browser checks. Physical
+device checks remain open.
 
 ### 11.8 Independent security and UX review
 
@@ -1968,6 +1990,12 @@ Review evidence integrity, stale state, credential handling, accidental loss
 and accessibility. Exercise hosted and offline builds with synthetic backups
 on all engines and physical phones. Record findings and verify fixes before
 calling the phase complete.
+
+Local review identified late clipboard and paper reads, unprotected Dice
+input, Audio timing gaps and warnings hidden by dialogs. A follow-up found
+that expired fields could persist into the first animation frame on return.
+Regression checks cover those cases. Physical phone, native assistive technology and print
+checks remain open.
 
 ---
 
@@ -2078,7 +2106,7 @@ Phase 9   Assurance work               ─ done ─  inheritance plan · claims 
 §06       Creation workflow            ─ done ─  steps · format detail · evidence kept · usability fixes · v2.4.0
 9.7       Large files                  ─ done ─  encrypt and open to a file you choose, up to 1 GB, where the browser has a save dialog · verify to 1 GB in the worker · 100 MB elsewhere · wording and figures
 Phase 10  Offline and seed entry       ──────    10.1 unsigned prototype · 10.2 startup checks · 10.3 SeedQR import · 10.4 offline guidance · 10.5 word picker · 10.6 optional release proofs
-Phase 11  Backup health and recovery   ──────    11.1–11.4 in progress · 11.5–11.8 planned
+Phase 11  Backup health and recovery   ──────    11.1–11.4 shipped · 11.5–11.7 implemented locally · 11.8 planned
 Phase 8   Outreach                     ──────    owner-only · drafts in docs/OUTREACH.md · release gate met by v2.4.0
 ```
 

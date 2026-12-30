@@ -391,9 +391,12 @@ Two things it states plainly, because a security tool should not oversell hiding
 - A running derivation can be stopped. Slow unlocks are announced before they
   start, priced from the container's own header, so a file that asks for
   minutes of work says so instead of looking frozen
-- After a copy, Keymaker tries to clear the current clipboard entry after
-  60 seconds. This can also clear something you copied later. Clipboard
-  history, keyboard history and synced copies are outside its reach
+- Use **Privacy** in the header to choose idle lock and clipboard timers
+  for this tab. Standard uses 5 minutes and 60 seconds, Enhanced uses
+  2 minutes and 30 seconds, and Maximum uses 1 minute and 10 seconds.
+  Reloading restores Standard. Keymaker tries to clear the current entry,
+  which could erase something copied later. Clipboard history, keyboard
+  history and synced copies are outside its reach
 - No accounts, no analytics, no fonts or assets from third-party origins
 
 ---

@@ -1,7 +1,8 @@
 "use client";
 
+import { SessionDialogContent } from "./encryptor/shared-ui";
 import { HardDrive } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { OFFLINE_RELEASE_URL } from "@/lib/offline-links";
 import { portable } from "@/lib/portable";
 import { APP_VERSION } from "./encryptor/shared";
@@ -14,7 +15,7 @@ export function PortableDetails() {
         <HardDrive className="h-4 w-4 text-action" aria-hidden="true" /><span>Offline build</span>
       </button>
     </DialogTrigger>
-    <DialogContent>
+    <SessionDialogContent>
       <DialogHeader>
         <DialogTitle>Keymaker Offline</DialogTitle>
         <DialogDescription>Local prototype · based on v{APP_VERSION} · {portable.revision.slice(0, 12)}</DialogDescription>
@@ -25,7 +26,7 @@ export function PortableDetails() {
         <p>Passkeys are unavailable here. Use an existing password or recovery method. Use only sample data in this prototype.</p>
         <p>This copy never checks for updates. <a className="underline text-action" href={OFFLINE_RELEASE_URL} target="_blank" rel="noopener noreferrer">View releases online</a></p>
       </div>
-    </DialogContent>
+    </SessionDialogContent>
   </Dialog>;
 }
 

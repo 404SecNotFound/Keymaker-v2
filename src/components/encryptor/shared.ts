@@ -753,38 +753,6 @@ export async function containerFromTextFile(bytes: Uint8Array): Promise<Uint8Arr
 }
 
 /**
- * How long a copied secret is allowed to sit in the clipboard.
- *
- * The previous implementation read the clipboard back after 60 s and only
- * overwrote it if the contents still matched. That read is the problem:
- * `navigator.clipboard.readText()` needs both permission and document focus,
- * Firefox does not offer it to page script at all, and the whole thing sat
- * inside a `catch {}`. In practice the comparison threw and the seed phrase
- * stayed in the clipboard indefinitely — while the toast said it would be
- * cleared. A promise a security tool cannot keep is worse than no promise.
- *
- * So the overwrite is now unconditional. The cost is real and worth naming: if
- * the user copies something else in the meantime, that is what gets cleared.
- * The countdown is on screen for exactly that reason, with a control to clear
- * it early or dismiss it — a surprise is only a surprise if it was invisible.
- */
-export const CLIPBOARD_CLEAR_SECONDS = 60;
-
-/**
- * Idle time before the tool wipes secrets from memory and the screen.
- *
- * The threat is mundane and the reason the feature exists: an unlocked laptop
- * with a decrypted seed phrase on it, in an office, a café, or a hotel room.
- *
- * Five minutes is a compromise. Someone transcribing a 24-word phrase onto
- * paper is doing the exact thing this could interrupt, so the last
- * LOCK_WARN_SECONDS are spent visibly counting down with a control to stay
- * open, rather than the screen simply going blank on them.
- */
-export const AUTO_LOCK_MS = 5 * 60_000;
-export const LOCK_WARN_SECONDS = 30;
-
-/**
  * Subdirectory this build is served from, or "" at a domain root.
  *
  * Next rewrites its own asset URLs but not ones written by hand, so any link

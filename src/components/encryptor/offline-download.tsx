@@ -16,10 +16,10 @@
  * No version number appears here: `/releases/latest` is the redirect that
  * follows it.
  */
+import { SessionDialogContent } from "./shared-ui";
 import { Download } from "lucide-react";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -42,7 +42,7 @@ export function OfflineDownload() {
           <span>Download for offline use</span>
         </button>
       </DialogTrigger>
-      <DialogContent data-testid="offline-dialog">
+      <SessionDialogContent data-testid="offline-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Download className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -59,7 +59,7 @@ export function OfflineDownload() {
         </p>
 
         <OfflineLinks />
-      </DialogContent>
+      </SessionDialogContent>
     </Dialog>
   );
 }

@@ -8,8 +8,8 @@
  * name on their own (leaving a backup someone can open after you), and orders
  * the steps that carry it out. Every step it lists drives a control that already
  * exists on the encrypt form: recovery shares (§4.6), the paper vault (§7.1),
- * the self-extracting page (§7.2) and the recovery kit. It renders nothing the
- * user acts on; it tells them, in order, which of those to use.
+ * the self-extracting page (§7.2) and the recovery kit. The printable checklist
+ * is independent of the plan and the current backup.
  *
  * The honest framing is stated here and not only where the shares are set,
  * because this panel is where someone decides to set up an inheritance at all.
@@ -22,6 +22,7 @@
  * preserve", and 9.1.
  */
 
+import { EmergencyChecklist } from "./emergency-checklist";
 import { ScrollText, X } from "lucide-react";
 import { sharesOf, type AccessPolicy } from "@/lib/access-policy";
 
@@ -109,14 +110,16 @@ export function InheritancePlan({
           Print the paper vault: the container as QR symbols, and each share on
           its own strip to cut apart. The vault prints what was sealed as text;
           if you sealed a file instead, keep the downloaded <code>.keym</code>{" "}
-          with the shares.
+          separate from the shares.
         </li>
         <li data-testid="inheritance-step">
-          Keep the recovery kit, <code>keym2.py</code> and{" "}
-          <code>RECOVERY.md</code>, with the shares, so an heir can open the
-          backup with no website and no account.
+          Keep the recovery kit and <code>RECOVERY.md</code> with the encrypted
+          backup. Rehearse with your heir using a public sample before handing
+          over access instructions separately.
         </li>
       </ol>
+
+      <EmergencyChecklist heading="h4"/>
 
       <p className="text-[0.75rem] leading-snug text-muted-foreground">
         None of this reaches a server. You are assembling paper and files to hand

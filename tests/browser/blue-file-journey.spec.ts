@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Browser, type TestInfo } from "@playwright/test";
 import { copyFile, mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { basename } from "node:path";
 import { appReady, STRONG_PASSWORD } from "./helpers";
 import { chosenFile, exportChosenFile, hasDialog, instrument, picker, type PickerRecord, workerOps, writePlaintext } from "./stream-helpers";
 
@@ -45,10 +46,21 @@ async function createBackup(page: Page, destination: string) {
 
 async function loadAndVerify(page: Page, path: string, password: string) {
   await page.locator("#decrypt-file").setInputFiles(path);
-  await expect(page.getByRole("button", { name: "Verify backup", exact: true })).toBeDisabled();
+  await expect(scene(page)).not.toHaveAttribute("data-scene", "matched");
+  await expect(page.getByTestId("selected-file")).toContainText(basename(path));
+  const verify = page.getByRole("button", { name: "Verify backup", exact: true });
+  await expect(verify).toBeDisabled();
   await expect(next(page)).toHaveCount(0);
-  await page.getByPlaceholder("Enter decryption password").fill(password);
-  await page.getByRole("button", { name: "Verify backup", exact: true }).click();
+  // Check each handoff once. A dropped fill should fail here, without
+  // waiting on a disabled button or including the field value in the error.
+  const field = page.getByPlaceholder("Enter decryption password");
+  await field.click();
+  await expect(field).toBeFocused();
+  await field.fill(password);
+  expect(await field.evaluate((el, expected) => (el as HTMLInputElement).value === expected, password),
+    "The reader retained the supplied passphrase").toBe(true);
+  await expect(verify).toBeEnabled();
+  await verify.click();
 }
 
 test("real write signals light the board and verification waits for one complete answer", async ({ page }, info) => {
@@ -261,8 +273,6 @@ test("a previous match cannot verify a second valid file with the same name and 
   await expect(scene(page).locator(".kc-matched")).toBeVisible();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByTestId("verify-result")).toHaveCount(0);
-  await page.locator("#decrypt-file").setInputFiles(other);
-  await expect(scene(page)).not.toHaveAttribute("data-scene", "matched");
   await loadAndVerify(page, other, STRONG_PASSWORD);
   await expect(page.getByRole("heading", { name: "A different backup opened." })).toBeVisible();
   await expect(scene(page).locator(".kc-matched")).toHaveCount(0);
@@ -638,4 +648,22 @@ test("a wrapped container gets no exact match receipt or spare download", async 
   await expect(page.getByTestId("verify-result")).toContainText("binary .keym");
   await expect(page.locator(".kf-proof,.kc-matched")).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Make a spare copy"})).toHaveCount(0);
+});
+
+test("the spare dialog keeps the verified file available through an idle warning", async ({ page }, info) => {
+  await page.clock.install();
+  const saved = info.outputPath("synthetic.keym");
+  await createBackup(page, saved);
+  await loadAndVerify(page, saved, STRONG_PASSWORD);
+  await page.getByRole("button", { name: "Make a spare copy" }).click();
+  const dialog = page.getByRole("dialog", { name: "Make a spare copy" });
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.clock.fastForward(275_000);
+  await expect(dialog.getByRole("alert")).toContainText("Keep open");
+  const keep = dialog.getByRole("button", { name: "Keep open" });
+  await expect(keep).toBeInViewport({ ratio: 1 });
+  await keep.press("Enter");
+  await page.clock.fastForward(35_000);
+  await dialog.getByTestId("spare-input").setInputFiles(saved);
+  await expect(dialog.getByTestId("spare-status")).toContainText("File matches");
 });

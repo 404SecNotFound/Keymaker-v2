@@ -1,9 +1,10 @@
 "use client";
 
+import { SessionDialogContent } from "./shared-ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, Download, FileLock2, FolderOpen, HardDrive } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { loadHashWasm, MAX_CONTAINER_SIZE, secureErase } from "@/lib/keymaker-crypto";
 import { sha256Hex } from "@/lib/verify-evidence";
 import { useEncryptorContext } from "./context";
@@ -111,7 +112,7 @@ export function SpareCopy({ source, digest }: { source: File; digest: string }) 
         <Copy size={16} aria-hidden="true"/><span>Make a spare<span className="km-copy-suffix"> copy</span></span>
       </Button>
     </DialogTrigger>
-    <DialogContent className="km-spare" data-phase={phase} onCloseAutoFocus={event => {
+    <SessionDialogContent className="km-spare" data-phase={phase} onCloseAutoFocus={event => {
       // A pointer click in WebKit need not focus the trigger. Its previous
       // focus can still be the heading that announced the verified result.
       if (opener.current?.isConnected && opener.current.getClientRects().length) {
@@ -155,6 +156,6 @@ export function SpareCopy({ source, digest }: { source: File; digest: string }) 
       <p className="text-xs leading-relaxed text-muted-foreground">
         Choosing the original file also gives a match. Only you can confirm where the copy is stored.
       </p>
-    </DialogContent>
+    </SessionDialogContent>
   </Dialog>;
 }

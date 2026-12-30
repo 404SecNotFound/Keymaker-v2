@@ -647,7 +647,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
             { title: "Keep the container on one line, or as a file", body: <>It is a single <code>keym2:</code> line by design. Chat clients and word processors that wrap or prettify text can make it unreadable. A <code>.keym</code> file has no such problem.</> },
             { title: "Print the recovery kit while the site is up", body: <>The procedure, <code>keym2.py</code>, and the two library wheels, beside the backup. The day you need them is the day you may not have a network.</> },
             { title: "Rehearse the shares", body: <>The shares dialog has <strong>Rehearse now</strong> for a reason. A share set you have never reconstructed from is a hypothesis, and a passing password test says nothing about it.</> },
-            { title: "Treat the clipboard as public", body: <>Keymaker clears its own copy after 60 seconds, best effort. Clipboard history, clipboard managers and cloud clipboard sync keep theirs, and no web page can see or clear those.</> },
+            { title: "Treat the clipboard as public", body: <>Keymaker tries to clear the current entry after 60 seconds on Standard, 30 on Enhanced or 10 on Maximum. This can erase something copied later. Clipboard history, clipboard managers and cloud clipboard sync keep theirs, and no web page can see or clear those.</> },
           ]} />
         </ChapterPanel>
 
@@ -663,7 +663,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
             { title: "Choosing a cloud photo as a key file", body: <><strong>Cost:</strong> the data, the first time the library re-encodes the photo. <strong>Avoid it:</strong> generate the key file in the app, keep it where nothing syncs or optimises, and back it up like a password.</> },
             { title: "Converting the audio carrier to MP3", body: <><strong>Cost:</strong> the container inside it. <strong>Avoid it:</strong> keep the WAV. Lossy encoders rewrite the very bits that carry the secret.</> },
             { title: "Reading a generic failure as a corrupted file, or as a wrong password", body: <><strong>Cost:</strong> an afternoon, or a wrongly discarded backup. <strong>Avoid it:</strong> the app cannot tell the two apart on purpose. Check the password carefully, then get a fresh copy of the container by another route before concluding anything.</> },
-            { title: "Copying a seed phrase on a machine with clipboard history", body: <><strong>Cost:</strong> the seed is still in the history after the 60-second clear. <strong>Avoid it:</strong> use the SeedQR export or type it into the wallet. Treat anything copied as still there.</> },
+            { title: "Copying a seed phrase on a machine with clipboard history", body: <><strong>Cost:</strong> the seed is still in the history after the timer expires. <strong>Avoid it:</strong> use the SeedQR export or type it into the wallet. Treat anything copied as still there.</> },
             { title: "Backing up something you have not read the size of", body: <><strong>Cost:</strong> the wrong month's file, verified and trusted. <strong>Avoid it:</strong> the verify result names the size. Compare it with what you meant to protect.</> },
           ]} />
         </ChapterPanel>
@@ -674,7 +674,7 @@ export function DocsGuide({ onNavigate, assetBase = "" }: { onNavigate?: ((targe
           <Bullets items={[
             <><strong>A compromised device.</strong> Malware, a keylogger or a hostile operating system sees the plaintext and the password as you type them. No web app can fix this, and one that implied otherwise would be lying.</>,
             <><strong>A malicious browser extension.</strong> Extensions run inside the page's origin with permission to read the DOM. The content security policy does not apply to them. One with access to this tab can read a secret before it is ever encrypted.</>,
-            <><strong>The clipboard.</strong> Copying a container or a password puts it where every other app on the machine can read it, and on some platforms where it syncs to other devices. Keymaker clears its own copies on a timer; anything that read them in the meantime already has them.</>,
+            <><strong>The clipboard.</strong> Copying a container or a password puts it where every other app on the machine can read it, and on some platforms where it syncs to other devices. Keymaker tries to clear the current entry on a timer. Other apps may already have saved a copy.</>,
             <><strong>Someone looking at your screen.</strong> Secret fields blur by default and reveal toggles exist for that reason. A shoulder, a webcam and a screen recorder all defeat it.</>,
             <><strong>How long your plaintext is.</strong> By default the container is not padded, so its length reveals the plaintext's length exactly, byte for byte. Turn on <strong>Hide the size of what is inside</strong> and the app writes KEYM v4, whose length says only which size bucket the plaintext is in. Padding is not deniability, and the file is still plainly a backup.</>,
             <><strong>A weak password.</strong> Argon2id makes guessing expensive. It cannot make a guessable password unguessable.</>,

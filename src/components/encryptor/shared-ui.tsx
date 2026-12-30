@@ -9,7 +9,7 @@
  */
 import { type ComponentProps, type ChangeEvent, type DragEvent, type ReactNode, type RefObject, useCallback, useImperativeHandle, useRef, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
-import { TriangleAlert, X, Eye, EyeOff, Download, QrCode, Info, Copy, ArrowUp, FolderOpen } from "lucide-react";
+import { TriangleAlert, Timer, X, Eye, EyeOff, Download, QrCode, Info, Copy, ArrowUp, FolderOpen } from "lucide-react";
 import { DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,25 +30,26 @@ import { OFFSCREEN_STYLE, formatBytes } from "./shared";
  * That turned the one screen showing secrets which exist exactly once into the
  * one screen where the warning could not be acted on. Freshly issued shares are
  * read slowly onto paper, reading is not activity, and the idle deadline only
- * moves on pointer and key events — so the five-minute lock fires mid
+ * moves on pointer and key events — so the idle lock fires mid
  * transcription and the Keep open button is behind the overlay.
  */
 export function LockWarning({
   secondsLeft,
   onKeepOpen,
+  sharesVisible = false,
 }: {
   secondsLeft: number;
   onKeepOpen: () => void;
+  sharesVisible?: boolean;
 }) {
   // The visible count ticks every second; the announcement does not. A live
   // region around the whole banner re-read "Locking in 29s", "28s", ... thirty
   // times over, which buries the one thing a screen-reader user needs from
   // it: that there is a Keep open button. So the live text changes twice,
   // when the warning appears and at ten seconds.
-  const announcement =
-    secondsLeft > 10
-      ? "Nothing has been touched for a while. Secrets will be cleared in 30 seconds unless you choose Keep open."
-      : "Secrets will be cleared in 10 seconds unless you choose Keep open.";
+  const remaining = secondsLeft > 10 ? 30 : 10;
+  const announcement = `The session will lock in ${remaining} seconds or less unless you choose Keep open. ` +
+    (sharesVisible ? "Drafts clear. Recovery shares stay visible. Secure them before dismissal." : "Drafts and passwords will be cleared.");
   return (
     <div
       className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-[0.75rem]"
@@ -59,7 +60,7 @@ export function LockWarning({
       <span className="flex min-w-0 items-center gap-1.5 text-warning">
         <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
         <span>
-          Locking in <span className="tabular-nums font-medium">{secondsLeft}s</span> — secrets will be cleared
+          Locking in <span className="tabular-nums font-medium">{secondsLeft}s</span> — {sharesVisible ? "shares stay visible" : "drafts and passwords clear"}
         </span>
       </span>
       <button
@@ -73,10 +74,42 @@ export function LockWarning({
   );
 }
 
+export function ClipboardNotice() {
+  const { clipboardSecondsLeft, clipboardClearPending, clearClipboardNow } = useEncryptorContext();
+  if (clipboardSecondsLeft === null && !clipboardClearPending) return null;
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-inset px-3 py-2 text-[0.75rem]">
+      <span role="status" className="sr-only" data-testid="clipboard-announcement">
+        {clipboardClearPending
+          ? "Clipboard not cleared. Choose Clear now to retry."
+          : "Clipboard timer running. Choose Clear now to try clearing it early. Clipboard history and synced copies may remain."}
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+        {clipboardClearPending ? (
+          <>
+            <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+            <span>The clipboard could not be cleared. Choose Clear now to retry.</span>
+          </>
+        ) : (
+          <>
+            <Timer className="h-3.5 w-3.5 shrink-0" />
+            <span>Clear attempt in <span className="tabular-nums font-medium text-foreground">{clipboardSecondsLeft}s</span></span>
+          </>
+        )}
+      </span>
+      <button type="button" onClick={clearClipboardNow}
+        className="min-h-11 shrink-0 cursor-pointer rounded-lg border border-border px-2.5 py-1 font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground">
+        Clear now
+      </button>
+    </div>
+  );
+}
+
 // The modal traps focus. Give the warning its own row so it cannot cover
 // an action on a short screen. The contents above it scroll independently.
-export function SessionDialogContent({ children, className, ...props }: ComponentProps<typeof DialogContent>) {
-  const { lockSecondsLeft, keepOpen } = useEncryptorContext();
+export function SessionDialogContent({ children, className, actions, showClipboard, ...props }:
+  ComponentProps<typeof DialogContent> & { actions?: ReactNode; showClipboard?: boolean }) {
+  const { lockSecondsLeft, keepOpen, issuedShares } = useEncryptorContext();
   return (
     <DialogContent {...props} className={cn(
       className, "flex flex-col overflow-hidden",
@@ -85,7 +118,9 @@ export function SessionDialogContent({ children, className, ...props }: Componen
       <div className="-m-1 grid min-h-0 gap-[inherit] overflow-y-auto p-1">
         {children}
       </div>
-      {lockSecondsLeft !== null && <LockWarning secondsLeft={lockSecondsLeft} onKeepOpen={keepOpen} />}
+      {actions}
+      {showClipboard && <ClipboardNotice />}
+      {lockSecondsLeft !== null && <LockWarning secondsLeft={lockSecondsLeft} onKeepOpen={keepOpen} sharesVisible={!!issuedShares} />}
     </DialogContent>
   );
 }
