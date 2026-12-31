@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test, after } from "node:test";
 import { checkHTML, policy, sha, version } from "./gates.mjs";
 import { inspect, legs, stage, verifyRelease } from "./release.mjs";
+import { checkCandidate } from "./candidate.mjs";
 import { preflight } from "./preflight.mjs";
 
 const base = mkdtempSync(join(tmpdir(), "keymaker-offline-"));
@@ -141,7 +142,7 @@ test("ephemeral rehearsal binds exact bytes, tag identity and issuer", async () 
 });
 
 // A fixture for the public metadata lookups only. No tag or remote is needed.
-function checkTag({kind = "tag", target = revision, status = "behind", changed, moved = false} = {}) {
+function checkTag({args, head = revision, kind = "tag", target = revision, status = "behind", changed, moved = false} = {}) {
   const annotation = "a".repeat(40);
   const root = "repos/404SecNotFound/Keymaker-v2/";
   const paths = [".github/workflows/release.yml", ".github/workflows/offline.yml", "package.json"];
@@ -150,6 +151,10 @@ function checkTag({kind = "tag", target = revision, status = "behind", changed, 
     ...paths.map(path => "contents/" + path + "?ref=" + revision), ref];
   let index = 0;
   const run = (command, args, options) => {
+    if (command === "git") {
+      assert.deepEqual(args, ["rev-parse","HEAD"]);
+      return head + "\n";
+    }
     assert.equal(command, "gh");
     const path = expected[index++];
     assert.deepEqual(args.slice(0, 6), ["api","--hostname","github.com","--method","GET",root + path]);
@@ -166,6 +171,12 @@ function checkTag({kind = "tag", target = revision, status = "behind", changed, 
     const file = paths[index - 4];
     return file === changed ? Buffer.from("different") : readFileSync(new URL("../" + file, import.meta.url));
   };
+  if (args) {
+    const id = checkCandidate(args, run);
+    assert.equal(index, expected.length);
+    assert.equal(id, annotation);
+    return id;
+  }
   const result = preflight(tag, revision, run);
   assert.equal(index, expected.length);
   assert.deepEqual(result, {repository:"404SecNotFound/Keymaker-v2",tag,revision,annotation,status});
@@ -199,4 +210,33 @@ test("candidate check requires main ancestry and reviewed files", () => {
 test("candidate check stops on unavailable or malformed metadata", () => {
   assert.throws(() => preflight(tag, revision, () => { throw Error("offline"); }), /Cannot read/);
   assert.throws(() => preflight(tag, revision, () => Buffer.from("{")), SyntaxError);
+});
+
+test("manual candidate checks the reviewed revision at start and immediately before signing", () => {
+  const id = checkTag({args:["start", tag, revision, revision]});
+  checkTag({args:["confirm", tag, revision, revision, id]});
+  for (const phase of ["start", "confirm"]) {
+    const args = [phase, tag, revision, revision, ...(phase === "start" ? [] : [id])];
+    for (const expected of ["", revision.slice(0,8), revision + "\n", wrong]) {
+      const altered = args.with(2, expected);
+      assert.throws(() => checkCandidate(altered, () => assert.fail("unexpected query")),
+        expected === wrong ? /Workflow revision/ : /full reviewed commit/);
+    }
+    assert.throws(() => checkTag({args, head:wrong}), /Checkout differs/);
+    assert.throws(() => checkTag({args, target:wrong}), /directly/);
+    assert.throws(() => checkTag({args, moved:true}), /changed during/);
+    assert.throws(() => checkTag({args, status:"diverged"}), /not confirmed/);
+    assert.throws(() => checkCandidate(args, command => {
+      if (command === "git") return revision;
+      throw Error("no metadata");
+    }), /Cannot read/);
+  }
+});
+
+test("confirmation refuses absent or replaced annotations even for the same commit", () => {
+  const args = ["confirm", tag, revision, revision];
+  for (const tail of [[], [""], ["abcd"]]) {
+    assert.throws(() => checkTag({args:args.concat(tail)}), /original annotation/);
+  }
+  assert.throws(() => checkTag({args:[...args, "b".repeat(40)]}), /changed since preflight/);
 });

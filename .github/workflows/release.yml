@@ -32,6 +32,10 @@ on:
         description: "Sign and attest the offline candidate only (public log entries, no release)"
         type: boolean
         default: false
+      offline_expected_commit:
+        description: "Offline only. Full 40-character commit from the reviewed merge, required for the candidate."
+        type: string
+        required: false
 
 # No workflow-level permissions. Each job takes only what it needs, so the job
 # running untrusted transitive install scripts via `npm ci` never holds a token
@@ -55,6 +59,8 @@ jobs:
   # this), keeping the fast-fail property while still refusing to sign or
   # publish anything the suites have not passed.
   preflight:
+    outputs:
+      offline_annotation: ${{ steps.offline_ref.outputs.annotation }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -129,7 +135,7 @@ jobs:
           KIND=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object.type')
           if [ "$KIND" != tag ]; then
             echo "::error::$TAG is a lightweight tag. A release's changelog is its tag message, and a lightweight tag has none."
-            echo "Re-cut it with a message:  git tag -a -f $TAG -m '...' && git push --force origin $TAG"
+            echo "Stop and review the release version. Leave existing tags intact."
             exit 1
           fi
           echo "$TAG is annotated."
@@ -161,6 +167,24 @@ jobs:
               exit 1
               ;;
           esac
+
+      - name: Stop if an offline commit was supplied without opting in
+        if: github.event_name == 'workflow_dispatch' && !inputs.offline_candidate && inputs.offline_expected_commit != ''
+        run: |
+          echo "::error::Offline commit supplied without candidate mode. Review the release inputs."
+          exit 1
+
+      - name: Bind the offline candidate to the reviewed merge
+        id: offline_ref
+        if: github.event_name == 'workflow_dispatch' && inputs.offline_candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REVISION: ${{ github.sha }}
+          EXPECTED_COMMIT: ${{ inputs.offline_expected_commit }}
+        run: |
+          set -euo pipefail
+          node offline/candidate.mjs start "$TAG" "$EXPECTED_COMMIT" "$REVISION" >> "$GITHUB_OUTPUT"
 
   # R01, for the release channel: the same suites that gate a deployment gate a
   # published release, on the tagged commit, in this run. `build` needs all
@@ -209,7 +233,7 @@ jobs:
 
   sign-offline:
     if: github.event_name == 'workflow_dispatch' && inputs.offline_candidate && github.ref_type == 'tag' && github.repository == '404SecNotFound/Keymaker-v2'
-    needs: [verify-crypto, verify-ci, verify-conformance, verify-browser, verify-offline]
+    needs: [preflight, verify-crypto, verify-ci, verify-conformance, verify-browser, verify-offline]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -224,9 +248,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: "^24.15.0"
           package-manager-cache: false
-      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --version
+      - run: npm ci --engine-strict --ignore-scripts --no-audit --no-fund
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: offline-primary
@@ -246,6 +271,14 @@ jobs:
           test "$TAG" = "v$(node -p "require('./package.json').version")"
           node offline/release.mjs stage copies "$REVISION" out
           node scripts/verify-manifest.mjs --files-only
+      - name: Confirm the reviewed commit and unchanged annotation before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_COMMIT: ${{ inputs.offline_expected_commit }}
+          ANNOTATION: ${{ needs.preflight.outputs.offline_annotation }}
+        run: |
+          set -euo pipefail
+          node offline/candidate.mjs confirm "$TAG" "$EXPECTED_COMMIT" "$REVISION" "$ANNOTATION"
       - name: Sign the offline manifest and verify the archive round trip
         run: |
           set -euo pipefail

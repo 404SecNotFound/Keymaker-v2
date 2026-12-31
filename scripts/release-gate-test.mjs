@@ -164,6 +164,7 @@ for (const [verifyJob, file] of Object.entries(SUITES)) {
 {
   const src = readFileSync(join(WF, "release.yml"), "utf8");
   const offline = readFileSync(join(WF, "offline.yml"), "utf8");
+  const preflight = jobBlock(src, "preflight") ?? "";
   const verify = jobBlock(src, "verify-offline") ?? "";
   const sign = jobBlock(src, "sign-offline") ?? "";
   const chain = ancestors(src, "sign-offline");
@@ -172,6 +173,25 @@ for (const [verifyJob, file] of Object.entries(SUITES)) {
   const check = (condition, message) => (condition ? ok : bad)("offline signing: " + message);
   check(/^      offline_candidate:\n        description: [^\n]+\n        type: boolean\n        default: false$/m.test(src) &&
     [verify, sign].every(block => condition(block) === guard), "requires explicit manual dispatch on a release tag");
+  check(src.includes("      offline_expected_commit:\n") &&
+    preflight.includes("if: github.event_name == 'workflow_dispatch' && !inputs.offline_candidate && inputs.offline_expected_commit != ''") &&
+    preflight.includes("if: github.event_name == 'workflow_dispatch' && inputs.offline_candidate\n") &&
+    preflight.includes("id: offline_ref") &&
+    !/^[ ]+continue-on-error:/m.test(preflight + "\n" + sign) &&
+    !/^        if:/m.test(sign) &&
+    preflight.includes('node offline/candidate.mjs start "$TAG" "$EXPECTED_COMMIT" "$REVISION" >> "$GITHUB_OUTPUT"') &&
+    preflight.includes("offline_annotation: ${{ steps.offline_ref.outputs.annotation }}") &&
+    [preflight, sign].every(block => block.includes("EXPECTED_COMMIT: ${{ inputs.offline_expected_commit }}")) &&
+    needsOf(sign).includes("preflight") &&
+    sign.includes("ANNOTATION: ${{ needs.preflight.outputs.offline_annotation }}"),
+    "binds both checks to the reviewed revision and carries the original annotation");
+  check(preflight.includes("Leave existing tags intact.") && !/git (?:tag .*?-f|push .*?--force)/.test(preflight),
+    "stops on a lightweight tag without suggesting its replacement");
+  check(sign.includes('node-version: "^24.15.0"') && sign.includes("run: node --version") &&
+    (offline.match(/npm ci --engine-strict/g) ?? []).length === 2 &&
+    (offline.match(/node: "\^22\.22\.2"/g) ?? []).length === 2 &&
+    offline.includes('node: "^24.15.0"') && offline.includes('node-version: "^24.15.0"'),
+    "offline builds and verification use supported Node ranges and strict installation");
   check(condition(jobBlock(src, "build")) === "github.event_name != 'workflow_dispatch' || !inputs.offline_candidate" &&
     ["sign", "publish"].every(job => ancestors(src, job).has("build") && !ancestors(src, job).has("sign-offline")),
     "manual candidate skips the hosted release chain");
@@ -180,7 +200,7 @@ for (const [verifyJob, file] of Object.entries(SUITES)) {
     "waits for preflight, all suites and the offline browser workflow");
   check(/^    permissions:\n      contents: read\n      id-token: write\n      attestations: write\n    env:/m.test(sign) &&
     !/upload-artifact|gh release|persist-credentials: true/.test(sign) &&
-    /^          persist-credentials: false$/m.test(sign) && /^      - run: npm ci --ignore-scripts --no-audit --no-fund$/m.test(sign),
+    /^          persist-credentials: false$/m.test(sign) && /^      - run: npm ci --engine-strict --ignore-scripts --no-audit --no-fund$/m.test(sign),
     "isolates credentials and leaves packages on the temporary runner");
   for (const leg of ["primary", "spaced", "alternate"]) {
     const name = "offline-" + leg;
@@ -190,6 +210,7 @@ for (const [verifyJob, file] of Object.entries(SUITES)) {
     'test "$(git rev-parse HEAD)" = "$REVISION"',
     'node offline/release.mjs stage copies "$REVISION" out',
     'node scripts/verify-manifest.mjs --files-only',
+    'node offline/candidate.mjs confirm "$TAG" "$EXPECTED_COMMIT" "$REVISION" "$ANNOTATION"',
     'node scripts/sign-manifest.mjs',
     'node offline/release.mjs verify out "$REVISION" "$TAG"',
     'node offline/archive.mjs pack out "$REVISION" "$TAG" packages',

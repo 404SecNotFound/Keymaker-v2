@@ -22,13 +22,13 @@ jobs:
       matrix:
         include:
           - id: primary
-            node: 22
+            node: "^22.22.2"
             dir: keymaker
           - id: spaced
-            node: 22
+            node: "^22.22.2"
             dir: "Keymaker USB copy ü"
           - id: alternate
-            node: 24
+            node: "^24.15.0"
             dir: keymaker
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +39,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
-      - run: npm ci
+      - run: npm ci --engine-strict
         working-directory: ${{ matrix.dir }}
       - name: Build and inspect the standalone file
         working-directory: ${{ matrix.dir }}
@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: "^24.15.0"
           package-manager-cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -83,7 +83,7 @@ jobs:
           cmp agreed/SHA256SUMS offline/dist/SHA256SUMS
       - name: Prepare independent readers and worker reference
         run: |
-          npm ci
+          npm ci --engine-strict
           npm run build:worker
           node scripts/build-recovery-kit.mjs
           python3 -m pip install --require-hashes -r reference/conformance-requirements.txt
