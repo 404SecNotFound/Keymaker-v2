@@ -104,7 +104,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@next/bundle-analyzer": "^16.5.3",
-    "@noble/post-quantum": "0.8.0",
+    "@noble/post-quantum": "0.8.1",
     "@playwright/test": "1.56.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.12",
