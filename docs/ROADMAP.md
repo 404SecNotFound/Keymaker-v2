@@ -1738,7 +1738,10 @@ response and the certificate details are simulated in tests.
 The [manual signing candidate](../offline/README.md#manual-signing-candidate)
 uses a separate tag-only job and skips publishing. A [read-only preflight](../offline/preflight.mjs)
 checks an existing annotated tag and expected commit against main and the
-reviewed workflows before a manual run. Live offline signing and attestation
+reviewed workflows before a manual run. The manual offline path requires the
+reviewed commit, checks it against the event, checkout and annotated target,
+and reconfirms the original annotation immediately before signing. Offline
+jobs enforce the locked runtime requirements. Live offline signing and attestation
 have yet to be tested. Independent review, repeat checks on
 target systems and distribution remain open. Ordinary tag pushes continue
 to publish only the hosted release.

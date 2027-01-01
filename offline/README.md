@@ -2,11 +2,14 @@
 
 Local desktop prototype based on v2.6.0 at `786301179e41852c1ddcde6e7628e56ff083e219`.
 Use public synthetic samples and disposable passwords only. The KDF, ciphers,
-container format and release workflow are unchanged.
+and container format are unchanged. Offline signing requires a manual opt-in.
 
 ## Build and repeat
 
-Use the repository's locked Node dependencies, GNU tar or bsdtar, installed Playwright engines and
+Use Node 24.15.0 or later in the 24.x line for the signing rehearsal.
+Record `node --version` and install with `npm ci --engine-strict` in a fresh
+checkout. Stop on incompatible dependencies. For the signing job, also
+disable lifecycle scripts with `--ignore-scripts`. Use GNU tar or bsdtar, installed Playwright engines and
 the Python dependencies in `reference/requirements.txt`. Run from the project
 root. Set PLAYWRIGHT_BROWSERS_PATH if your installed engines are outside the
 default cache. Build from a clean checkout so the embedded revision identifies
@@ -121,8 +124,9 @@ incomplete and inconsistent results. Physical device testing remains separate.
 
 The [offline workflow](../.github/workflows/offline.yml) runs on pull requests,
 manual dispatch or a direct workflow call. It grants read access to contents.
-Three independent builds use Node 22, Node 22 in a spaced Unicode path and
-Node 24. The comparison job runs the same release checks before opening any
+Three independent builds use Node 22.22.2 or newer in the 22.x line
+twice, once in a spaced Unicode path, and Node 24.15.0 or newer in the 24.x
+line. The comparison and signing jobs use the same 24.x range. The comparison job runs the same release checks before opening any
 HTML. The [archive rehearsal](archive-rehearsal.mjs) packs and recovers
 the agreed build. Both browser suites use the recovered files. The workflow
 compares them with the original build before and after testing. The copies
@@ -163,7 +167,10 @@ contacts Sigstore. This proves the refusal paths, not certificate issuance.
 **A live candidate creates public signature and attestation records.**
 The [release workflow](../.github/workflows/release.yml) has an optional
 `offline_candidate` input. It defaults to false. Ordinary tag pushes and
-manual runs with this input off still use the hosted release path. Never
+manual runs with both offline inputs unset still use the hosted release path.
+The candidate also requires `offline_expected_commit`, the full 40-character
+lowercase commit ID from the independently reviewed merge. Entering this ID
+without enabling candidate mode stops the run before hosted publication. Never
 create a tag just to test the candidate. A tag push can publish a release.
 
 Before considering a manual run, use a trusted, reviewed checkout for the
@@ -183,8 +190,13 @@ at the end. The published v2.6.0 tag predates candidate mode and fails
 this check. Stop on any error. Do not move an existing tag.
 
 A pass describes the checked ref at that moment. It does not lock the tag,
-run the release suites, authorize signing or verify an archive. The manual
-workflow remains a separate decision and does not enforce this local check.
+run the release suites, authorize signing or verify an archive. If a manual
+candidate is separately approved, supply the same reviewed ID. The workflow
+compares it with the event commit, checkout and annotated target during
+preflight. It repeats those checks immediately before signing and requires
+the same annotation object, even if a new annotation names the same commit.
+Missing metadata stops the run. These checks cannot lock the ref or establish
+who approved the supplied ID. Keep release tags protected against changes.
 
 Only a manual run with the input enabled on an eligible annotated release
 tag in the upstream repository selects the candidate. The tagged commit
